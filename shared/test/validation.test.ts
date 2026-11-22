@@ -55,4 +55,11 @@ describe('RateLimiter', () => {
     expect(rl.take('a', 100000)).toBe(true);
     expect(rl.take('a', 100000)).toBe(false);
   });
+  test('delete resets a key to a full bucket', () => {
+    const rl = new RateLimiter(1, 1);
+    expect(rl.take('a', 0)).toBe(true);
+    expect(rl.take('a', 0)).toBe(false);
+    rl.delete('a');
+    expect(rl.take('a', 0)).toBe(true);
+  });
 });

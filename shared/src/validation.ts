@@ -21,6 +21,10 @@ export class RateLimiter {
 
   constructor(private capacity: number, private refillPerSec: number) {}
 
+  delete(key: string): void {
+    this.buckets.delete(key);
+  }
+
   take(key: string, now: number): boolean {
     const b = this.buckets.get(key) ?? { tokens: this.capacity, last: now };
     const elapsed = Math.max(0, now - b.last) / 1000;
