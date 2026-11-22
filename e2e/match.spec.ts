@@ -43,17 +43,17 @@ const spawnOf = (team: TeamId): number => E2E_MAP.spawnXs[team][0]!;
 const GROUND_Y = terrainFromMap(E2E_MAP).surfaceBelow(spawnOf('A'), 0)!;
 
 /**
- * The whole power (0–100) whose shot at `ANGLE` lands closest to the other cat, flying the
+ * The whole power (0–100) whose shot at `angle` lands closest to the other cat, flying the
  * shared physics over the level ground. Craters move the cats a little; the blast covers that.
  */
-function powerFor(team: TeamId, wind: Wind): number {
+function powerFor(team: TeamId, wind: Wind, angle: number): number {
   const shooter = { x: spawnOf(team), y: GROUND_Y, facing: team === 'A' ? 1 as const : -1 as const };
   const target = catCollisionBox({ x: spawnOf(team === 'A' ? 'B' : 'A'), y: GROUND_Y });
   const targetX = (target.x0 + target.x1) / 2;
   let best = { power: 50, miss: Infinity };
   for (let power = 1; power <= 100; power++) {
-    const pos = barrelTip(shooter, ANGLE);
-    const vel = launchVelocity(ANGLE, shooter.facing, power, VEHICLE.maxSpeed * WEAPON.speedFactor);
+    const pos = barrelTip(shooter, angle);
+    const vel = launchVelocity(angle, shooter.facing, power, VEHICLE.maxSpeed * WEAPON.speedFactor);
     let miss = Infinity;
     for (let t = 0; t < 20; t += SIM_DT) {
       stepBody(pos, vel, wind, WEAPON, SIM_DT);
@@ -83,14 +83,28 @@ async function readAngle(page: Page): Promise<number> {
   return Number.parseInt((await page.locator('.hud-angle-value').textContent()) ?? '', 10);
 }
 
-/** Taps ↑ or ↓ (one degree each) until the HUD shows `deg`. */
-async function aim(page: Page, deg: number): Promise<void> {
-  for (let i = 0; i < 90; i++) {
-    const now = await readAngle(page);
-    if (now === deg) return;
+/** The HUD angle once it has settled: read after two more frames, when any pending update has drawn. */
+async function settledAngle(page: Page): Promise<number> {
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  return readAngle(page);
+}
+
+/**
+ * Taps ↑ or ↓ until the settled HUD shows `deg`, waiting after each tap for the HUD (redrawn
+ * every frame) to show the change, so a stale read never costs an extra tap. Returns the angle
+ * the HUD shows at the end, which is the angle the shot is computed for.
+ */
+async function aim(page: Page, deg: number): Promise<number> {
+  const MAX_TAPS = 90;
+  for (let i = 0; i < MAX_TAPS; i++) {
+    const now = await settledAngle(page);
+    if (now === deg) return now;
     await page.keyboard.press(now < deg ? 'ArrowUp' : 'ArrowDown');
+    await expect
+      .poll(() => readAngle(page), { message: `the HUD angle should move off ${now}° after a tap`, timeout: 5_000 })
+      .not.toBe(now);
   }
-  expect(await readAngle(page)).toBe(deg);
+  throw new Error(`Aiming gave up: ${MAX_TAPS} taps and the HUD shows ${await settledAngle(page)}°, not ${deg}°`);
 }
 
 /** Whose turn it is: the player whose HUD is live, or 'over' once a results screen is up. */
@@ -114,8 +128,8 @@ async function nextTurn(players: Player[]): Promise<Player | 'over'> {
 }
 
 async function shoot(p: Player): Promise<void> {
-  await aim(p.page, ANGLE);
-  const power = powerFor(p.team, await readWind(p.page));
+  const angle = await aim(p.page, ANGLE);
+  const power = powerFor(p.team, await readWind(p.page), angle);
   await p.page.keyboard.down('Space');
   await p.page.waitForTimeout((power / 100) * CHARGE_MS);
   await p.page.keyboard.up('Space');
