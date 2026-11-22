@@ -95,10 +95,58 @@ describe('players', () => {
       res = await other.hello('Whiskers');
     }
     expect(res.ok).toBe(true);
-    // The expired session's token no longer restores it.
+    // The expired session's token no longer restores it, and no fresh session is made from it.
     const stale = await connectRaw(server.url);
-    const staleRes = await stale.hello('Other', first.welcome.token);
-    expect(staleRes.ok && (staleRes.value as WelcomeMessage).you.id).not.toBe(first.welcome.you.id);
+    expect(await stale.hello('Other', first.welcome.token)).toEqual({ ok: false, error: 'session-expired' });
+    expect((await stale.hello('Other')).ok).toBe(true);
+  });
+
+  test('a token the server does not know gets session-expired, not a fresh session', async () => {
+    server = await startTestServer();
+    const raw = await connectRaw(server.url);
+    expect(await raw.hello('Whiskers', 'from-before-a-restart')).toEqual({ ok: false, error: 'session-expired' });
+    // Nothing was created: the name is free and the socket can still say hello.
+    expect(server.game.ctx.registry.onlineCount()).toBe(0);
+    expect((await raw.hello('Whiskers')).ok).toBe(true);
+  });
+});
+
+describe('session.end', () => {
+  test('ends the session at once: leaves the room, frees the nickname, disconnects', async () => {
+    server = await startTestServer({ graceMs: 60000 });
+    const a = await connectClient(server.url, 'Alice');
+    const b = await connectClient(server.url, 'Bobby');
+    const id = (await a.emit<RoomState>('room.create', { name: 'Den', teamSize: 1, mapId: 'random' })).value!.id;
+    expect((await b.emit('room.join', { id })).ok).toBe(true);
+    for (let i = 0; i < 4; i++) await a.emit('room.chat', { text: `m${i}` }); // drains Alice's chat bucket
+    const aliceId = a.welcome.you.id;
+    const left = b.next<RoomState>('room.state');
+    const disconnected = new Promise<string>((r) => a.socket.once('disconnect', (reason) => r(reason)));
+    expect(await a.emit('session.end', {})).toEqual({ ok: true });
+    expect(await disconnected).toBe('io server disconnect');
+    const st = await left;
+    expect(st.members.map((m) => m.nickname)).toEqual(['Bobby']);
+    expect(st.hostId).toBe(b.welcome.you.id);
+    expect(server.game.ctx.registry.byId(aliceId)).toBeNull();
+    expect(server.game.ctx.lobby!.roomOf(aliceId)).toBeUndefined();
+    // Limiter keys are gone: the drained bucket is full again.
+    expect(server.game.ctx.chatLimiter.take(aliceId, Date.now())).toBe(true);
+    // The nickname is free right away (no grace period), and the old token is dead.
+    const again = await connectRaw(server.url);
+    expect(await again.hello('Alice', a.welcome.token)).toEqual({ ok: false, error: 'session-expired' });
+    const fresh = await again.hello('Alice');
+    expect(fresh.ok && (fresh.value as WelcomeMessage).you.id).not.toBe(aliceId);
+  });
+
+  test('needs an ack and a session', async () => {
+    server = await startTestServer();
+    const raw = await connectRaw(server.url);
+    expect(await raw.emit('session.end', {})).toEqual({ ok: false, error: 'bad-request' });
+    const a = await connectClient(server.url, 'Alice');
+    (a.socket as unknown as { emit(e: string, p: unknown): void }).emit('session.end', {});
+    await new Promise((r) => setTimeout(r, 50));
+    expect(a.socket.connected).toBe(true);
+    expect(server.game.ctx.registry.byId(a.welcome.you.id)).not.toBeNull();
   });
 });
 

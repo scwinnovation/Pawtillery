@@ -83,6 +83,15 @@ export function lobbyScreen(): Screen {
         s.add(close);
       };
 
+      const changeCat = async () => {
+        if (busy) return;
+        busy = true;
+        // On success app.ts shows the nickname screen and this one unmounts.
+        const res = await ctx.endSession!();
+        busy = false;
+        if (!res.ok && s.alive) toast(errorText(res.error), 'error');
+      };
+
       const quickJoin = async () => {
         const err = await enter(() => request(ctx.socket, 'room.quickJoin', {}));
         if (err) toast(err, 'error');
@@ -132,6 +141,9 @@ export function lobbyScreen(): Screen {
           h('h1', { class: 'logo small' }, 'Pawtillery'),
           online,
           h('div', { class: 'me-badge' }, h('span', { class: 'portrait-frame tiny' }, catPortrait(me.look)), me.nickname),
+          ctx.endSession
+            ? h('button', { type: 'button', class: 'btn btn-plain btn-small', on: { click: () => void changeCat() } }, 'Change cat')
+            : null,
           ctx.sound ? muteButton(ctx.sound) : null),
         h('div', { class: 'lobby-body' },
           h('section', { class: 'panel rooms' },

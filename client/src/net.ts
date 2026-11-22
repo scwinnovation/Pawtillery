@@ -58,6 +58,7 @@ const ERROR_TEXT: Record<ErrorCode | 'timeout', string> = {
   'cannot-start': 'Everyone needs to be ready, with a cat on each team.',
   'rate-limited': 'Whoa, slow down a little!',
   'not-in-room': "You're not in a room any more.",
+  'session-expired': 'Welcome back! Pick your cat and jump in.',
   'not-your-turn': "It's not your turn.",
   'match-over': 'The match is over.',
   'bad-angle': "That angle won't work.",

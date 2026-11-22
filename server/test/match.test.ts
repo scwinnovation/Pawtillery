@@ -470,6 +470,18 @@ describe('match runner', () => {
     expect(await cur.emit('match.angle', { deg: 30 })).toEqual({ ok: true, value: 30 });
   });
 
+  test('session.end mid-match forfeits at once', async () => {
+    const s = await setupMatch();
+    const [a, b] = s.clients as [TestClient, TestClient];
+    const t0 = Date.now();
+    expect(await b.emit('session.end', {})).toEqual({ ok: true });
+    const end = await waitEvent<MatchResult>(s.recs[0]!, 'match.end');
+    expect(end.payload.winner).toBe('A');
+    expect(end.at - t0).toBeLessThan(TIMING.graceMs); // no grace period
+    expect(server!.game.ctx.lobby!.roomOf(b.welcome.you.id)).toBeUndefined();
+    expect(a.socket.connected).toBe(true);
+  });
+
   test('forfeit on your own turn passes the turn', async () => {
     const s = await setupMatch({ teamSize: 2 });
     const leaver = s.of(s.turn.catId);

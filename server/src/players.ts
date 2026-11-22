@@ -37,8 +37,10 @@ export class PlayerRegistry {
     if (this.bySocketId.has(socketId)) return { ok: false, error: 'bad-request' };
     if (p.token !== undefined && typeof p.token !== 'string') return { ok: false, error: 'bad-request' };
 
-    const existing = typeof p.token === 'string' ? this.byToken.get(p.token) : undefined;
-    if (existing) {
+    if (typeof p.token === 'string') {
+      const existing = this.byToken.get(p.token);
+      // Never turn a dead token into a fresh session: the client lets the player pick again.
+      if (!existing) return { ok: false, error: 'session-expired' };
       const replacedSocketId = existing.socketId;
       if (replacedSocketId) this.bySocketId.delete(replacedSocketId);
       existing.socketId = socketId;
@@ -92,6 +94,14 @@ export class PlayerRegistry {
       }
     }
     return out;
+  }
+
+  /** Removes a session at once, connected or not (`session.end`). Returns null if there was none. */
+  end(playerId: string): PlayerProfile | null {
+    const s = this.sessions.get(playerId);
+    if (!s) return null;
+    this.drop(s);
+    return s.profile;
   }
 
   /** True if `token` resumes a live or in-grace session. */

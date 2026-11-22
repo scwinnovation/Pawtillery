@@ -73,6 +73,10 @@ describe('errorText', () => {
     expect(errorText('timeout')).toMatch(/server/i);
   });
 
+  test('session-expired welcomes the player back', () => {
+    expect(errorText('session-expired')).toBe('Welcome back! Pick your cat and jump in.');
+  });
+
   test('has a message for every server error code', () => {
     for (const code of ERROR_CODES) expect(errorText(code), code).not.toBe('');
   });

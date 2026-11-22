@@ -95,6 +95,17 @@ docs/     design spec (docs/superpowers/specs/)
 The server is authoritative: clients send intents only, and the server decides damage,
 positions, terrain and turn order.
 
+## Sessions and Change cat
+
+Your nickname and cat look are saved in the browser, along with a session token. Reloading or
+reconnecting within 60 seconds puts you back where you were (lobby, room or match). If the
+server no longer knows the token (it expired, or the server restarted), the nickname screen
+opens filled in with your saved name and look, so you can change them or just press Play.
+
+To change your name or look on purpose, press **Change cat** in the lobby's top bar. It ends
+your session at once, so your name is free again right away, and returns you to that filled-in
+nickname screen.
+
 ## Controls
 
 **Desktop:** ← / → walk. ↑ / ↓ aim. Hold Space to charge power (2.5 s to full) and release to

@@ -1,6 +1,6 @@
 import type { LobbyStateMessage, MatchSnapshotMessage, PlayerProfile, RoomState } from '@paw/shared';
 import type { SoundBoard } from './audio/sfx';
-import type { GameSocket } from './net';
+import type { GameSocket, RequestResult } from './net';
 
 export type ScreenName = 'nickname' | 'lobby' | 'room' | 'battle' | 'results';
 
@@ -17,6 +17,11 @@ export interface AppContext {
   match: MatchSnapshotMessage | null;
   /** Sound effects (absent in tests and wherever audio isn't wanted). */
   sound?: SoundBoard;
+  /**
+   * "Change cat": ends the session on the server, forgets the token and shows the nickname
+   * form. Resolves with the server's answer (on failure nothing changes). Set by createApp.
+   */
+  endSession?: () => Promise<RequestResult>;
 }
 
 export interface Screen {

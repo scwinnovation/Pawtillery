@@ -175,7 +175,7 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
     return socket.handshake.address;
   };
 
-  /** A session's grace period lapsed: free its keys and run the cleanup hooks. */
+  /** A session is gone for good (grace lapsed, or session.end): free its keys and run the cleanup hooks. */
   const expireSession = (player: PlayerProfile) => {
     ctx.chatLimiter.delete(player.id);
     ctx.intentLimiter.delete(player.id);
@@ -221,6 +221,13 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
       }
     });
 
+    // Ends the session now, the way a lapsed grace period would, then drops the socket.
+    ctx.handle(socket, 'session.end', (player, _payload, ack, sock) => {
+      if (registry.end(player.id)) expireSession(player);
+      lobby.scheduleState();
+      ack({ ok: true });
+      sock.disconnect(true);
+    });
     lobby.register(socket);
     matches.register(socket);
 

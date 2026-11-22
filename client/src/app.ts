@@ -35,6 +35,29 @@ export function createApp(
   router.attach(ctx);
   /** The match on the battle screen is over: its results come before the room. */
   let ended = false;
+  /** We asked the server to end our session, so its disconnect is expected (not a takeover). */
+  let ending = false;
+
+  /** Back to the nickname form, prefilled from the saved profile, with no automatic resume. */
+  const toNickname = (data: NicknameData) => {
+    ctx.me = null;
+    ctx.room = null;
+    ctx.match = null;
+    ended = false;
+    router.show('nickname', data);
+  };
+
+  ctx.endSession = async () => {
+    ending = true;
+    const res = await request(socket, 'session.end', {});
+    if (!res.ok) {
+      ending = false;
+      return res;
+    }
+    saveToken(null);
+    toNickname({ noResume: true });
+    return res;
+  };
 
   listen(socket, 'welcome', (w) => {
     ctx.me = w.you;
@@ -116,6 +139,12 @@ export function createApp(
   socket.on('disconnect', (reason) => {
     if (reason === 'io server disconnect') {
       banner.hidden = true;
+      if (ending) {
+        // Our own session.end: connect a fresh socket for the next hello.
+        ending = false;
+        socket.connect();
+        return;
+      }
       showTakeover(true);
     } else {
       banner.hidden = false;
@@ -129,9 +158,8 @@ export function createApp(
     if (!me) return; // first connection: the nickname screen says hello
     void request(socket, 'hello', { nickname: me.nickname, look: me.look, token: loadToken() ?? undefined }).then((res) => {
       if (res.ok) return; // `welcome` routes
-      ctx.me = null;
-      ctx.room = null;
-      router.show('nickname', { error: errorText(res.error), noResume: true } satisfies NicknameData);
+      if (res.error === 'session-expired') saveToken(null);
+      toNickname({ error: errorText(res.error), noResume: true });
     });
   });
 

@@ -9,13 +9,15 @@ import type { MatchSnapshot, TurnInfo, MatchResult, MatchError } from './match';
 export type ErrorCode =
   | MatchError
   | 'nickname-invalid' | 'nickname-taken' | 'bad-request' | 'room-not-found' | 'room-full'
-  | 'wrong-password' | 'not-host' | 'cannot-start' | 'rate-limited' | 'not-in-room';
+  | 'wrong-password' | 'not-host' | 'cannot-start' | 'rate-limited' | 'not-in-room'
+  /** `hello` carried a token the server doesn't know (expired, or from before a restart). */
+  | 'session-expired';
 
 export const ERROR_CODES: ErrorCode[] = [
   'not-your-turn', 'match-over', 'bad-angle', 'bad-power', 'ss-not-ready',
   'item-unavailable', 'item-already-used', 'item-not-allowed', 'no-move-left',
   'nickname-invalid', 'nickname-taken', 'bad-request', 'room-not-found', 'room-full',
-  'wrong-password', 'not-host', 'cannot-start', 'rate-limited', 'not-in-room',
+  'wrong-password', 'not-host', 'cannot-start', 'rate-limited', 'not-in-room', 'session-expired',
 ];
 
 export type AckResult = { ok: true; value?: unknown } | { ok: false; error: ErrorCode };
@@ -42,6 +44,8 @@ export interface ChatMessage { channel: 'lobby' | 'room' | 'all' | 'team'; from:
 
 // Client -> server payloads
 export interface HelloPayload { nickname: string; look: CatLook; token?: string }
+/** Ends the caller's session now (as if its grace period lapsed); the server then disconnects the socket. */
+export type SessionEndPayload = Record<string, never>;
 export interface LobbyChatPayload { text: string }
 export interface RoomCreatePayload { name: string; teamSize: TeamSize; mapId: MapId | 'random'; password?: string }
 export interface RoomJoinPayload { id: string; password?: string }
@@ -61,6 +65,7 @@ export interface MatchChatPayload { channel: 'all' | 'team'; text: string }
 
 export interface ClientToServer {
   'hello': (payload: HelloPayload, ack: Ack) => void;
+  'session.end': (payload: SessionEndPayload, ack: Ack) => void;
   'lobby.chat': (payload: LobbyChatPayload, ack: Ack) => void;
   'room.create': (payload: RoomCreatePayload, ack: Ack) => void;
   'room.join': (payload: RoomJoinPayload, ack: Ack) => void;

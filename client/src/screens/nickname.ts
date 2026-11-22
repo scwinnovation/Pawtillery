@@ -1,7 +1,7 @@
 import { COATS, SCARVES, validateNickname, type CatLook } from '@paw/shared';
 import { COAT_LABELS, SCARF_COLORS, catPortrait } from '../cat-portrait';
 import { h, replaceChildren } from '../dom';
-import { errorText, loadProfile, loadToken, request } from '../net';
+import { errorText, loadProfile, loadToken, request, saveToken } from '../net';
 import type { AppContext, Screen } from '../router';
 
 export interface NicknameData {
@@ -14,8 +14,9 @@ export interface NicknameData {
 const DEFAULT_LOOK: CatLook = { coat: 'orange', scarf: 'red' };
 
 /**
- * Nickname, coat and scarf. On boot with a saved token it resumes the session automatically.
- * Routing happens in app.ts on `welcome`; this screen only shows errors.
+ * Nickname, coat and scarf, prefilled from the saved profile. On boot with a saved token it
+ * resumes the session automatically; if the server no longer knows the token it forgets it and
+ * leaves the form to the player. Routing happens in app.ts on `welcome`; this screen only shows errors.
  */
 export function nicknameScreen(): Screen {
   let alive = true;
@@ -85,8 +86,12 @@ export function nicknameScreen(): Screen {
         if (!alive) return;
         // On success app.ts routes on `welcome` and this screen unmounts.
         if (!res.ok) {
+          // The server forgot us: the token is dead. The form is already filled in from the
+          // saved profile, so the player can change it, or just press Play.
+          if (res.error === 'session-expired') saveToken(null);
           setBusy(false);
           setError(errorText(res.error));
+          if (res.error === 'session-expired') input.focus();
         }
       };
 
