@@ -49,3 +49,43 @@ export function settleCat(cat: Pick<CatState, 'x' | 'y'>, terrain: Terrain): { f
   if (toY !== null) cat.y = toY;
   return { fromY, toY };
 }
+
+/** Highest step-up per 1-unit step: ceil(tan 60° = 1.73) rows on the integer grid. */
+const MAX_STEP_UP = 2;
+
+/**
+ * Walks the cat along the surface, one whole unit at a time (floor(maxUnits) steps), stopping
+ * early when blocked. Sets `facing` first, even if no step is taken. A step is blocked by solid
+ * cells in the destination column from y-3 up to y-50 (walls, hard fence, low ceilings, world
+ * sides). Dropping to a lower surface is always allowed; walking onto nothing sets y past the
+ * world bottom and reports `fell` (the caller kills the cat). `moved` counts whole units.
+ */
+export function walkCat(
+  cat: CatState,
+  terrain: Terrain,
+  dir: 1 | -1,
+  maxUnits: number,
+): { moved: number; fell: boolean } {
+  if (!cat.alive) return { moved: 0, fell: false };
+  cat.facing = dir;
+  const steps = Math.floor(maxUnits);
+  let moved = 0;
+  for (let i = 0; i < steps; i++) {
+    const nx = cat.x + dir;
+    if (nx < 0 || nx > terrain.width - 1) break;
+    let blocked = false;
+    for (let yy = cat.y - MAX_STEP_UP - 1; yy >= cat.y - CAT_HEIGHT; yy--) {
+      if (terrain.isSolid(nx, yy)) { blocked = true; break; }
+    }
+    if (blocked) break;
+    const surface = terrain.surfaceBelow(nx, cat.y - MAX_STEP_UP);
+    cat.x = nx;
+    moved++;
+    if (surface === null) {
+      cat.y = terrain.height + 100;
+      return { moved, fell: true };
+    }
+    cat.y = surface;
+  }
+  return { moved, fell: false };
+}
