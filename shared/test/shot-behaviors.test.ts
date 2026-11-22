@@ -313,6 +313,33 @@ test('deep drill damages cats it passes', () => {
   expect(ofType(bit.events, 'explosion')).toHaveLength(1);
 });
 
+test('deep drill damages a cat when its tunnel passes just under the feet', () => {
+  // A pit on the left exposes a dirt wall at x 1100; the drill enters it almost horizontally at
+  // y ≈ 810, 10 units under b's feet, so the tunnel circles (r 14) reach into b's hitbox.
+  const t = slabWith(rect(900, GROUND, 1100, 900, MAT.Empty));
+  const ctx = makeCtx([far(), makeCat('b', 'B', 1150)], t);
+  const b = ctx.cats[1]!;
+  const sim = fire(ctx, WEAPONS['deep-drill'], { x: 1090, y: 810 }, { x: 600, y: 0 });
+  const dmg = ofType(sim.events, 'damage');
+  expect(dmg).toEqual([expect.objectContaining({ catId: 'b', amount: 120, hpAfter: 880, direct: false })]);
+  const blasts = ofType(sim.events, 'explosion');
+  expect(blasts).toHaveLength(1);
+  // 140 units of dirt from the wall at 1100; the blast is out of reach of b.
+  expect(blasts[0]!.x).toBeGreaterThanOrEqual(1238);
+  expect(blasts[0]!.x).toBeLessThanOrEqual(1242);
+  expect(blasts[0]!.y).toBeGreaterThanOrEqual(809);
+  expect(blasts[0]!.y).toBeLessThanOrEqual(814);
+  expect(dmg[0]!.t).toBeLessThan(blasts[0]!.t);
+  expect(b.alive).toBe(true);
+  expect(b.hp).toBe(880);
+
+  // drill-bit (no pass damage) on the same line: b only takes the end blast's splash (60 units in).
+  const ctx2 = makeCtx([far(), makeCat('b', 'B', 1150)], slabWith(rect(900, GROUND, 1100, 900, MAT.Empty)));
+  const bit = fire(ctx2, WEAPONS['drill-bit'], { x: 1090, y: 810 }, { x: 600, y: 0 });
+  const [bitBlast] = ofType(bit.events, 'explosion');
+  expect(ofType(bit.events, 'damage')).toEqual([expect.objectContaining({ t: bitBlast!.t, catId: 'b', direct: false })]);
+});
+
 test('a drill that never touches terrain explodes on its first cat', () => {
   const ctx = makeCtx([far(), makeCat('b', 'B', 1500)]);
   const sim = fire(ctx, WEAPONS['drill-bit'], { x: 1500, y: 650 }, { x: 0, y: 100 });
@@ -326,21 +353,22 @@ test('a drill that never touches terrain explodes on its first cat', () => {
 // --- zap --------------------------------------------------------------------
 
 /**
- * Under x 1000: dirt from 800, cave 1 (830–880, b stands on its dirt floor), cave 2 (900–950,
- * c stands on hard at 950–970), then dirt, cave 3 (1000–1050, d stands on its dirt floor).
+ * Under x 1000: dirt from 800, cave 1 (830–860, b stands on its dirt floor), cave 2 (870–900,
+ * c stands on hard at 900–920), then dirt, cave 3 (950–1000, d stands on its dirt floor).
+ * The hard floor is 100 below the surface, inside the 120-unit shaft depth.
  */
 function zapWorld(): { ctx: ShotContext; t: Terrain; b: CatState; c: CatState; d: CatState } {
   const t = slabWith(
-    rect(940, 830, 1060, 880, MAT.Empty),
-    rect(940, 900, 1060, 950, MAT.Empty),
-    rect(900, 950, 1100, 970, MAT.Hard),
-    rect(940, 1000, 1060, 1050, MAT.Empty),
+    rect(940, 830, 1060, 860, MAT.Empty),
+    rect(940, 870, 1060, 900, MAT.Empty),
+    rect(900, 900, 1100, 920, MAT.Hard),
+    rect(940, 950, 1060, 1000, MAT.Empty),
   );
   const b = makeCat('b', 'B', 1000);
   const c = makeCat('c', 'B', 1010);
   const d = makeCat('d', 'B', 995);
   const ctx = makeCtx([far(), b, c, d], t);
-  b.y = 880; c.y = 950; d.y = 1050; // place them in their caves (settle drops from the hitbox top)
+  b.y = 860; c.y = 900; d.y = 1000; // place them in their caves (settle drops from the hitbox top)
   return { ctx, t, b, c, d };
 }
 
@@ -350,22 +378,22 @@ test('zap carves a shaft that stops at hard and strikes the first cat below', ()
   const kinds = sim.events.map((e) => e.type);
   expect(kinds).toEqual(['projectile', 'strike', 'terrain', 'damage', 'fall']);
   const [strike] = ofType(sim.events, 'strike');
-  expect(strike).toMatchObject({ x: 1000, fromY: GROUND, toY: 950 });
-  expect(sim.terrainChanges).toEqual([{ kind: 'column', x: 1000, halfWidth: 12, fromY: GROUND, toY: 950 }]);
+  expect(strike).toMatchObject({ x: 1000, fromY: GROUND, toY: 900 });
+  expect(sim.terrainChanges).toEqual([{ kind: 'column', x: 1000, halfWidth: 12, fromY: GROUND, toY: 900 }]);
   // The shaft is open down to the hard floor, which is untouched.
-  for (let y = GROUND; y < 950; y++) {
+  for (let y = GROUND; y < 900; y++) {
     expect(t.get(988, y)).toBe(MAT.Empty);
     expect(t.get(1012, y)).toBe(MAT.Empty);
   }
-  expect(t.get(1000, 950)).toBe(MAT.Hard);
-  expect(t.get(987, 890)).toBe(MAT.Dirt); // narrow: only halfWidth 12 either side
+  expect(t.get(1000, 900)).toBe(MAT.Hard);
+  expect(t.get(987, 865)).toBe(MAT.Dirt); // narrow: only halfWidth 12 either side
   // b is the nearest cat below the impact; c (farther) and d (under the hard layer) are not hit.
   expect(ofType(sim.events, 'damage')).toEqual([expect.objectContaining({ catId: 'b', amount: 450, hpAfter: 550, direct: false })]);
   expect(c.hp).toBe(1000);
   expect(d.hp).toBe(1000);
   // b's floor was in the shaft: it falls to the hard floor.
-  expect(ofType(sim.events, 'fall')).toEqual([expect.objectContaining({ catId: 'b', fromY: 880, toY: 950 })]);
-  expect([b.hp, b.y]).toEqual([550, 950]);
+  expect(ofType(sim.events, 'fall')).toEqual([expect.objectContaining({ catId: 'b', fromY: 860, toY: 900 })]);
+  expect([b.hp, b.y]).toEqual([550, 900]);
   expect(ofType(sim.events, 'explosion')).toEqual([]);
 
   // A cat under the hard layer is out of the strike's reach even when it is the only one.
@@ -373,23 +401,39 @@ test('zap carves a shaft that stops at hard and strikes the first cat below', ()
   below.b.alive = false;
   below.c.alive = false;
   const miss = fire(below.ctx, WEAPONS.zap, { x: 1000, y: 790 }, { x: 0, y: 100 });
-  expect(ofType(miss.events, 'strike')).toEqual([expect.objectContaining({ toY: 950 })]);
+  expect(ofType(miss.events, 'strike')).toEqual([expect.objectContaining({ toY: 900 })]);
   expect(ofType(miss.events, 'damage')).toEqual([]);
   expect(below.d.hp).toBe(1000);
 
   // Power claw: 450 × 1.25 = 562.5 → 563.
   const claw = fire(zapWorld().ctx, WEAPONS.zap, { x: 1000, y: 790 }, { x: 0, y: 100 }, { powerClaw: true });
   expect(ofType(claw.events, 'damage').map((e) => e.amount)).toEqual([563]);
+});
 
-  // Landing on a cat strikes that cat (direct, no direct-hit bonus).
-  const ctx2 = makeCtx([far(), makeCat('e', 'B', 1500)]);
-  const hit = fire(ctx2, WEAPONS.zap, { x: 1500, y: 700 }, { x: 0, y: 100 });
-  const [s2] = ofType(hit.events, 'strike');
-  expect(s2).toMatchObject({ x: 1500, toY: 1200 }); // no hard below: the shaft reaches the world bottom
-  expect([GROUND - 50, GROUND - 49]).toContain(s2!.fromY);
-  expect(ofType(hit.events, 'damage')).toEqual([expect.objectContaining({ catId: 'e', amount: 450, direct: true })]);
-  // Its ground is gone: nothing is left below it.
-  expect(ofType(hit.events, 'death')).toEqual([expect.objectContaining({ catId: 'e', cause: 'void' })]);
+test('zap shaft stops 120 below the impact', () => {
+  const ctx = makeCtx([far()]);
+  const sim = fire(ctx, WEAPONS.zap, { x: 1000, y: 790 }, { x: 0, y: 100 });
+  expect(ofType(sim.events, 'strike')).toEqual([expect.objectContaining({ x: 1000, fromY: GROUND, toY: GROUND + 120 })]);
+  expect(sim.terrainChanges).toEqual([{ kind: 'column', x: 1000, halfWidth: 12, fromY: GROUND, toY: GROUND + 120 }]);
+  expect(ctx.terrain.get(1000, GROUND + 119)).toBe(MAT.Empty);
+  expect(ctx.terrain.get(1000, GROUND + 120)).toBe(MAT.Dirt);
+  expect(ctx.terrain.get(1012, GROUND + 119)).toBe(MAT.Empty);
+  expect(ctx.terrain.get(1013, GROUND + 60)).toBe(MAT.Dirt);
+});
+
+test('zap on a cat drops it into a pit, not the void', () => {
+  // The slab is 300 thick, more than the 120 shaft.
+  const ctx = makeCtx([far(), makeCat('e', 'B', 1500)]);
+  const e = ctx.cats[1]!;
+  const hit = fire(ctx, WEAPONS.zap, { x: 1500, y: 700 }, { x: 0, y: 100 });
+  const [s] = ofType(hit.events, 'strike');
+  expect([GROUND - 50, GROUND - 49]).toContain(s!.fromY); // landed on the hitbox top
+  expect(s).toMatchObject({ x: 1500, toY: s!.fromY + 120 });
+  // Struck directly (no direct-hit bonus), then it drops to the bottom of the shaft, alive.
+  expect(ofType(hit.events, 'damage')).toEqual([expect.objectContaining({ catId: 'e', amount: 450, hpAfter: 550, direct: true })]);
+  expect(ofType(hit.events, 'fall')).toEqual([expect.objectContaining({ catId: 'e', fromY: GROUND, toY: s!.toY })]);
+  expect(ofType(hit.events, 'death')).toEqual([]);
+  expect([e.alive, e.hp, e.y]).toEqual([true, 550, s!.toY]);
 });
 
 // --- teleport token, shooter grace, second run ----------------------------

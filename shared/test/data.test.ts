@@ -39,7 +39,7 @@ const WEAPON_ROWS: WeaponRow[] = [
   ['fish-rain', 'Fish Rain', 180, 38, 34, 1, 1, 1, { kind: 'rain-apex', count: 5, spread: 200 }],
   ['red-dot', 'Red Dot', 180, 28, 18, 0.2, 0.35, 1, { kind: 'explode' }],
   ['double-dot', 'Double Dot', 150, 28, 18, 0.2, 0.35, 1, { kind: 'multi', count: 2, spreadDeg: 0, intervalMs: 300 }],
-  ['zap', 'Zap', 0, 0, 14, 0.2, 0.35, 1, { kind: 'zap', strikeDamage: 450, halfWidth: 12 }],
+  ['zap', 'Zap', 0, 0, 14, 0.2, 0.35, 1, { kind: 'zap', strikeDamage: 450, halfWidth: 12, shaftDepth: 120 }],
   ['hairball', 'Hairball', 110, 32, 28, 1, 1, 1, { kind: 'split-apex', count: 3, spreadSpeed: 60 }],
   ['mega-hairball', 'Mega Hairball', 95, 32, 28, 1, 1, 1, { kind: 'split-apex', count: 5, spreadSpeed: 90 }],
   ['hairball-storm', 'Hairball Storm', 90, 34, 30, 1, 1, 1, { kind: 'split-apex', count: 8, spreadSpeed: 140 }],

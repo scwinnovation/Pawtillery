@@ -32,6 +32,21 @@ test('carveColumn reaches world bottom when no hard cell', () => {
   expect(t.get(50, 99)).toBe(MAT.Empty);
   expect(t.get(60, 99)).toBe(MAT.Dirt);
 });
+test('carveColumn stops at maxY, and the change replays identically', () => {
+  const base = new Terrain(100, 100);
+  base.fillPolygon([[0, 50], [100, 50], [100, 100], [0, 100]], MAT.Dirt);
+  const direct = base.clone();
+  expect(direct.carveColumn(50, 3, 50, 70)).toBe(70);
+  expect(direct.get(50, 69)).toBe(MAT.Empty);
+  expect(direct.get(50, 70)).toBe(MAT.Dirt);
+  // Hard above maxY still wins.
+  const hard = base.clone();
+  hard.fillPolygon([[0, 60], [100, 60], [100, 62], [0, 62]], MAT.Hard);
+  expect(hard.carveColumn(50, 3, 50, 70)).toBe(60);
+  const replay = base.clone();
+  replay.apply({ kind: 'column', x: 50, halfWidth: 3, fromY: 50, toY: 70 });
+  expect(replay.cells).toEqual(direct.cells);
+});
 test('surfaceBelow finds top of ground or null over void', () => {
   const t = new Terrain(100, 100);
   t.fillPolygon([[0, 60], [50, 60], [50, 100], [0, 100]], MAT.Dirt);

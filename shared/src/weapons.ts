@@ -17,7 +17,8 @@ export type WeaponBehavior =
   | { kind: 'split-apex'; count: number; spreadSpeed: number }
   | { kind: 'rain-apex'; count: number; spread: number }
   | { kind: 'drill'; length: number; passDamage: number }
-  | { kind: 'zap'; strikeDamage: number; halfWidth: number };
+  /** The shaft goes down from the impact at most shaftDepth units (less if it meets Hard). */
+  | { kind: 'zap'; strikeDamage: number; halfWidth: number; shaftDepth: number };
 
 export interface WeaponDef {
   id: WeaponId;
@@ -45,7 +46,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   'fish-rain': { id: 'fish-rain', name: 'Fish Rain', damage: 180, blastRadius: 38, craterRadius: 34, windFactor: 1, gravityFactor: 1, speedFactor: 1, behavior: { kind: 'rain-apex', count: 5, spread: 200 } },
   'red-dot': { id: 'red-dot', name: 'Red Dot', damage: 180, blastRadius: 28, craterRadius: 18, windFactor: 0.2, gravityFactor: 0.35, speedFactor: 1, behavior: explode },
   'double-dot': { id: 'double-dot', name: 'Double Dot', damage: 150, blastRadius: 28, craterRadius: 18, windFactor: 0.2, gravityFactor: 0.35, speedFactor: 1, behavior: { kind: 'multi', count: 2, spreadDeg: 0, intervalMs: 300 } },
-  'zap': { id: 'zap', name: 'Zap', damage: 0, blastRadius: 0, craterRadius: 14, windFactor: 0.2, gravityFactor: 0.35, speedFactor: 1, behavior: { kind: 'zap', strikeDamage: 450, halfWidth: 12 } },
+  'zap': { id: 'zap', name: 'Zap', damage: 0, blastRadius: 0, craterRadius: 14, windFactor: 0.2, gravityFactor: 0.35, speedFactor: 1, behavior: { kind: 'zap', strikeDamage: 450, halfWidth: 12, shaftDepth: 120 } },
   'hairball': { id: 'hairball', name: 'Hairball', damage: 110, blastRadius: 32, craterRadius: 28, windFactor: 1, gravityFactor: 1, speedFactor: 1, behavior: { kind: 'split-apex', count: 3, spreadSpeed: 60 } },
   'mega-hairball': { id: 'mega-hairball', name: 'Mega Hairball', damage: 95, blastRadius: 32, craterRadius: 28, windFactor: 1, gravityFactor: 1, speedFactor: 1, behavior: { kind: 'split-apex', count: 5, spreadSpeed: 90 } },
   'hairball-storm': { id: 'hairball-storm', name: 'Hairball Storm', damage: 90, blastRadius: 34, craterRadius: 30, windFactor: 1, gravityFactor: 1, speedFactor: 1, behavior: { kind: 'split-apex', count: 8, spreadSpeed: 140 } },

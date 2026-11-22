@@ -182,11 +182,20 @@ function materialAt(terrain: Terrain, p: Vec2): Material {
   return terrain.get(Math.round(p.x), Math.round(p.y));
 }
 
+/** True when the circle (c, r) overlaps the cat's hitbox. */
+function circleTouchesCat(c: Vec2, r: number, cat: CatState): boolean {
+  const h = catHitbox(cat);
+  const dx = c.x - Math.max(h.x0, Math.min(c.x, h.x1));
+  const dy = c.y - Math.max(h.y0, Math.min(c.y, h.y1));
+  return dx * dx + dy * dy <= r * r;
+}
+
 /**
  * On the first terrain contact, tunnels straight on at the contact speed, carving a circle every
  * DRILL_CARVE_EVERY units, until `length` units of dirt are drilled, a Hard cell is next, or it
- * exits into air after DRILL_MIN_BEFORE_EXIT units; then explodes. Cats it passes through take
- * passDamage once each. A cat contact before any terrain explodes as usual.
+ * exits into air after DRILL_MIN_BEFORE_EXIT units; then explodes. A cat counts as passed when
+ * one of the tunnel circles overlaps its hitbox (checked as the tip reaches each circle's
+ * center); each passed cat takes passDamage once. A cat contact before any terrain explodes as usual.
  */
 export function drill(sim: Sim, proj: Projectile, hit: Contact, b: Behavior<'drill'>): ContactResult {
   const terrain = sim.ctx.terrain;
@@ -201,27 +210,29 @@ export function drill(sim: Sim, proj: Projectile, hit: Contact, b: Behavior<'dri
   let travel = 0; // along the tunnel, from the entry
   let dirt = 0; // the part of travel that went through dirt
   let marks = 0; // circles carved so far (at travel 0, 8, 16, …)
+  let reached = 0; // circles whose center the tip has reached (checked for passed cats)
 
+  const mark = (i: number): Vec2 => ({
+    x: Math.round(entry.x + dir.x * i * DRILL_CARVE_EVERY), y: Math.round(entry.y + dir.y * i * DRILL_CARVE_EVERY),
+  });
   const carveTo = (d: number) => {
-    for (; marks * DRILL_CARVE_EVERY <= d; marks++) {
-      const at = marks * DRILL_CARVE_EVERY;
-      sim.carve({
-        kind: 'circle', x: Math.round(entry.x + dir.x * at), y: Math.round(entry.y + dir.y * at), r: DRILL_CARVE_RADIUS,
-      });
+    for (; marks * DRILL_CARVE_EVERY <= d; marks++) sim.carve({ kind: 'circle', ...mark(marks), r: DRILL_CARVE_RADIUS });
+  };
+  const passCats = (d: number) => {
+    for (; reached * DRILL_CARVE_EVERY <= d; reached++) {
+      if (b.passDamage <= 0) continue;
+      const c = mark(reached);
+      const hits = sim.ctx.cats.filter((cat) => cat.alive && !passed.has(cat.id) && circleTouchesCat(c, DRILL_CARVE_RADIUS, cat));
+      for (const cat of hits) passed.add(cat.id);
+      if (hits.length > 0) applyDamage(sim, hits.map((cat) => ({ cat, raw: b.passDamage, direct: false })));
     }
   };
   const stop = (p: Projectile) => {
     carveTo(travel);
     explodeAndFinish(sim, p);
   };
-  const passCats = (from: Vec2, to: Vec2) => {
-    for (let c; (c = findContact(sim, from, to, { ignoreTerrain: true, ignoreCatIds: passed }));) {
-      passed.add(c.catId!);
-      const cat = sim.ctx.cats.find((k) => k.id === c!.catId)!;
-      applyDamage(sim, [{ cat, raw: b.passDamage, direct: false }]);
-    }
-  };
 
+  passCats(0); // the entry circle
   proj.move = (_s, p) => {
     for (let budget = speed * SIM_DT; budget > EPS; ) {
       const ds = Math.min(1, budget);
@@ -229,10 +240,10 @@ export function drill(sim: Sim, proj: Projectile, hit: Contact, b: Behavior<'dri
       const next = { x: p.pos.x + dir.x * ds, y: p.pos.y + dir.y * ds };
       const m = materialAt(terrain, next);
       if (m === MAT.Hard || (m === MAT.Empty && travel >= DRILL_MIN_BEFORE_EXIT)) return stop(p);
-      if (b.passDamage > 0) passCats(p.pos, next);
       p.pos = next;
       travel += ds;
       if (m === MAT.Dirt) dirt += ds;
+      passCats(travel);
       carveTo(travel - DRILL_CARVE_LAG);
       if (dirt >= b.length) return stop(p);
     }
@@ -243,13 +254,14 @@ export function drill(sim: Sim, proj: Projectile, hit: Contact, b: Behavior<'dri
 // --- zap --------------------------------------------------------------------
 
 /**
- * At the contact point: a lightning strike down a shaft (carveColumn, which stops at Hard), then
+ * At the contact point: a lightning strike down a shaft (carveColumn, at most shaftDepth deep
+ * and stopping at Hard), then
  * strikeDamage to the first cat in the shaft, then cats settle. No regular explosion.
  */
 export function zap(sim: Sim, proj: Projectile, hit: Contact, b: Behavior<'zap'>): ContactResult {
   const x = Math.round(proj.pos.x);
   const y = Math.round(proj.pos.y);
-  const toY = sim.ctx.terrain.carveColumn(x, b.halfWidth, y);
+  const toY = sim.ctx.terrain.carveColumn(x, b.halfWidth, y, y + b.shaftDepth);
   sim.emit({ type: 'strike', x, fromY: y, toY });
   sim.record({ kind: 'column', x, halfWidth: b.halfWidth, fromY: y, toY });
   const target = struckCat(sim, x, y, toY);

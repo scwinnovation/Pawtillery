@@ -82,11 +82,11 @@ export class Terrain {
 
   /**
    * Removes Dirt in columns [x - halfWidth, x + halfWidth] going down from fromY.
-   * Stops at the first row where any cell in the span is Hard, or the world bottom.
-   * Returns the stop y.
+   * Stops at the first row where any cell in the span is Hard, at maxY (exclusive), or the
+   * world bottom. Returns the stop y; apply({ kind: 'column', …, toY: stop }) replays it.
    */
-  carveColumn(x: number, halfWidth: number, fromY: number): number {
-    return this.carveColumnTo(x, halfWidth, fromY, this.height);
+  carveColumn(x: number, halfWidth: number, fromY: number, maxY: number = this.height): number {
+    return this.carveColumnTo(x, halfWidth, fromY, maxY);
   }
 
   apply(change: TerrainChange): void {
