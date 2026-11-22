@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pawtillery art kit</title>
+    <style>
+      body { margin: 0; padding: 20px 24px 40px; background: #fff9ec; color: #2a1a10; font: 600 14px/1.4 ui-rounded, "Nunito", system-ui, sans-serif; }
+      h1 { margin: 0 0 4px; font-size: 22px; }
+      h2 { margin: 22px 0 8px; font-size: 16px; }
+      p { margin: 0; color: #6b5442; font-weight: 500; }
+      canvas { display: block; border: 3px solid #2a1a10; border-radius: 12px; }
+      .row { display: flex; gap: 14px; flex-wrap: wrap; }
+    </style>
+  </head>
+  <body>
+    <h1>Pawtillery art kit</h1>
+    <p>Dev-only gallery of everything drawn by <code>client/src/art</code>. Add <code>?debug</code> for hitboxes and barrel tips, <code>?t=1.5</code> to freeze time.</p>
+    <div id="gallery"></div>
+    <script type="module" src="/src/art-gallery.ts"></script>
+  </body>
+</html>

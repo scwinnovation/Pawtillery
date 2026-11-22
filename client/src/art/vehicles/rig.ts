@@ -1,0 +1,53 @@
+/**
+ * Vehicle rig space. Units are drawn in "rig units" (the art sample's coordinates): origin at the
+ * feet, +x toward the facing direction, y down. `RIG_SCALE` maps rig units to world units.
+ * The barrel pivot and length come from `barrelTip` in shared physics so the drawn barrel tip is
+ * exactly where shots leave.
+ */
+import { barrelTip } from '@paw/shared';
+
+/** World units per rig unit. A box tank is ~96 rig units wide, ~77 world units. */
+export const RIG_SCALE = 0.8;
+
+const flat = barrelTip({ x: 0, y: 0, facing: 1 }, 0);
+const up = barrelTip({ x: 0, y: 0, facing: 1 }, 90);
+
+/** Barrel pivot in rig units. */
+export const PIVOT = { x: up.x / RIG_SCALE, y: flat.y / RIG_SCALE } as const;
+/** Pivot-to-tip distance in rig units; barrels are drawn along +x with the muzzle ending here. */
+export const BARREL_LEN = (flat.x - up.x) / RIG_SCALE;
+/** Recoil travel at recoil = 1, in rig units (8 world units). */
+export const RECOIL = 8 / RIG_SCALE;
+
+export interface UnitPose {
+  /** Feet (bottom-centre of the hitbox), world units, camera already applied by the caller. */
+  x: number;
+  y: number;
+  facing: 1 | -1;
+  /** Degrees above horizontal, in the facing direction. */
+  angle: number;
+  /** 0..1, pushes the barrel back along its axis. */
+  recoil: number;
+  /** Seconds, drives idle animation. */
+  t: number;
+  blink: boolean;
+  hurt: boolean;
+}
+
+type Ctx = CanvasRenderingContext2D;
+
+/** One vehicle's drawing, split into layers around the cat. All in rig units. */
+export interface VehicleArt {
+  /** Where the cat rig's origin (its seat floor) sits. */
+  seat: { x: number; y: number };
+  /** Behind the cat entirely (antennas, back flaps). */
+  back?(ctx: Ctx, pose: UnitPose): void;
+  /** The hull, drawn over the cat's tail and torso. */
+  body(ctx: Ctx, pose: UnitPose): void;
+  /** Barrel space: origin at the pivot, barrel along +x, muzzle ending at BARREL_LEN. Recoil applied. */
+  barrel(ctx: Ctx, pose: UnitPose): void;
+  /** Barrel space without recoil: hubs and mounts drawn over the barrel's root. */
+  mount?(ctx: Ctx, pose: UnitPose): void;
+  /** Draw the barrel over the cat instead of under it (arms that swing up past the head). */
+  barrelOverCat?: boolean;
+}

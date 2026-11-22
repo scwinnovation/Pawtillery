@@ -1,0 +1,280 @@
+/**
+ * Dev-only gallery for the art kit (client/art.html). Shows every vehicle in every coat, the
+ * projectiles, effect frames, the three backgrounds and the menu portraits.
+ * `?debug` overlays hitboxes and barrel tips; `?t=<seconds>` freezes time.
+ */
+import { COATS, VEHICLE_IDS, VEHICLES, WEAPON_IDS, WEAPONS, barrelTip, type CatLook, type MapTheme, type ScarfId } from '@paw/shared';
+import { art, isBlinking, type UnitPose } from './art';
+
+const params = new URLSearchParams(location.search);
+const DEBUG = params.has('debug');
+const FROZEN = params.has('t') ? Number(params.get('t')) : null;
+const SCARF_FOR: Record<string, ScarfId> = { orange: 'red', grey: 'blue', tuxedo: 'yellow', cream: 'purple' };
+const INK = '#2a1a10';
+
+const root = document.getElementById('gallery')!;
+
+interface Panel { title: string; note: string; w: number; h: number; draw(ctx: CanvasRenderingContext2D, t: number): void }
+
+const panels: { ctx: CanvasRenderingContext2D; panel: Panel }[] = [];
+
+function addPanels(row: Panel[]): void {
+  const wrap = document.createElement('div');
+  wrap.className = 'row';
+  for (const panel of row) {
+    const fig = document.createElement('div');
+    const title = document.createElement('h2');
+    title.textContent = panel.title;
+    const note = document.createElement('p');
+    note.textContent = panel.note;
+    const canvas = document.createElement('canvas');
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = panel.w * dpr;
+    canvas.height = panel.h * dpr;
+    canvas.style.width = `${panel.w}px`;
+    canvas.style.height = `${panel.h}px`;
+    const ctx = canvas.getContext('2d')!;
+    ctx.scale(dpr, dpr);
+    fig.append(title, note, canvas);
+    wrap.append(fig);
+    panels.push({ ctx, panel });
+  }
+  root.append(wrap);
+}
+
+function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number): void {
+  ctx.font = '700 12px ui-rounded, Nunito, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  const w = ctx.measureText(text).width + 16;
+  ctx.fillStyle = 'rgba(29,26,46,.72)';
+  ctx.beginPath();
+  ctx.roundRect(x - w / 2, y - 11, w, 20, 10);
+  ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.fillText(text, x, y + 4);
+}
+
+/** A strip of island ground for units to stand on (screen space, scaled like the world). */
+function ground(ctx: CanvasRenderingContext2D, x0: number, x1: number, y: number, theme: MapTheme): void {
+  const s = art.terrainStyle(theme);
+  ctx.fillStyle = s.dirt;
+  ctx.fillRect(x0, y, x1 - x0, 26);
+  ctx.fillStyle = s.dirtShade;
+  ctx.fillRect(x0, y + 16, x1 - x0, 10);
+  ctx.lineCap = 'round';
+  for (const [c, w, dy] of [[INK, 14, 0], [s.grass, 9, 0], [s.grassLight, 3, -2]] as const) {
+    ctx.strokeStyle = c;
+    ctx.lineWidth = w;
+    ctx.beginPath();
+    ctx.moveTo(x0 + 8, y + dy);
+    ctx.lineTo(x1 - 8, y + dy);
+    ctx.stroke();
+  }
+}
+
+function pose(x: number, y: number, t: number, seed: number, over: Partial<UnitPose> = {}): UnitPose {
+  return { x, y, facing: 1, angle: 40, recoil: 0, t, blink: isBlinking(t, seed), hurt: false, ...over };
+}
+
+function debugUnit(ctx: CanvasRenderingContext2D, p: UnitPose): void {
+  if (!DEBUG) return;
+  ctx.save();
+  ctx.strokeStyle = '#ff00aa';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(p.x - 30, p.y - 50, 60, 50);
+  const tip = barrelTip(p, p.angle);
+  ctx.fillStyle = '#ff00aa';
+  ctx.beginPath();
+  ctx.arc(tip.x, tip.y, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+// ---- Vehicles × coats on the sunny sky ----
+const CELL_W = 330;
+const CELL_H = 196;
+const UNIT_ZOOM = 1.3;
+addPanels([{
+  title: 'Vehicles × coats',
+  note: 'Facing right, angle 40, on the sunny background. Blink, tail swish and scarf flutter animate.',
+  w: CELL_W * 4,
+  h: CELL_H * VEHICLE_IDS.length,
+  draw(ctx, t) {
+    art.drawBackground(ctx, 'sunny', { x: 0, y: 0, zoom: 1 }, CELL_W * 4, CELL_H * VEHICLE_IDS.length, t);
+    VEHICLE_IDS.forEach((vehicle, row) => {
+      const gy = row * CELL_H + CELL_H - 30;
+      ground(ctx, 0, CELL_W * 4, gy, 'sunny');
+      COATS.forEach((coat, col) => {
+        const look: CatLook = { coat, scarf: SCARF_FOR[coat]! };
+        const cx = col * CELL_W + CELL_W / 2 - 10;
+        ctx.save();
+        ctx.translate(cx, gy);
+        ctx.scale(UNIT_ZOOM, UNIT_ZOOM);
+        const p = pose(0, 0, t, row * 4 + col);
+        art.drawUnit(ctx, vehicle, look, p);
+        debugUnit(ctx, p);
+        ctx.restore();
+      });
+      label(ctx, VEHICLES[vehicle].name, 70, row * CELL_H + 22);
+    });
+  },
+}]);
+
+// ---- Poses ----
+const POSES: { vehicle: (typeof VEHICLE_IDS)[number]; look: CatLook; over: Partial<UnitPose>; text: string }[] = [
+  { vehicle: 'box-tank', look: { coat: 'grey', scarf: 'green' }, over: { facing: -1, angle: 20 }, text: 'facing left, 20°' },
+  { vehicle: 'yarn-launcher', look: { coat: 'orange', scarf: 'pink' }, over: { angle: 75, recoil: 1 }, text: 'recoil 1, 75°' },
+  { vehicle: 'hairball-mortar', look: { coat: 'cream', scarf: 'yellow' }, over: { angle: 85, blink: true }, text: 'blink, 85°' },
+  { vehicle: 'laser-pointer', look: { coat: 'tuxedo', scarf: 'red' }, over: { angle: 0, hurt: true }, text: 'hurt, 0°' },
+  { vehicle: 'fishbone-catapult', look: { coat: 'grey', scarf: 'purple' }, over: { facing: -1, angle: 89 }, text: 'facing left, 89°' },
+  { vehicle: 'scratch-drill', look: { coat: 'orange', scarf: 'blue' }, over: { facing: -1, angle: 10, recoil: 0.5 }, text: 'facing left, 10°' },
+];
+addPanels([{
+  title: 'Poses',
+  note: 'Mirroring, angle extremes, recoil, blink and hurt.',
+  w: 1320,
+  h: 210,
+  draw(ctx, t) {
+    art.drawBackground(ctx, 'garden', { x: 200, y: 0, zoom: 1 }, 1320, 210, t);
+    ground(ctx, 0, 1320, 180, 'garden');
+    POSES.forEach((s, i) => {
+      const cx = 110 + i * 220;
+      ctx.save();
+      ctx.translate(cx, 180);
+      ctx.scale(1.15, 1.15);
+      const p = pose(0, 0, t, 30 + i, s.over);
+      art.drawUnit(ctx, s.vehicle, s.look, p);
+      debugUnit(ctx, p);
+      ctx.restore();
+      label(ctx, s.text, cx, 196);
+    });
+  },
+}]);
+
+// ---- Projectiles ----
+addPanels([{
+  title: 'Projectiles',
+  note: 'Every weapon in flight (2.5×), heading up-right.',
+  w: 1320,
+  h: 220,
+  draw(ctx, t) {
+    const sky = ctx.createLinearGradient(0, 0, 0, 220);
+    sky.addColorStop(0, '#2b6fd6');
+    sky.addColorStop(1, '#a8dcff');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, 1320, 220);
+    WEAPON_IDS.forEach((weapon, i) => {
+      const col = i % 9;
+      const row = Math.floor(i / 9);
+      const x = 75 + col * 146;
+      const y = 62 + row * 104;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(2.5, 2.5);
+      art.drawProjectile(ctx, weapon, 0, 0, 300, -120, t);
+      ctx.restore();
+      label(ctx, WEAPONS[weapon].name, x, y + 36);
+    });
+  },
+}]);
+
+// ---- Effects ----
+addPanels([{
+  title: 'Effects',
+  note: 'Explosion r40 and r75 at progress 0.2 / 0.5 / 0.8, dust, and the zap strike.',
+  w: 1320,
+  h: 260,
+  draw(ctx, t) {
+    ctx.fillStyle = '#7cc6ff';
+    ctx.fillRect(0, 0, 1320, 260);
+    ground(ctx, 0, 1320, 214, 'sunny');
+    [0.2, 0.5, 0.8].forEach((p, i) => {
+      art.drawExplosion(ctx, 80 + i * 130, 150, 40, p);
+      label(ctx, `r40 · ${p}`, 80 + i * 130, 238);
+    });
+    [0.2, 0.5, 0.8].forEach((p, i) => {
+      art.drawExplosion(ctx, 500 + i * 190, 130, 75, p);
+      label(ctx, `r75 · ${p}`, 500 + i * 190, 238);
+    });
+    [0.1, 0.4, 0.7].forEach((p, i) => {
+      art.drawDust(ctx, 1010 + i * 60, 205, p);
+    });
+    label(ctx, 'dust', 1070, 238);
+    const loop = (t * 0.8) % 1;
+    art.drawStrike(ctx, 1240, 0, 206, FROZEN === null ? loop : 0.3);
+    label(ctx, 'strike', 1240, 238);
+  },
+}]);
+
+// ---- Backgrounds ----
+const THEMES: MapTheme[] = ['sunny', 'kitchen', 'garden'];
+addPanels(THEMES.map((theme) => ({
+  title: `Background: ${theme}`,
+  note: 'Camera pans to show parallax.',
+  w: 430,
+  h: 250,
+  draw(ctx: CanvasRenderingContext2D, t: number) {
+    const cam = { x: 300 + Math.sin(t * 0.3) * 300, y: 0, zoom: 1 };
+    art.drawBackground(ctx, theme, cam, 430, 250, t);
+    const s = art.terrainStyle(theme);
+    ctx.save();
+    ctx.translate(-cam.x, 0);
+    ground(ctx, cam.x - 20, cam.x + 450, 214, theme);
+    ctx.fillStyle = s.hard;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.rect(560, 160, 60, 54);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = s.hardShade;
+    ctx.fillRect(600, 162, 18, 50);
+    ctx.restore();
+  },
+})));
+
+// ---- Portraits ----
+addPanels([{
+  title: 'Portraits',
+  note: 'drawPortrait at 128, 64 and 34 px (menus).',
+  w: 1320,
+  h: 150,
+  draw(ctx) {
+    ctx.fillStyle = '#fff9ec';
+    ctx.fillRect(0, 0, 1320, 150);
+    COATS.forEach((coat, i) => {
+      const x0 = 20 + i * 330;
+      for (const [size, dx] of [[128, 0], [64, 150], [34, 230]] as const) {
+        const y0 = 75 - size / 2;
+        const g = ctx.createRadialGradient(x0 + dx + size / 2, y0 + size * 0.4, 0, x0 + dx + size / 2, y0 + size / 2, size / 2);
+        g.addColorStop(0, '#fff7d6');
+        g.addColorStop(1, '#ffd98a');
+        ctx.fillStyle = g;
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(x0 + dx + size / 2, 75, size / 2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.save();
+        ctx.clip();
+        ctx.translate(x0 + dx, y0);
+        art.drawPortrait(ctx, { coat, scarf: SCARF_FOR[coat]! }, size);
+        ctx.restore();
+        // The current path is not part of save/restore: rebuild the frame before inking it.
+        ctx.beginPath();
+        ctx.arc(x0 + dx + size / 2, 75, size / 2, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    });
+  },
+}]);
+
+function frame(ms: number): void {
+  const t = FROZEN ?? ms / 1000;
+  for (const { ctx, panel } of panels) {
+    ctx.clearRect(0, 0, panel.w, panel.h);
+    panel.draw(ctx, t);
+  }
+  if (FROZEN === null) requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
