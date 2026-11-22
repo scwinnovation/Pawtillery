@@ -10,23 +10,43 @@ import { drawProjectile } from './projectiles';
 import { drawDust, drawExplosion, drawStrike } from './effects';
 import { drawBackground, terrainStyle, type Cam, type TerrainStyle } from './background';
 
-export type { UnitPose } from './vehicles';
+export { UNIT_VISUAL_TOP, type UnitPose } from './vehicles';
 export type { Cam, TerrainStyle } from './background';
 export { COAT_COLORS, SCARF_COLORS, OUTLINE, type CatColors } from './palette';
 export { isBlinking } from './cat';
 
 type Ctx = CanvasRenderingContext2D;
 
+/**
+ * Every draw call restores the canvas state it changes (transform, styles, alpha), but the
+ * current path is not part of canvas state: it is left dirty, so callers must `beginPath()` before
+ * building their own path.
+ */
 export interface ArtKit {
-  /** A cat riding its vehicle; `pose.x, y` is the feet (bottom-centre of the hitbox) in world units. */
+  /**
+   * A cat riding its vehicle; `pose.x, y` is the feet (bottom-centre of the hitbox) in world units.
+   * The drawing reaches `UNIT_VISUAL_TOP` above the feet.
+   */
   drawUnit(ctx: Ctx, vehicle: VehicleId, look: CatLook, pose: UnitPose): void;
   /** `t` is seconds since launch (spin, flicker); `vx, vy` orient the shot and its speed lines. */
   drawProjectile(ctx: Ctx, weapon: WeaponId, x: number, y: number, vx: number, vy: number, t: number): void;
+  /**
+   * Cel-shaded blast at (x, y) sized by `radius` (world units, e.g. the weapon's blastRadius).
+   * `progress` runs 0 → 1 over the effect's life; at ≥ 1 nothing is drawn.
+   */
   drawExplosion(ctx: Ctx, x: number, y: number, radius: number, progress: number): void;
+  /**
+   * Dust puffs and pebbles at (x, y), about 60 world units across at full spread, for terrain breaking.
+   * `progress` runs 0 → 1 over the effect's life; at ≥ 1 nothing is drawn.
+   */
   drawDust(ctx: Ctx, x: number, y: number, progress: number): void;
   /** The zap beam from the sky at column `x`. */
   drawStrike(ctx: Ctx, x: number, fromY: number, toY: number, progress: number): void;
-  /** Fills a `w`×`h` viewport in screen space; `cam` is the world point at the top-left plus zoom. */
+  /**
+   * Fills a `w`×`h` viewport in screen space (call it before applying the camera transform).
+   * `cam.x, cam.y` is the world point at the viewport's top-left corner and `cam.zoom` the screen
+   * px per world unit; layers scroll at parallax 0.2 (far) and 0.5 (near).
+   */
   drawBackground(ctx: Ctx, theme: MapTheme, cam: Cam, w: number, h: number, t: number): void;
   terrainStyle(theme: MapTheme): TerrainStyle;
   /** The cat's head and scarf fitted to a `size`×`size` square at the current origin. */

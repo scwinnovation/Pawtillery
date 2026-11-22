@@ -7,6 +7,7 @@ import { OUTLINE } from './palette';
 import { circle, ellipse, line, paint, path, roundRect, withAlpha } from './draw';
 
 type Ctx = CanvasRenderingContext2D;
+/** The camera: `x, y` is the world point at the viewport's top-left corner; `zoom` is screen px per world unit. */
 export interface Cam { x: number; y: number; zoom: number }
 export interface TerrainStyle { dirt: string; dirtShade: string; grass: string; grassLight: string; hard: string; hardShade: string }
 
@@ -39,7 +40,30 @@ function vgrad(ctx: Ctx, y0: number, y1: number, stops: Stops): CanvasGradient {
 
 type Stops = readonly (readonly [number, string])[];
 interface Band { canvas: OffscreenCanvas; w: number; h: number }
-const bands = new Map<Stops, Band>();
+/** Bands per gradient, most recently used first; a few sizes each (viewport, minimap, preview…). */
+const bands = new Map<Stops, Band[]>();
+const BANDS_PER_STOPS = 4;
+
+/** The cached band for `stops` at pw×ph device pixels, rendering it on a miss (LRU per stops). */
+function bandFor(stops: Stops, pw: number, ph: number): Band | null {
+  let list = bands.get(stops);
+  if (!list) bands.set(stops, (list = []));
+  const i = list.findIndex((b) => b.w === pw && b.h === ph);
+  if (i >= 0) {
+    const [hit] = list.splice(i, 1);
+    list.unshift(hit!);
+    return hit!;
+  }
+  const canvas = new OffscreenCanvas(pw, ph);
+  const bctx = canvas.getContext('2d');
+  if (!bctx) return null;
+  bctx.fillStyle = vgrad(bctx as unknown as Ctx, 0, ph, stops);
+  bctx.fillRect(0, 0, pw, ph);
+  const band = { canvas, w: pw, h: ph };
+  list.unshift(band);
+  list.length = Math.min(list.length, BANDS_PER_STOPS);
+  return band;
+}
 
 /**
  * Fills a rectangle with a vertical gradient. Each band is rendered once at device resolution and
@@ -49,20 +73,8 @@ const bands = new Map<Stops, Band>();
 function vband(ctx: Ctx, stops: Stops, x: number, y: number, w: number, h: number): void {
   if (h <= 0 || w <= 0) return;
   const k = typeof OffscreenCanvas === 'undefined' ? 0 : Math.abs(ctx.getTransform().a);
-  const pw = Math.ceil(w * k);
-  const ph = Math.ceil(h * k);
-  let band = bands.get(stops);
-  if (k > 0 && (!band || band.w !== pw || band.h !== ph)) {
-    const canvas = new OffscreenCanvas(pw, ph);
-    const bctx = canvas.getContext('2d');
-    if (bctx) {
-      bctx.fillStyle = vgrad(bctx as unknown as Ctx, 0, ph, stops);
-      bctx.fillRect(0, 0, pw, ph);
-      band = { canvas, w: pw, h: ph };
-      bands.set(stops, band);
-    }
-  }
-  if (k > 0 && band && band.w === pw && band.h === ph) {
+  const band = k > 0 ? bandFor(stops, Math.ceil(w * k), Math.ceil(h * k)) : null;
+  if (band) {
     ctx.drawImage(band.canvas, x, y, w, h);
   } else {
     ctx.fillStyle = vgrad(ctx, y, y + h, stops);

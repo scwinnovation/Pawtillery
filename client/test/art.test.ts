@@ -152,6 +152,48 @@ describe('backgrounds and terrain', () => {
     expect(balanced(calls)).toBe(true);
   });
 
+  test('gradient bands are cached per size: alternating two viewports allocates nothing new', () => {
+    // A counting OffscreenCanvas stub; jsdom has none, so the kit normally takes the plain-gradient path.
+    let made = 0;
+    class FakeOffscreen {
+      constructor(public width: number, public height: number) {
+        made++;
+      }
+      getContext() {
+        return mockContext().ctx;
+      }
+    }
+    const g = globalThis as { OffscreenCanvas?: unknown };
+    g.OffscreenCanvas = FakeOffscreen;
+    try {
+      const big = { ctx: mockContext(), w: 1320, h: 1176 };
+      const small = { ctx: mockContext(), w: 430, h: 250 };
+      const draw = (v: typeof big) => {
+        for (const theme of themes) art.drawBackground(v.ctx.ctx, theme, { x: 0, y: 0, zoom: 1 }, v.w, v.h, 1);
+      };
+      draw(big);
+      draw(small);
+      const warm = made;
+      expect(warm).toBeGreaterThan(0);
+      for (let i = 0; i < 4; i++) {
+        draw(big);
+        draw(small);
+      }
+      expect(made).toBe(warm);
+      expect(big.ctx.calls).toContain('drawImage');
+    } finally {
+      delete g.OffscreenCanvas;
+    }
+  });
+
+  test('UNIT_VISUAL_TOP sits at the ear tips, above the collision box', async () => {
+    const { UNIT_VISUAL_TOP } = await import('../src/art');
+    const { CAT_COLLISION_HEIGHT } = await import('@paw/shared');
+    expect(UNIT_VISUAL_TOP).toBeLessThan(-CAT_COLLISION_HEIGHT);
+    expect(UNIT_VISUAL_TOP).toBeGreaterThanOrEqual(-125);
+    expect(UNIT_VISUAL_TOP).toBeLessThanOrEqual(-115);
+  });
+
   test.each(themes)('terrainStyle %s gives six colors', (theme) => {
     const s = art.terrainStyle(theme);
     expect(Object.keys(s).sort()).toEqual(['dirt', 'dirtShade', 'grass', 'grassLight', 'hard', 'hardShade']);

@@ -20,6 +20,8 @@ const HEAD = path(
 const HEAD_SHADE = path(
   'M34 -96 C36 -90 40 -86 34 -82 C30 -72 14 -66 0 -66 C16 -72 27 -82 27 -98 C28 -110 24 -120 18 -128 C30 -122 36 -110 34 -96Z',
 );
+/** Rig y of the ear tips, the highest drawn point of the cat. */
+export const EAR_TIP_Y = -148;
 const EARS = path('M-30 -110 L-38 -148 L-6 -128Z M30 -110 L38 -148 L6 -128Z');
 const EARS_IN = path('M-27 -115 L-32 -139 L-13 -127Z M27 -115 L32 -139 L13 -127Z');
 const STRIPES = path('M-6 -134 L-3 -121 L0 -134Z M6 -134 L5 -123 L11 -132Z M-14 -132 L-10 -122 L-8 -133Z');
