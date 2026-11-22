@@ -10,3 +10,4 @@ export * from './physics';
 export * from './cat';
 // Sim, explode and the behavior hooks stay internal to shot.ts.
 export { simulateShot, type ShotEvent, type ShotInput, type ShotContext, type ShotOutcome } from './shot';
+export * from './turn';
