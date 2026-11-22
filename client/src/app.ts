@@ -71,11 +71,37 @@ export function createApp(
 
   // Connection banner and automatic session resume after a dropped connection.
   const banner = h('div', { class: 'net-banner', role: 'status', hidden: true }, 'Reconnecting…');
-  document.body.appendChild(banner);
-  socket.on('disconnect', () => { banner.hidden = false; });
+  // The server only drops a socket itself when the same session says hello elsewhere (another
+  // tab or window sharing the token). socket.io won't auto-reconnect then: offer to take it back.
+  const playHere = h('button', {
+    type: 'button',
+    class: 'btn btn-yellow btn-big',
+    on: { click: () => { showTakeover(false); socket.connect(); } },
+  }, 'Play here');
+  const takeover = h('div', { class: 'takeover', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'takeover-title', hidden: true },
+    h('div', { class: 'panel takeover-card' },
+      h('h2', { id: 'takeover-title', class: 'modal-title' }, 'Pawtillery is open in another tab'),
+      h('p', { class: 'muted' }, 'Your cat can only play in one place at a time.'),
+      playHere));
+  document.body.append(banner, takeover);
+  /** While shown, the UI underneath is inert (no clicks, no focus) so stale intents can't queue. */
+  const showTakeover = (show: boolean) => {
+    takeover.hidden = !show;
+    root.toggleAttribute('inert', show);
+    if (show) playHere.focus();
+  };
+  socket.on('disconnect', (reason) => {
+    if (reason === 'io server disconnect') {
+      banner.hidden = true;
+      showTakeover(true);
+    } else {
+      banner.hidden = false;
+    }
+  });
   socket.on('connect_error', () => { banner.hidden = false; });
   socket.on('connect', () => {
     banner.hidden = true;
+    showTakeover(false);
     const me = ctx.me;
     if (!me) return; // first connection: the nickname screen says hello
     void request(socket, 'hello', { nickname: me.nickname, look: me.look, token: loadToken() ?? undefined }).then((res) => {

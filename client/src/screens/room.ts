@@ -198,7 +198,14 @@ export function roomScreen(): Screen {
         const setItems = (next: ItemId[]) => {
           myItems = next;
           renderLoadout(me);
-          void update({ items: next });
+          void update({ items: next }).then((ok) => {
+            // Rejected (rate-limited, timeout, match started): no room.state follows, so fall back
+            // to the server's loadout. A newer click owns `myItems` and settles itself.
+            if (!ok && alive && myItems === next) {
+              myItems = null;
+              render();
+            }
+          });
         };
         replaceChildren(itemList, ITEM_IDS.map((id) => {
           const def = ITEMS[id];

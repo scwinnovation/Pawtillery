@@ -107,4 +107,35 @@ describe('createApp routing', () => {
     expect(ctx.me).toBeNull();
     expect(mounts.at(-1)?.data).toEqual({ error: 'That name is taken — try another!', noResume: true });
   });
+
+  test('a server-side disconnect (session taken over elsewhere) shows a blocking overlay; Play here reconnects', () => {
+    const { sock, root } = setup();
+    sock.fire('welcome', welcome('lobby'));
+    const overlay = document.querySelector<HTMLElement>('.takeover')!;
+    const banner = document.querySelector<HTMLElement>('.net-banner')!;
+    expect(overlay.hidden).toBe(true);
+
+    sock.fire('disconnect', 'io server disconnect');
+    expect(overlay.hidden).toBe(false);
+    expect(overlay.textContent).toMatch(/open in another tab/);
+    expect(banner.hidden).toBe(true);
+    expect(root.hasAttribute('inert')).toBe(true);
+
+    overlay.querySelector<HTMLButtonElement>('button')!.click();
+    expect(sock.connectCalls).toBe(1);
+    expect(overlay.hidden).toBe(true);
+    expect(root.hasAttribute('inert')).toBe(false);
+    sock.fire('connect');
+    expect(sock.sent[0]).toMatchObject({ event: 'hello', payload: { token: 'tok-1' } });
+  });
+
+  test('an ordinary connection drop shows the reconnect banner, not the takeover overlay', () => {
+    const { sock, root } = setup();
+    sock.fire('welcome', welcome('lobby'));
+    sock.fire('disconnect', 'transport close');
+    expect(document.querySelector<HTMLElement>('.net-banner')!.hidden).toBe(false);
+    expect(document.querySelector<HTMLElement>('.takeover')!.hidden).toBe(true);
+    expect(root.hasAttribute('inert')).toBe(false);
+    expect(sock.connectCalls).toBe(0);
+  });
 });

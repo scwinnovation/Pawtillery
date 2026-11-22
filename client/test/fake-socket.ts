@@ -20,6 +20,14 @@ export class FakeSocket {
     return this;
   }
 
+  /** Number of `connect()` calls (manual reconnects). */
+  connectCalls = 0;
+
+  connect(): this {
+    this.connectCalls++;
+    return this;
+  }
+
   timeout(): this {
     return this;
   }
