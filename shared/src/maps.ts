@@ -1,6 +1,6 @@
 import { MAT, Terrain } from './terrain';
 
-export type MapId = 'sunny-isles' | 'kitchen-counter' | 'garden-fence';
+export type MapId = 'sunny-isles' | 'kitchen-counter' | 'garden-fence' | 'e2e-flat';
 export type MapTheme = 'sunny' | 'kitchen' | 'garden';
 
 export interface MapPolygon {
@@ -125,12 +125,28 @@ function gardenFence(): MapDef {
   };
 }
 
+/**
+ * The end-to-end test's map: level dirt, the two teams' first spawns 300 units apart. Not in
+ * MAP_IDS (never offered or drawn at random); the server accepts it only in e2e mode (PAW_E2E=1).
+ */
+export const E2E_MAP: MapDef = {
+  id: 'e2e-flat',
+  name: 'E2E Flat',
+  width: 2400,
+  height: 1200,
+  theme: 'sunny',
+  polygons: [{ material: 'dirt', points: [[0, 800], [2400, 800], [2400, 1200], [0, 1200]] }],
+  spawnXs: { A: [1050, 900, 750, 600], B: [1350, 1500, 1650, 1800] },
+};
+
 export const MAPS: Record<MapId, MapDef> = {
   'sunny-isles': sunnyIsles(),
   'kitchen-counter': kitchenCounter(),
   'garden-fence': gardenFence(),
+  'e2e-flat': E2E_MAP,
 };
 
+/** The real maps: the ones players pick from and 'random' draws from. */
 export const MAP_IDS: MapId[] = ['sunny-isles', 'kitchen-counter', 'garden-fence'];
 
 /** Rasterizes a map. Dirt first, then hard, so hard always wins where they overlap. */

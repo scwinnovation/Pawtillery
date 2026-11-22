@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { ChatMessage, LobbyStateMessage, RoomState, WelcomeMessage } from '@paw/shared';
+import { E2E_OPTIONS } from '../src/e2e';
 import { closeAllClients, connectClient, connectRaw, startTestServer, type TestClient, type TestServer } from './helpers';
 
 let server: TestServer | null = null;
@@ -58,6 +59,22 @@ describe('rooms', () => {
     expect(await b.emit('room.update', { ready: true })).toEqual({ ok: false, error: 'not-in-room' });
     expect(await b.emit('room.chat', { text: 'hi' })).toEqual({ ok: false, error: 'not-in-room' });
     expect(await b.emit('room.join', { id: 'zzzz' })).toEqual({ ok: false, error: 'room-not-found' });
+  });
+
+  test('the e2e map is refused outside e2e mode', async () => {
+    server = await startTestServer();
+    const a = await connectClient(server.url, 'Alice');
+    expect(await create(a, { mapId: 'e2e-flat' })).toEqual({ ok: false, error: 'bad-request' });
+    expect((await create(a)).ok).toBe(true);
+    expect(await a.emit('room.settings', { mapId: 'e2e-flat' })).toEqual({ ok: false, error: 'bad-request' });
+  });
+
+  test('e2e mode accepts the e2e map', async () => {
+    server = await startTestServer(undefined, E2E_OPTIONS);
+    const a = await connectClient(server.url, 'Alice');
+    expect((await create(a, { mapId: 'e2e-flat' })).value).toMatchObject({ mapId: 'e2e-flat' });
+    expect((await a.emit('room.settings', { mapId: 'sunny-isles' })).ok).toBe(true);
+    expect((await a.emit('room.settings', { mapId: 'e2e-flat' })).ok).toBe(true);
   });
 
   test('room full rejects', async () => {

@@ -11,6 +11,7 @@ import {
   type TestClient, type TestServer,
 } from './helpers';
 import type { GameServerOptions } from '../src/app';
+import { E2E_OPTIONS, E2E_SEED } from '../src/e2e';
 
 let server: TestServer | null = null;
 
@@ -91,6 +92,15 @@ async function setupMatch(o: {
 
 const terrainOf = (events: MatchShotMessage['events']): TerrainChange[] =>
   events.flatMap((e) => (e.type === 'terrain' ? [e.change] : []));
+
+describe('e2e mode', () => {
+  test('plays on the e2e map with a fixed seed', async () => {
+    const { start } = await setupMatch({ mapId: 'e2e-flat', extra: E2E_OPTIONS });
+    expect(start.snapshot.mapId).toBe('e2e-flat');
+    expect(start.snapshot.cats.map((c) => [c.team, c.x, c.y])).toEqual([['A', 1050, 800], ['B', 1350, 800]]);
+    expect([server!.game.ctx.seed(), server!.game.ctx.seed()]).toEqual([E2E_SEED, E2E_SEED]);
+  });
+});
 
 describe('match runner', () => {
   test('start broadcasts match.start and match.turn to both players', async () => {

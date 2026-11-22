@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { MAPS, MAP_IDS, MAT, isValidLook, terrainFromMap } from '../src/index';
+import { E2E_MAP, MAPS, MAP_IDS, MAT, isValidLook, terrainFromMap } from '../src/index';
 
 test.each(MAP_IDS)('%s: every spawn x has ground below', (id) => {
   const t = terrainFromMap(MAPS[id]);
@@ -47,6 +47,19 @@ test('sunny isles has a void gap between islands', () => {
 
 test('kitchen sink gap is void', () => {
   expect(terrainFromMap(MAPS['kitchen-counter']).surfaceBelow(1200, 0)).toBeNull();
+});
+
+test('the e2e map: level dirt, first spawns 300 apart, never offered or drawn', () => {
+  expect(MAPS['e2e-flat']).toBe(E2E_MAP);
+  expect(MAP_IDS).not.toContain('e2e-flat');
+  const t = terrainFromMap(E2E_MAP);
+  for (let x = 0; x < 2400; x += 50) {
+    expect(t.surfaceBelow(x, 0)).toBe(800);
+    expect(t.get(x, 800)).toBe(MAT.Dirt);
+  }
+  expect(E2E_MAP.spawnXs.B[0]! - E2E_MAP.spawnXs.A[0]!).toBe(300);
+  expect(E2E_MAP.spawnXs.A.every((x) => x < 1200)).toBe(true);
+  expect(E2E_MAP.spawnXs.B.every((x) => x > 1200)).toBe(true);
 });
 
 test('isValidLook', () => {

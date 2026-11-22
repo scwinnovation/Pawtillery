@@ -11,7 +11,8 @@
     "test": "vitest run",
     "dev": "concurrently -k -n server,client -c yellow,cyan \"npm run dev -w server\" \"npm run dev -w client\"",
     "build": "npm run build -w client",
-    "start": "npm start -w server"
+    "start": "npm start -w server",
+    "e2e": "npm run build && playwright test -c e2e"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",

@@ -6,6 +6,7 @@ import {
   RateLimiter,
   type Ack,
   type ClientToServer,
+  type MapId,
   type PlayerProfile,
   type ServerToClient,
   type WelcomeMessage,
@@ -32,6 +33,8 @@ export interface Ctx {
   io: GameIo;
   registry: PlayerRegistry;
   timing: Timing;
+  /** Maps accepted in room.create and room.settings beyond MAP_IDS (the e2e map in e2e mode). */
+  extraMaps: readonly MapId[];
   seed: () => number;
   now: () => number;
   chatLimiter: RateLimiter;
@@ -82,6 +85,8 @@ export interface GameServerOptions {
   helloLimit?: { capacity: number; refillPerSec: number };
   /** Cap on live plus in-grace sessions. Default 5000. */
   maxSessions?: number;
+  /** Maps selectable beyond MAP_IDS. Default none. */
+  extraMaps?: readonly MapId[];
 }
 
 export async function createGameServer(opts: GameServerOptions = {}): Promise<GameServer> {
@@ -104,6 +109,7 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
     io,
     registry,
     timing,
+    extraMaps: opts.extraMaps ?? [],
     // A match seed: a uint32 (the engine's RNG truncates to one).
     seed: opts.seed ?? (() => Math.floor(Math.random() * 0x1_0000_0000)),
     now,

@@ -25,8 +25,9 @@ export const DEFAULT_VEHICLE: VehicleId = 'box-tank';
 export const DEFAULT_ITEMS: ItemId[] = ['catnip-heal', 'power-claw', 'teleport', 'team-heal'];
 
 export const isTeamSize = (n: unknown): n is TeamSize => n === 1 || n === 2 || n === 3 || n === 4;
-export const isMapChoice = (m: unknown): m is MapId | 'random' =>
-  m === 'random' || (MAP_IDS as unknown[]).includes(m);
+/** 'random', a real map, or one of `extra` (the e2e map in e2e mode). */
+export const isMapChoice = (m: unknown, extra: readonly MapId[] = []): m is MapId | 'random' =>
+  m === 'random' || (MAP_IDS as unknown[]).includes(m) || (extra as unknown[]).includes(m);
 
 export const hashPassword = (pw: string): string => createHash('sha256').update(pw).digest('hex');
 

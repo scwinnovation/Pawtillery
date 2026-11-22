@@ -2,3 +2,5 @@ node_modules/
 dist/
 .superpowers/
 *.log
+e2e/test-results/
+playwright-report/

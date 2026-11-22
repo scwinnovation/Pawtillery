@@ -1,4 +1,5 @@
 import {
+  E2E_MAP,
   MAPS,
   MAP_IDS,
   type MapId,
@@ -12,6 +13,14 @@ export const TEAM_SIZES: TeamSize[] = [1, 2, 3, 4];
 export const mapName = (id: MapId | 'random'): string => (id === 'random' ? 'Random' : MAPS[id].name);
 export const sizeLabel = (n: TeamSize): string => `${n}v${n}`;
 
+/**
+ * The maps the form offers: Random and the real maps, plus the e2e test's flat map when the page
+ * was opened with `?e2e` (the server accepts that one only when it runs with PAW_E2E=1).
+ */
+export function mapChoices(search: string = globalThis.location?.search ?? ''): Array<MapId | 'random'> {
+  return ['random', ...MAP_IDS, ...(new URLSearchParams(search).has('e2e') ? [E2E_MAP.id] : [])];
+}
+
 export interface RoomFormValues { name: string; teamSize: TeamSize; mapId: MapId | 'random'; password: string }
 
 /**
@@ -23,6 +32,8 @@ export function roomForm(opts: {
   submitLabel: string;
   passwordHint: string;
   disabledSizes?: TeamSize[];
+  /** Default: `mapChoices()` for this page's URL. */
+  mapChoices?: Array<MapId | 'random'>;
   extra?: HTMLElement;
   onSubmit(values: RoomFormValues): Promise<string | null>;
   onCancel(): void;
@@ -77,7 +88,7 @@ export function roomForm(opts: {
   h('span', { class: 'field-label' }, 'Team size'),
   segmented('Team size', TEAM_SIZES, sizeLabel, () => v.teamSize, (x) => { v.teamSize = x; }, opts.disabledSizes),
   h('span', { class: 'field-label' }, 'Map'),
-  segmented<MapId | 'random'>('Map', ['random', ...MAP_IDS], mapName, () => v.mapId, (x) => { v.mapId = x; }),
+  segmented<MapId | 'random'>('Map', opts.mapChoices ?? mapChoices(), mapName, () => v.mapId, (x) => { v.mapId = x; }),
   h('label', { class: 'field-label', for: 'room-password' }, 'Password (optional)'),
   password,
   opts.extra ?? null,

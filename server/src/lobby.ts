@@ -134,7 +134,7 @@ export function createLobby(ctx: Ctx): Lobby {
     if (typeof p.name !== 'string') return bad();
     const name = filterChat(p.name);
     if (name.length < 1 || name.length > NAME_MAX) return bad();
-    if (!isTeamSize(p.teamSize) || !isMapChoice(p.mapId)) return bad();
+    if (!isTeamSize(p.teamSize) || !isMapChoice(p.mapId, ctx.extraMaps)) return bad();
     if (p.password !== undefined && !validPassword(p.password)) return bad();
     return { ok: true, room: newRoom(player, name, p.teamSize, p.mapId, p.password as string | undefined) };
   };
@@ -261,7 +261,7 @@ export function createLobby(ctx: Ctx): Lobby {
             if (name.length < 1 || name.length > NAME_MAX) return ack({ ok: false, error: 'bad-request' });
           }
           if (p.teamSize !== undefined && !isTeamSize(p.teamSize)) return ack({ ok: false, error: 'bad-request' });
-          if (p.mapId !== undefined && !isMapChoice(p.mapId)) return ack({ ok: false, error: 'bad-request' });
+          if (p.mapId !== undefined && !isMapChoice(p.mapId, ctx.extraMaps)) return ack({ ok: false, error: 'bad-request' });
           if (p.password !== undefined && p.password !== null && !validPassword(p.password)) {
             return ack({ ok: false, error: 'bad-request' });
           }

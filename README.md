@@ -1,0 +1,91 @@
+# Pawtillery
+
+Pawtillery is a browser-based, online, turn-based artillery game with cats. Players pick a
+nickname, meet in a lobby, form teams in a room (1v1 up to 4v4) and take turns lobbing shots
+across destructible maps from cardboard tanks, yarn launchers and other cat-made contraptions,
+judging angle and power against the wind and managing turn order through a delay system. It is
+an original game: its name, cats, vehicles, art, maps and sounds are our own. It runs on desktop
+and phone browsers.
+
+## Requirements
+
+- Node 22 (with npm 10 or later)
+
+## Develop
+
+```sh
+npm install
+npm run dev     # server on :3000 (tsx watch), client on http://localhost:5173 (Vite, proxies /socket.io)
+npm test        # unit tests: vitest, projects shared, server, client
+npm run e2e     # builds the client, then two Chromium browsers play a whole 1v1 (Playwright)
+```
+
+The dev server also serves the art kit gallery at http://localhost:5173/art.html. The
+production build leaves it out.
+
+`npm run e2e` starts the built server on port 4100 with `PAW_E2E=1`. That mode uses a fixed
+match seed and allows a flat test map (`e2e-flat`), which the room form offers only when the
+page URL has `?e2e`. Never set `PAW_E2E` in production. The test uses Playwright's Chromium.
+If it is missing, run `npx playwright install chromium`.
+
+## Build and run in production
+
+```sh
+npm ci
+npm run build             # client into client/dist
+PORT=8080 npm start       # one Node process: the game server plus the built client (PORT defaults to 3000)
+```
+
+`npm start` runs the server's TypeScript with `tsx` (a dev dependency), so install with plain
+`npm ci`, not `--omit=dev`. When `client/dist` exists, the server serves it on the same port
+as the Socket.IO endpoint.
+
+## Docker
+
+**Unverified.** Docker was not available when this was written, so the image has never been
+built. The runtime stage's file layout was checked locally by running `npm start` from a copy
+with the same files.
+
+```sh
+docker build -t pawtillery .
+docker run --rm -p 3000:3000 pawtillery              # or -e PORT=8080 -p 8080:8080
+```
+
+## Project layout
+
+```
+shared/   game rules used by both sides: maps, terrain, physics, shots, turns, protocol types
+server/   authoritative Node + Socket.IO server: sessions, lobby, rooms, match runner, static hosting
+client/   Vite client: screens (nickname, lobby, room, battle, results), battle scene and HUD,
+          controls, art drawn in code (client/src/art), synthesized sound
+e2e/      Playwright end-to-end test and config
+docs/     design spec (docs/superpowers/specs/)
+```
+
+The server is authoritative: clients send intents only, and the server decides damage,
+positions, terrain and turn order.
+
+## Controls
+
+**Desktop:** ← / → walk. ↑ / ↓ aim. Hold Space to charge power (2.5 s to full) and release to
+fire. 1 / 2 / 3 (or Q / W / E) pick Shot 1, Shot 2 or the Special Shot. Z X C V B N use the
+items in bar order. The mouse wheel zooms and dragging the battlefield pans.
+
+**Phone (landscape only):** drag the yellow aim handle next to your cat to aim. Hold FIRE
+(bottom right) to charge and release to shoot. Hold ◀ / ▶ (bottom left) to walk. Tap S1 / S2 /
+SS and the item bar. Drag the battlefield to pan and pinch to zoom.
+
+## Known Phase 1 limits
+
+- All state is in memory (lobby, rooms, matches, sessions). A restart drops everything.
+- Single process only: no shared state between instances, so don't run more than one behind
+  a load balancer.
+- The `hello` rate limiter keys on the socket's remote address. Behind a reverse proxy every
+  player shares the proxy's address. Add `X-Forwarded-For` handling (trusting only your
+  proxy) before deploying that way.
+
+## Roadmap
+
+Phase 2 adds progression (accounts, saved stats, a rank ladder, gold). Phase 3 adds the full
+package (cosmetic shop, guilds, more modes). See "Phased roadmap" and "Designing for phases 2
+and 3" in [the design spec](docs/superpowers/specs/2026-11-22-cat-artillery-design.md).
