@@ -7,6 +7,7 @@ import {
   barrelTip, isOutOfWorld, launchVelocity, stepBody,
 } from './physics';
 import { type CatState, CAT_HEIGHT, catHitbox, settleCat } from './cat';
+import { bounce, drill, explodeOnContact, rainAtApex, roll, splitAtApex, zap } from './shot-behaviors';
 
 export type ShotEvent =
   | { t: number; type: 'projectile'; id: number; weapon: WeaponId; path: [number, number][] }
@@ -45,7 +46,10 @@ export interface ShotOutcome {
 
 export const DIRECT_HIT_BONUS = 1.2;
 export const POWER_CLAW_FACTOR = 1.25;
-/** The shooter's own hitbox does not block a projectile for this long after it spawns. */
+/**
+ * The shooter's own hitbox does not block projectiles for this long after the run's launch
+ * (measured from the launch, so children spawned later get no fresh window).
+ */
 export const SHOOTER_GRACE_S = 0.25;
 /** Gap between the end of the first run and the start of the second (double shot / sudden death). */
 export const DOUBLE_GAP_MS = 500;
@@ -54,10 +58,11 @@ export const SETTLE_TAIL_MS = 600;
 const MAX_STEPS = Math.round(MAX_SIM_SECONDS / SIM_DT);
 
 /**
- * normal: behaves by its weapon. teleport: on impact moves the shooter there instead.
- * inert: the other projectiles of a teleport shot; vanish on impact.
+ * The teleport item for the current run. armed: the first projectile to land (terrain or cat)
+ * moves the shooter there instead of acting. spent: after that, every projectile of the run is
+ * inert and vanishes on contact. off: projectiles behave by their weapon.
  */
-export type ProjectileRole = 'normal' | 'teleport' | 'inert';
+export type TeleportState = 'off' | 'armed' | 'spent';
 
 export interface Projectile {
   id: number;
@@ -67,7 +72,8 @@ export interface Projectile {
   /** Per-projectile physics factors (default to the weapon's; rain children override them). */
   windFactor: number;
   gravityFactor: number;
-  role: ProjectileRole;
+  /** Terrain contacts a behavior already answered with 'continue' (bounces, the roll start). */
+  landings: number;
   /** Steps flown since it spawned. */
   age: number;
   done: boolean;
@@ -109,7 +115,6 @@ export interface ContactOptions {
 export interface SpawnOptions {
   /** Start later than now (multi interval). The projectile event is emitted when it starts. */
   delayMs?: number;
-  role?: ProjectileRole;
   windFactor?: number;
   gravityFactor?: number;
 }
@@ -133,6 +138,7 @@ export class Sim {
   runOffsetMs = 0;
   /** Latest time of any event or projectile end. */
   endT = 0;
+  teleport: TeleportState = 'off';
   private nextId = 0;
 
   constructor(readonly ctx: ShotContext, readonly shooter: CatState, readonly powerClaw: boolean) {}
@@ -152,6 +158,11 @@ export class Sim {
     this.runOffsetMs = offsetMs;
   }
 
+  /** True while the shooter's own hitbox is ignored (SHOOTER_GRACE_S since the run's launch). */
+  shooterGrace(): boolean {
+    return this.step * SIM_DT < SHOOTER_GRACE_S;
+  }
+
   hasWork(): boolean {
     return this.projectiles.length > 0 || this.pending.length > 0;
   }
@@ -165,7 +176,7 @@ export class Sim {
       vel: { x: vel.x, y: vel.y },
       windFactor: opts.windFactor ?? weapon.windFactor,
       gravityFactor: opts.gravityFactor ?? weapon.gravityFactor,
-      role: opts.role ?? 'normal',
+      landings: 0,
       age: 0,
       done: false,
       event: { t: 0, type: 'projectile', id: 0, weapon: weapon.id, path: [] },
@@ -212,6 +223,11 @@ export class Sim {
   /** Applies a terrain change and records it. */
   carve(change: TerrainChange): void {
     this.ctx.terrain.apply(change);
+    this.record(change);
+  }
+
+  /** Records a change already applied to the terrain (terrainChanges + `terrain` event). */
+  record(change: TerrainChange): void {
     this.terrainChanges.push(change);
     this.emit({ type: 'terrain', change });
   }
@@ -265,6 +281,27 @@ export class Sim {
   }
 }
 
+/** Damage before the power claw and rounding. */
+export interface DamageHit { cat: CatState; raw: number; direct: boolean }
+
+/**
+ * Applies damage: × power claw, rounded, 0 skipped → damage events → hp deaths → settle cats.
+ * Settles even when nothing is hit (the caller may have carved terrain).
+ */
+export function applyDamage(sim: Sim, hits: readonly DamageHit[]): void {
+  const claw = sim.powerClaw ? POWER_CLAW_FACTOR : 1;
+  const hurt: CatState[] = [];
+  for (const { cat, raw, direct } of hits) {
+    if (!cat.alive) continue;
+    const amount = Math.round(raw * claw);
+    if (amount <= 0) continue;
+    sim.hurt(cat, amount, direct);
+    hurt.push(cat);
+  }
+  for (const cat of hurt) if (cat.alive && cat.hp <= 0) sim.kill(cat, 'hp');
+  sim.settleAll();
+}
+
 /**
  * Explosion at (x, y): explosion event → crater → damage → hp deaths → settle cats.
  * `damage` overrides the weapon's base damage; `directCatId` takes the full direct-hit damage.
@@ -279,48 +316,48 @@ export function explode(
   if (weapon.craterRadius > 0) sim.carve({ kind: 'circle', x: ex, y: ey, r: weapon.craterRadius });
 
   const base = opts.damage ?? weapon.damage;
-  const claw = sim.powerClaw ? POWER_CLAW_FACTOR : 1;
-  const hurt: CatState[] = [];
+  const hits: DamageHit[] = [];
   for (const cat of sim.ctx.cats) {
     if (!cat.alive) continue;
-    const direct = cat.id === opts.directCatId;
-    let raw: number;
-    if (direct) {
-      raw = base * DIRECT_HIT_BONUS;
-    } else {
-      const dist = Math.hypot(cat.x - ex, cat.y - CAT_HEIGHT / 2 - ey);
-      if (dist >= weapon.blastRadius) continue;
-      raw = base * (1 - dist / weapon.blastRadius);
+    if (cat.id === opts.directCatId) {
+      hits.push({ cat, raw: base * DIRECT_HIT_BONUS, direct: true });
+      continue;
     }
-    const amount = Math.round(raw * claw);
-    if (amount <= 0) continue;
-    sim.hurt(cat, amount, direct);
-    hurt.push(cat);
+    const dist = Math.hypot(cat.x - ex, cat.y - CAT_HEIGHT / 2 - ey);
+    if (dist < weapon.blastRadius) hits.push({ cat, raw: base * (1 - dist / weapon.blastRadius), direct: false });
   }
-  for (const cat of hurt) if (cat.hp <= 0) sim.kill(cat, 'hp');
-  sim.settleAll();
+  applyDamage(sim, hits);
 }
 
 // ---------------------------------------------------------------------------
-// Weapon behavior hooks. Task 7 dispatches the other behavior kinds here
-// (bounce, roll, split-apex, rain-apex, drill, zap).
+// Weapon behavior dispatch. The behaviors live in shot-behaviors.ts.
 
-/** Called once per step for a projectile that is still flying after movement and contact checks. */
-function onStep(_sim: Sim, _proj: Projectile): void {
-  // explode / multi: nothing per step.
+/**
+ * Called once per step for a projectile that is still flying after movement and contact checks.
+ * prevVy is its vertical velocity before this step's movement.
+ */
+function onStep(sim: Sim, proj: Projectile, prevVy: number): void {
+  const b = proj.weapon.behavior;
+  const apex = prevVy < 0 && proj.vel.y >= 0;
+  if (!apex) return;
+  if (b.kind === 'split-apex') splitAtApex(sim, proj, b);
+  else if (b.kind === 'rain-apex') rainAtApex(sim, proj, b);
 }
 
 /**
- * Called when a normal ballistic projectile touches terrain or a cat. proj.pos is hit.at.
- * To keep going ('continue'), a behavior either changes vel and resumes from hit.free (bounce)
- * or sets proj.move to take over movement (roll, drill).
+ * Called when a ballistic projectile touches terrain or a cat (and teleport did not take the
+ * contact). proj.pos is hit.at. To keep going ('continue'), a behavior either changes vel and
+ * resumes from hit.free (bounce) or sets proj.move to take over movement (roll, drill).
  */
 function onContact(sim: Sim, proj: Projectile, hit: Contact): ContactResult {
-  switch (proj.weapon.behavior.kind) {
-    // 'explode', 'multi', and (until Task 7) every other kind: explode on contact.
-    default:
-      explode(sim, proj.pos.x, proj.pos.y, proj.weapon, { directCatId: hit.catId });
-      return 'remove';
+  const b = proj.weapon.behavior;
+  switch (b.kind) {
+    case 'bounce': return bounce(sim, proj, hit, b);
+    case 'roll': return roll(sim, proj, hit, b);
+    case 'drill': return drill(sim, proj, hit, b);
+    case 'zap': return zap(sim, proj, hit, b);
+    // explode, multi, and split/rain (and their children): explode on contact.
+    default: return explodeOnContact(sim, proj, hit);
   }
 }
 
@@ -329,15 +366,12 @@ function onContact(sim: Sim, proj: Projectile, hit: Contact): ContactResult {
 /**
  * Walks the segment from → to in ≤ 1-unit samples (from itself is not tested) and returns the
  * first contact, or null. A sample touches an alive cat inside its hitbox (checked first), or
- * terrain solid at the rounded point. The shooter is skipped while the projectile is young.
- * Does not move the projectile.
+ * terrain solid at the rounded point. The shooter is skipped during the run's launch grace.
  */
-export function findContact(
-  sim: Sim, proj: Projectile, from: Vec2, to: Vec2, opts: ContactOptions = {},
-): Contact | null {
+export function findContact(sim: Sim, from: Vec2, to: Vec2, opts: ContactOptions = {}): Contact | null {
   const { terrain, cats } = sim.ctx;
   const n = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y)));
-  const shooterGrace = proj.age * SIM_DT < SHOOTER_GRACE_S;
+  const shooterGrace = sim.shooterGrace();
   let free = { x: from.x, y: from.y };
   for (let i = 1; i <= n; i++) {
     const at = { x: from.x + ((to.x - from.x) * i) / n, y: from.y + ((to.y - from.y) * i) / n };
@@ -366,11 +400,12 @@ function teleportShooter(sim: Sim, at: Vec2): void {
 }
 
 function contact(sim: Sim, proj: Projectile, hit: Contact): ContactResult {
-  if (proj.role === 'teleport') {
+  if (sim.teleport === 'armed') {
+    sim.teleport = 'spent';
     teleportShooter(sim, proj.pos);
     return 'remove';
   }
-  if (proj.role === 'inert') return 'remove';
+  if (sim.teleport === 'spent') return 'remove';
   return onContact(sim, proj, hit);
 }
 
@@ -378,7 +413,7 @@ function contact(sim: Sim, proj: Projectile, hit: Contact): ContactResult {
 function ballisticMove(sim: Sim, proj: Projectile): void {
   const from = { x: proj.pos.x, y: proj.pos.y };
   stepBody(proj.pos, proj.vel, sim.ctx.wind, proj, SIM_DT);
-  const hit = findContact(sim, proj, from, proj.pos);
+  const hit = findContact(sim, from, proj.pos);
   if (!hit) return;
   proj.pos = { x: hit.at.x, y: hit.at.y };
   if (contact(sim, proj, hit) === 'remove') sim.finish(proj);
@@ -388,6 +423,7 @@ function ballisticMove(sim: Sim, proj: Projectile): void {
 function advance(sim: Sim, proj: Projectile): void {
   const { terrain } = sim.ctx;
   proj.age += 1;
+  const prevVy = proj.vel.y;
   if (proj.move) proj.move(sim, proj);
   else ballisticMove(sim, proj);
   if (proj.done) return;
@@ -395,12 +431,12 @@ function advance(sim: Sim, proj: Projectile): void {
     sim.finish(proj);
     return;
   }
-  onStep(sim, proj);
+  onStep(sim, proj, prevVy);
   if (!proj.done && proj.age % 2 === 0) sim.sample(proj);
 }
 
 /** Fires the input's weapon from the shooter's current barrel. */
-function launch(sim: Sim, input: ShotInput, teleport: boolean): void {
+function launch(sim: Sim, input: ShotInput): void {
   const shooter = sim.shooter;
   const vehicle = VEHICLES[shooter.vehicle];
   const weapon = WEAPONS[vehicle.shots[input.slot]];
@@ -415,11 +451,10 @@ function launch(sim: Sim, input: ShotInput, teleport: boolean): void {
       }))
     : [{ angleOffset: 0, delayMs: 0 }];
 
-  volley.forEach(({ angleOffset, delayMs }, i) => {
+  for (const { angleOffset, delayMs } of volley) {
     const vel = launchVelocity(input.angle + angleOffset, shooter.facing, input.power, maxSpeed);
-    const role: ProjectileRole = !teleport ? 'normal' : i === 0 ? 'teleport' : 'inert';
-    sim.spawn(weapon, origin, vel, { delayMs, role });
-  });
+    sim.spawn(weapon, origin, vel, { delayMs });
+  }
 }
 
 /** Runs the current run's projectiles until none remain or MAX_SIM_SECONDS passes. */
@@ -445,7 +480,9 @@ export function simulateShot(ctx: ShotContext, input: ShotInput): ShotOutcome {
   const runs = input.mods.double || ctx.suddenDeath ? 2 : 1;
   for (let r = 0; r < runs && shooter.alive; r++) {
     if (r > 0) sim.startRun(sim.endT + DOUBLE_GAP_MS);
-    launch(sim, input, input.mods.teleport && r === 0);
+    // Teleport replaces only the first run's shot (a sudden-death second run fires normally).
+    sim.teleport = input.mods.teleport && r === 0 ? 'armed' : 'off';
+    launch(sim, input);
     runSim(sim);
   }
   return sim.outcome();

@@ -1,64 +1,10 @@
 import { test, expect } from 'vitest';
-import { Terrain, MAT } from '../src/terrain';
+import { MAT } from '../src/terrain';
 import { WEAPONS } from '../src/weapons';
 import { SIM_DT, MAX_SIM_SECONDS } from '../src/physics';
-import { type CatState, type TeamId, catHitbox, settleCat } from '../src/cat';
-import {
-  type ShotContext, type ShotEvent, type ShotInput, Sim, explode, findContact, runSim, simulateShot,
-} from '../src/shot';
-
-const W = 2400;
-const H = 1200;
-const GROUND = 800;
-
-/** Flat dirt slab from y 800 to 1100 across the whole map. Built once, cloned per ctx. */
-const SLAB = (() => {
-  const t = new Terrain(W, H);
-  t.fillPolygon([[0, GROUND], [W, GROUND], [W, 1100], [0, 1100]], MAT.Dirt);
-  return t;
-})();
-
-function makeCat(id: string, team: TeamId, x: number, over: Partial<CatState> = {}): CatState {
-  return {
-    id, playerId: `p-${id}`, nickname: `cat_${id}`, team, vehicle: 'box-tank',
-    look: { coat: 'orange', scarf: 'red' },
-    x, y: 0, facing: team === 'A' ? 1 : -1, angle: 45,
-    hp: 1000, maxHp: 1000, alive: true, delay: 0, ss: 0, items: [], lastTurnIndex: 0,
-    stats: { damageDealt: 0, kills: 0, shotsFired: 0 }, connected: true, forfeited: false,
-    ...over,
-  };
-}
-
-function makeCtx(cats: CatState[], terrain: Terrain = SLAB.clone()): ShotContext {
-  for (const c of cats) settleCat(c, terrain);
-  return { terrain, cats, wind: { angleDeg: 0, strength: 0 }, suddenDeath: false };
-}
-
-function input(over: Partial<ShotInput> = {}, mods: Partial<ShotInput['mods']> = {}): ShotInput {
-  return {
-    shooterId: 'a', slot: 's1', angle: 45, power: 50,
-    mods: { double: false, teleport: false, powerClaw: false, ...mods },
-    ...over,
-  };
-}
-
-const ofType = <K extends ShotEvent['type']>(events: ShotEvent[], type: K) =>
-  events.filter((e): e is Extract<ShotEvent, { type: K }> => e.type === type);
-
-/** Scan powers until `accept` likes the outcome. Each attempt gets a fresh world. */
-function scanPower(
-  build: () => ShotContext,
-  base: Partial<ShotInput>,
-  mods: Partial<ShotInput['mods']>,
-  accept: (events: ShotEvent[], ctx: ShotContext) => boolean,
-) {
-  for (let p = 0; p <= 100; p += 0.25) {
-    const ctx = build();
-    const out = simulateShot(ctx, input({ ...base, power: p }, mods));
-    if (accept(out.events, ctx)) return { power: p, ctx, out };
-  }
-  throw new Error('no power satisfied the scan');
-}
+import { type CatState, catHitbox, settleCat } from '../src/cat';
+import { Sim, explode, findContact, runSim, simulateShot } from '../src/shot';
+import { GROUND, SLAB, input, makeCat, makeCtx, ofType, scanPower } from './shot-helpers';
 
 test('cat hitbox is 60 × 50 with feet at bottom center; settleCat drops to the surface', () => {
   const c = makeCat('a', 'A', 300);
@@ -362,7 +308,7 @@ test('seam: a mover can pass through terrain and cats with findContact options',
   proj.move = (s, p) => {
     const from = { ...p.pos };
     const to = { x: p.pos.x, y: p.pos.y + 20 };
-    for (let hit; (hit = findContact(s, p, from, to, { ignoreTerrain: true, ignoreCatIds: seen }));) {
+    for (let hit; (hit = findContact(s, from, to, { ignoreTerrain: true, ignoreCatIds: seen }));) {
       seen.add(hit.catId!);
       passed.push(hit.catId!);
     }
@@ -383,7 +329,7 @@ test('seam: a contact reports the touching sample and the last free one', () => 
   const solid = (p: { x: number; y: number }) => t.isSolid(Math.round(p.x), Math.round(p.y));
 
   for (const [from, to] of [[{ x: 500, y: 780 }, { x: 500, y: 830 }], [{ x: 600, y: 770 }, { x: 640, y: 815 }]] as const) {
-    const hit = findContact(sim, proj, from, to)!;
+    const hit = findContact(sim, from, to)!;
     expect(hit.kind).toBe('terrain');
     expect(solid(hit.at)).toBe(true);
     expect(solid(hit.free)).toBe(false);
@@ -392,14 +338,14 @@ test('seam: a contact reports the touching sample and the last free one', () => 
 
   // Cats are checked before terrain; free is outside the hitbox.
   const seg = [{ x: 1150, y: 700 }, { x: 1200, y: 850 }] as const;
-  const cat = findContact(sim, proj, ...seg)!;
+  const cat = findContact(sim, ...seg)!;
   expect(cat).toMatchObject({ kind: 'cat', catId: 'b' });
   expect(cat.free.x < 1170 || cat.free.y < 750).toBe(true);
-  expect(findContact(sim, proj, ...seg, { ignoreCatIds: new Set(['b']) })!.kind).toBe('terrain');
-  expect(findContact(sim, proj, ...seg, { ignoreCatIds: new Set(['b']), ignoreTerrain: true })).toBeNull();
+  expect(findContact(sim, ...seg, { ignoreCatIds: new Set(['b']) })!.kind).toBe('terrain');
+  expect(findContact(sim, ...seg, { ignoreCatIds: new Set(['b']), ignoreTerrain: true })).toBeNull();
 
   // When the very first sample touches, free is the segment start.
-  expect(findContact(sim, proj, { x: 500, y: 799 }, { x: 500, y: 810 })!.free).toEqual({ x: 500, y: 799 });
+  expect(findContact(sim, { x: 500, y: 799 }, { x: 500, y: 810 })!.free).toEqual({ x: 500, y: 799 });
   // Probing never moves the projectile.
   expect(proj.pos).toEqual({ x: 500, y: 500 });
 });
