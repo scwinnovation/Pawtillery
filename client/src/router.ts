@@ -1,4 +1,5 @@
 import type { LobbyStateMessage, MatchSnapshotMessage, PlayerProfile, RoomState } from '@paw/shared';
+import type { SoundBoard } from './audio/sfx';
 import type { GameSocket } from './net';
 
 export type ScreenName = 'nickname' | 'lobby' | 'room' | 'battle' | 'results';
@@ -14,6 +15,8 @@ export interface AppContext {
   lobby: LobbyStateMessage | null;
   /** Latest `match.start` or `match.snapshot`; null outside a match and while resuming, before the snapshot. */
   match: MatchSnapshotMessage | null;
+  /** Sound effects (absent in tests and wherever audio isn't wanted). */
+  sound?: SoundBoard;
 }
 
 export interface Screen {

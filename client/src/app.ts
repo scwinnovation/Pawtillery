@@ -1,9 +1,11 @@
+import type { SoundBoard } from './audio/sfx';
 import { h } from './dom';
 import { errorText, listen, loadToken, request, saveProfile, saveToken, type GameSocket } from './net';
 import { Router, type AppContext, type ScreenFactory, type ScreenName } from './router';
 import { battleScreen } from './screens/battle';
 import { lobbyScreen, type LobbyData } from './screens/lobby';
 import { nicknameScreen, type NicknameData } from './screens/nickname';
+import { resultsScreen } from './screens/results';
 import { roomScreen } from './screens/room';
 
 export const DEFAULT_SCREENS: Partial<Record<ScreenName, ScreenFactory>> = {
@@ -11,22 +13,28 @@ export const DEFAULT_SCREENS: Partial<Record<ScreenName, ScreenFactory>> = {
   lobby: lobbyScreen,
   room: roomScreen,
   battle: battleScreen,
+  results: resultsScreen,
 };
 
 const RESUME_SCREEN = { lobby: 'lobby', room: 'room', match: 'battle' } as const;
 
 /**
  * Wires the app-wide socket events to the router and context, then shows the nickname screen.
- * Screens subscribe to what they render; navigation lives here.
+ * Screens subscribe to what they render; navigation lives here, except the two steps only the
+ * screens can time: the battle screen shows the results once the last shot has played out, and
+ * the results screen goes back to the room once it has been up long enough.
  */
 export function createApp(
   root: HTMLElement,
   socket: GameSocket,
   screens: Partial<Record<ScreenName, ScreenFactory>> = DEFAULT_SCREENS,
+  sound?: SoundBoard,
 ): AppContext {
   const router = new Router(root, screens);
-  const ctx: AppContext = { socket, me: null, router, room: null, lobby: null, match: null };
+  const ctx: AppContext = { socket, me: null, router, room: null, lobby: null, match: null, sound };
   router.attach(ctx);
+  /** The match on the battle screen is over: its results come before the room. */
+  let ended = false;
 
   listen(socket, 'welcome', (w) => {
     ctx.me = w.you;
@@ -35,6 +43,7 @@ export function createApp(
     // A session boundary: what we knew of the match is stale (a resume sends a fresh snapshot),
     // and so is the room unless we're still in one (room.state follows).
     ctx.match = null;
+    ended = false;
     if (w.resume === 'lobby') ctx.room = null;
     // Resuming into a match, the battle screen says "Joining battle…" until match.snapshot remounts it.
     const target = RESUME_SCREEN[w.resume];
@@ -51,11 +60,11 @@ export function createApp(
     if (!ctx.me) return;
     const cur = router.current;
     if (!s) {
-      if (cur === 'room' || cur === 'battle') router.show('lobby');
+      if (cur === 'room' || cur === 'battle' || cur === 'results') router.show('lobby');
     } else if (cur === 'lobby') {
       router.show('room');
-    } else if (cur === 'battle' && s.status === 'waiting') {
-      // The match is over and the room is back to waiting (the results screen will sit in between).
+    } else if (cur === 'battle' && s.status === 'waiting' && !ended) {
+      // Back to waiting with no result to show (we joined too late to see it).
       router.show('room');
     }
   });
@@ -69,12 +78,18 @@ export function createApp(
   // missing or stale snapshot.
   listen(socket, 'match.start', (m) => {
     ctx.match = m;
+    ended = !!m.snapshot.result;
     router.show('battle');
   });
 
   listen(socket, 'match.snapshot', (m) => {
     ctx.match = m;
+    ended = !!m.snapshot.result;
     router.show('battle');
+  });
+
+  listen(socket, 'match.end', () => {
+    ended = true;
   });
 
   // Connection banner and automatic session resume after a dropped connection.

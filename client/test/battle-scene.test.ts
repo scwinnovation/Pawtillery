@@ -1,12 +1,14 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
-  Match, type MatchConfig, type MatchShotMessage, type MatchSnapshot, type PlayerProfile, type TurnEnd,
+  Match, type MatchConfig, type MatchResult, type MatchShotMessage, type MatchSnapshot, type PlayerProfile, type ShotEvent,
+  type TurnEnd,
 } from '@paw/shared';
+import type { SoundBoard } from '../src/audio/sfx';
 import type { AppContext, Router } from '../src/router';
 import type { Camera } from '../src/battle/camera';
 import { clampCamera, screenToWorld } from '../src/battle/camera';
 import { TerrainLayer } from '../src/battle/terrain-layer';
-import { BattleScene } from '../src/battle/scene';
+import { BattleScene, END_BEAT_MS, type SceneOptions } from '../src/battle/scene';
 import { FakeSocket } from './fake-socket';
 import { installFakePath2D, mockContext } from './mock-canvas';
 import { pointer } from './pointer';
@@ -44,7 +46,7 @@ afterEach(() => {
 });
 
 /** `as: 'current'` plays as whoever has the first turn; `'other'` as the one waiting. */
-function setup(snapshot?: MatchSnapshot, as: 'p1' | 'current' | 'other' = 'p1') {
+function setup(snapshot?: MatchSnapshot, as: 'p1' | 'current' | 'other' = 'p1', opts: SceneOptions & { sound?: SoundBoard } = {}) {
   const match = new Match(config, Date.now());
   const sock = new FakeSocket();
   const root = document.createElement('div');
@@ -52,8 +54,8 @@ function setup(snapshot?: MatchSnapshot, as: 'p1' | 'current' | 'other' = 'p1') 
   const first = match.snapshot().turn!.catId;
   const id = as === 'p1' ? 'p1' : as === 'current' ? first : first === 'p1' ? 'p2' : 'p1';
   const profile = { ...me, id, nickname: config.players.find((p) => p.playerId === id)!.nickname };
-  const ctx: AppContext = { socket: sock.asSocket(), me: profile, router: {} as Router, room: null, lobby: null, match: null };
-  const scene = new BattleScene(root, ctx, snapshot ?? match.snapshot(), Date.now());
+  const ctx: AppContext = { socket: sock.asSocket(), me: profile, router: {} as Router, room: null, lobby: null, match: null, sound: opts.sound };
+  const scene = new BattleScene(root, ctx, snapshot ?? match.snapshot(), Date.now(), opts);
   /** Fires for whoever's turn it is, as the server would broadcast it. */
   const fire = (power: number, intoTurnMs = 0): { msg: MatchShotMessage; end: TurnEnd } => {
     const before = match.snapshot();
@@ -349,6 +351,134 @@ describe('BattleScene', () => {
       expect(q(root, '.hud-sd-banner').hidden).toBe(true);
       scene.tick(now + msg.durationMs + 500);
       expect(q(root, '.hud-sd-banner').hidden).toBe(false);
+    });
+  });
+
+  describe('the end of the match', () => {
+    const result: MatchResult = { winner: 'A', turns: 1, players: [] };
+
+    test('the results come once the final shot has played out and a short beat has passed', () => {
+      const onResult = vi.fn();
+      const { scene, fire, root } = setup(undefined, 'p1', { onResult });
+      const { msg } = fire(70);
+      const now = performance.now();
+      scene.tick(now);
+      scene.onShot({ ...msg, next: null });
+      scene.onEnd(result);
+      scene.tick(now + msg.durationMs / 2);
+      expect(onResult).not.toHaveBeenCalled(); // the killing blow is still in the air
+      scene.tick(now + msg.durationMs + 10);
+      scene.tick(now + msg.durationMs + END_BEAT_MS - 10);
+      expect(onResult).not.toHaveBeenCalled();
+      scene.tick(now + msg.durationMs + END_BEAT_MS + 20);
+      expect(onResult).toHaveBeenCalledWith(result);
+      scene.tick(now + msg.durationMs + END_BEAT_MS + 500);
+      expect(onResult).toHaveBeenCalledTimes(1);
+      expect(root.querySelector('.hud-callout')!.textContent).not.toMatch(/win|lose|draw/i);
+    });
+
+    test('forfeit deaths (match.events) play out before the results too', () => {
+      const onResult = vi.fn();
+      const { scene } = setup(undefined, 'p1', { onResult });
+      const now = performance.now();
+      scene.onEvents({ events: [{ t: 0, type: 'death', catId: 'p2', cause: 'forfeit' }] });
+      scene.onEnd(result);
+      scene.tick(now + 10);
+      scene.tick(now + END_BEAT_MS + 20);
+      expect(onResult).not.toHaveBeenCalled();
+      scene.tick(now + 5_000);
+      scene.tick(now + 5_000 + END_BEAT_MS + 20);
+      expect(onResult).toHaveBeenCalledTimes(1);
+    });
+
+    test('resuming into an ended match goes to the results after the beat', () => {
+      const onResult = vi.fn();
+      const { match } = setup();
+      const snap = { ...match.snapshot(), turn: null, result };
+      const { scene } = setup(snap, 'p1', { onResult });
+      const now = performance.now();
+      scene.tick(now);
+      scene.tick(now + END_BEAT_MS + 1);
+      expect(onResult).toHaveBeenCalledWith(result);
+    });
+  });
+
+  describe('sound', () => {
+    const sfx = () => {
+      const play = vi.fn();
+      return { play, sound: { play, muted: false, setMuted: vi.fn() } as unknown as SoundBoard };
+    };
+
+    test('a shot sounds as it plays: fire, then each event in its time', () => {
+      const { play, sound } = sfx();
+      const { scene, fire } = setup(undefined, 'p1', { sound });
+      const { msg } = fire(70);
+      const events: ShotEvent[] = [
+        { t: 100, type: 'explosion', x: 1200, y: 600, radius: 60 },
+        { t: 110, type: 'damage', catId: 'p2', amount: 120, hpAfter: 0, direct: true },
+        { t: 120, type: 'death', catId: 'p2', cause: 'hp' },
+        { t: 130, type: 'bounce', x: 1000, y: 600 },
+        { t: 140, type: 'heal', catId: 'p1', amount: 50, hpAfter: 900 },
+        { t: 150, type: 'teleport', catId: 'p1', x: 900, y: 600 },
+      ];
+      const now = performance.now();
+      scene.tick(now);
+      scene.onShot({ ...msg, events, durationMs: 400 });
+      expect(play.mock.calls).toEqual([['fire']]);
+      scene.tick(now + 105);
+      expect(play.mock.calls.at(-1)).toEqual(['explosion', 60 / 75]);
+      scene.tick(now + 200);
+      expect(play.mock.calls.slice(1).map((c) => c[0])).toEqual(['explosion', 'hit', 'meow', 'bounce', 'heal', 'teleport']);
+    });
+
+    test('a shot cut short by a newer one is skipped silently', () => {
+      const { play, sound } = sfx();
+      const { scene, fire } = setup(undefined, 'p1', { sound });
+      const a = fire(70);
+      const b = fire(65);
+      scene.onShot(a.msg);
+      scene.onShot(b.msg);
+      expect(play.mock.calls).toEqual([['fire'], ['fire']]);
+    });
+
+    test('my turn starting chimes; somebody else\'s does not', () => {
+      const mine = sfx();
+      const a = setup(undefined, 'current', { sound: mine.sound });
+      a.scene.tick(performance.now() + 5_000);
+      expect(mine.play).toHaveBeenCalledWith('turn');
+      const theirs = sfx();
+      const b = setup(undefined, 'other', { sound: theirs.sound });
+      b.scene.tick(performance.now() + 5_000);
+      expect(theirs.play).not.toHaveBeenCalledWith('turn');
+    });
+
+    test('the HUD has a mute toggle when there is sound', () => {
+      const { sound } = sfx();
+      const { root } = setup(undefined, 'p1', { sound });
+      expect(root.querySelector('.hud .mute-toggle')).not.toBeNull();
+      const plain = setup();
+      expect(plain.root.querySelector('.mute-toggle')).toBeNull();
+    });
+  });
+
+  describe('chat', () => {
+    test('match chat shows in the HUD overlay', () => {
+      const { scene, root } = setup();
+      scene.onChat({ channel: 'all', from: 'Tofu', text: 'gg', at: 1 });
+      expect(root.querySelector('.hud .match-chat')!.textContent).toMatch(/Tofu gg/);
+    });
+
+    test('Space and the arrows typed into the chat never move the cat or fire', () => {
+      const { scene, root, sent } = setup(undefined, 'current');
+      scene.tick(performance.now());
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      const input = root.querySelector<HTMLInputElement>('.match-chat .chat-input')!;
+      expect(document.activeElement).toBe(input);
+      for (const [code, key] of [['Space', ' '], ['ArrowLeft', 'ArrowLeft'], ['ArrowUp', 'ArrowUp'], ['KeyZ', 'z'], ['Digit2', '2']]) {
+        input.dispatchEvent(new KeyboardEvent('keydown', { code, key, bubbles: true, cancelable: true }));
+        input.dispatchEvent(new KeyboardEvent('keyup', { code, key, bubbles: true, cancelable: true }));
+      }
+      expect(sent().filter((x) => x.event.startsWith('match.') && x.event !== 'match.chat')).toEqual([]);
     });
   });
 });

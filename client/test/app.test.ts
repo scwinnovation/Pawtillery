@@ -18,7 +18,7 @@ function setup() {
     mount: (_root, _ctx, data) => { mounts.push({ name, data }); },
     unmount: () => {},
   });
-  const names: ScreenName[] = ['nickname', 'lobby', 'room', 'battle'];
+  const names: ScreenName[] = ['nickname', 'lobby', 'room', 'battle', 'results'];
   const sock = new FakeSocket();
   const root = document.createElement('div');
   const ctx = createApp(root, sock.asSocket(), Object.fromEntries(names.map((n) => [n, stub(n)])));
@@ -86,6 +86,35 @@ describe('createApp routing', () => {
     sock.fire('room.state', room('waiting'));
     expect(current()).toBe('room');
     sock.fire('match.snapshot', snap);
+    expect(current()).toBe('battle');
+  });
+
+  test('after match.end the battle holds on a waiting room: the battle screen shows the results first', () => {
+    const { sock, ctx, current } = setup();
+    sock.fire('welcome', welcome('room'));
+    sock.fire('room.state', room('playing'));
+    sock.fire('match.start', { snapshot: {} as never, serverNow: 1 });
+    sock.fire('match.end', { winner: 'A', turns: 3, players: [] });
+    sock.fire('room.state', room('waiting'));
+    expect(current()).toBe('battle'); // the killing blow is still playing out
+    expect(ctx.room?.status).toBe('waiting');
+    ctx.router.show('results', {});
+    sock.fire('room.state', room('waiting'));
+    expect(current()).toBe('results'); // the results screen goes back to the room itself
+    sock.fire('room.state', null);
+    expect(current()).toBe('lobby');
+    // The next match starts without a result: its waiting room goes straight back.
+    sock.fire('room.state', room('playing'));
+    sock.fire('match.start', { snapshot: {} as never, serverNow: 2 });
+    sock.fire('room.state', room('waiting'));
+    expect(current()).toBe('room');
+  });
+
+  test('resuming into a match that has already ended shows its results before the room', () => {
+    const { sock, current } = setup();
+    sock.fire('welcome', welcome('match'));
+    sock.fire('match.snapshot', { snapshot: { result: { winner: 'B', turns: 9, players: [] } } as never, serverNow: 1 });
+    sock.fire('room.state', room('waiting'));
     expect(current()).toBe('battle');
   });
 

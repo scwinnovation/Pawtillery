@@ -1,5 +1,10 @@
 import './styles.css';
-import { createApp } from './app';
+import { DEFAULT_SCREENS, createApp } from './app';
+import { SoundBoard, installClickSounds } from './audio/sfx';
 import { connect } from './net';
 
-createApp(document.getElementById('app')!, connect());
+const sound = new SoundBoard();
+sound.installUnlock(window);
+installClickSounds(document, sound);
+
+createApp(document.getElementById('app')!, connect(), DEFAULT_SCREENS, sound);

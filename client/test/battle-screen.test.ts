@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { Match, type PlayerProfile } from '@paw/shared';
-import type { AppContext, Router } from '../src/router';
-import { BattleScene } from '../src/battle/scene';
+import type { AppContext, Router, ScreenName } from '../src/router';
+import { BattleScene, END_BEAT_MS } from '../src/battle/scene';
 import { battleScreen } from '../src/screens/battle';
 import { FakeSocket } from './fake-socket';
 import { installFakePath2D, mockContext } from './mock-canvas';
@@ -15,7 +15,7 @@ const snapshot = () => new Match({
   ],
 }, Date.now()).snapshot();
 
-const EVENTS = ['match.turn', 'match.shot', 'match.walk', 'match.angle', 'match.selectShot', 'match.item', 'match.events', 'match.end'];
+const EVENTS = ['match.turn', 'match.shot', 'match.walk', 'match.angle', 'match.selectShot', 'match.item', 'match.events', 'match.end', 'chat.message'];
 
 beforeAll(installFakePath2D);
 
@@ -33,13 +33,15 @@ afterEach(() => {
 function mount(withMatch: boolean) {
   const sock = new FakeSocket();
   const root = document.createElement('div');
+  const shown: Array<{ name: ScreenName; data: unknown }> = [];
+  const router = { show: (name: ScreenName, data?: unknown) => shown.push({ name, data }) } as unknown as Router;
   const ctx: AppContext = {
-    socket: sock.asSocket(), me, router: {} as Router, room: null, lobby: null,
+    socket: sock.asSocket(), me, router, room: null, lobby: null,
     match: withMatch ? { snapshot: snapshot(), serverNow: Date.now() } : null,
   };
   const screen = battleScreen();
   screen.mount(root, ctx);
-  return { sock, root, screen };
+  return { sock, root, screen, shown, ctx };
 }
 
 describe('battle screen', () => {
@@ -61,6 +63,27 @@ describe('battle screen', () => {
     expect(onWalk).toHaveBeenCalledWith(walk);
     sock.fire('match.end', { winner: 'A', turns: 3, players: [] });
     expect(onEnd).toHaveBeenCalled();
+  });
+
+  test('match chat goes to the scene', () => {
+    const onChat = vi.spyOn(BattleScene.prototype, 'onChat');
+    const { sock } = mount(true);
+    const msg = { channel: 'team', from: 'Tofu', text: 'go', at: 1 };
+    sock.fire('chat.message', msg);
+    expect(onChat).toHaveBeenCalledWith(msg);
+  });
+
+  test('once the scene has played out the end, it shows the results with every cat\'s look', () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.mocked(window.requestAnimationFrame).mockImplementation((cb) => frames.push(cb));
+    const { sock, shown } = mount(true);
+    const result = { winner: 'A' as const, turns: 3, players: [] };
+    sock.fire('match.end', result);
+    const t0 = performance.now();
+    frames.at(-1)!(t0);
+    expect(shown).toEqual([]);
+    frames.at(-1)!(t0 + END_BEAT_MS + 10);
+    expect(shown).toEqual([{ name: 'results', data: { result, looks: { p1: me.look, p2: { coat: 'grey', scarf: 'blue' } } } }]);
   });
 
   test('unmount unsubscribes and disposes the scene', () => {

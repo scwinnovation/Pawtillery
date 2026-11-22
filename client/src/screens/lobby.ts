@@ -1,4 +1,5 @@
 import type { RoomSummary } from '@paw/shared';
+import { muteButton } from '../audio/mute-button';
 import { catPortrait } from '../cat-portrait';
 import { h, openModal, replaceChildren, toast } from '../dom';
 import { errorText, listen, request } from '../net';
@@ -130,7 +131,8 @@ export function lobbyScreen(): Screen {
         h('header', { class: 'topbar' },
           h('h1', { class: 'logo small' }, 'Pawtillery'),
           online,
-          h('div', { class: 'me-badge' }, h('span', { class: 'portrait-frame tiny' }, catPortrait(me.look)), me.nickname)),
+          h('div', { class: 'me-badge' }, h('span', { class: 'portrait-frame tiny' }, catPortrait(me.look)), me.nickname),
+          ctx.sound ? muteButton(ctx.sound) : null),
         h('div', { class: 'lobby-body' },
           h('section', { class: 'panel rooms' },
             h('div', { class: 'panel-head' },

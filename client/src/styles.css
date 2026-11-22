@@ -595,6 +595,44 @@ select {
   font-weight: 700;
 }
 
+/* Tabbed chat (the match chat): one channel per tab, unread counts on the others. */
+.chat-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.chat-tabs .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chat-unread {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--red);
+  color: var(--white);
+  font-size: 0.72rem;
+  font-weight: 900;
+  line-height: 1;
+  text-shadow: none;
+}
+
+.ch-team .chat-from { color: var(--green-deep); }
+
+/* The sound toggle (lobby and room headers, battle HUD). */
+.mute-toggle {
+  width: var(--tap);
+  padding: 0;
+  font-size: 1.15rem;
+}
+
 /* ---------- Room ---------- */
 
 .room-heading {
@@ -1304,9 +1342,7 @@ select {
 }
 
 .hud-callout.mine { color: var(--sun); }
-.hud-callout.end { top: 40%; font-size: 3.2rem; color: var(--sun); }
 .hud-callout.show { animation: hud-callout 1.7s ease forwards; }
-.hud-callout.show.sticky { animation: hud-pop 400ms ease forwards; }
 
 /* Bottom: ◀ ▶ (touch) or key hints | items + dash | shot buttons + FIRE (touch). */
 
@@ -1706,10 +1742,278 @@ select {
   100% { opacity: 0; transform: translate(-50%, -70%) scale(1); }
 }
 
-@keyframes hud-pop {
-  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.6); }
-  70% { opacity: 1; transform: translate(-50%, -50%) scale(1.08); }
-  100% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+/* ---------- Battle: match chat (top left, under the wind) and the menu slot ---------- */
+
+.hud-menu-slot {
+  display: flex;
+  gap: 8px;
+}
+
+.hud-chat-slot {
+  position: relative;
+}
+
+.match-chat-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: var(--tap);
+  height: var(--tap);
+  padding: 0 12px;
+  border: var(--line);
+  border-radius: 999px;
+  background: var(--hud-dark);
+  color: var(--white);
+  font-size: 1.15rem;
+  font-weight: 900;
+  box-shadow: 0 3px 0 var(--ink);
+  cursor: pointer;
+}
+
+.match-chat-toggle.on { background: var(--sun); }
+.match-chat-toggle .hud-kbd { font-size: 0.6rem; }
+.battle.touch .match-chat-toggle { padding: 0; }
+
+.match-chat-toggle .chat-unread {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+}
+
+.match-chat-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  width: 340px;
+  height: 250px;
+  padding: 8px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  pointer-events: auto;
+  touch-action: pan-y;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.match-chat-panel .chat-tabs { margin-bottom: 6px; }
+.match-chat-panel .chip { min-height: 36px; padding: 0 12px; font-size: 0.85rem; }
+.match-chat-panel .chat-log { min-height: 0; padding: 6px 8px; }
+.match-chat-panel .chat-form { margin-top: 6px; gap: 6px; }
+.match-chat-panel .chat-send { padding: 0 12px; }
+
+/* Touch: the input sits above the log, so the on-screen keyboard doesn't hide it. */
+.battle.touch .match-chat-panel .chat-tabs { order: -2; }
+.battle.touch .match-chat-panel .chat-form { order: -1; margin: 0 0 6px; }
+.battle.touch .match-chat-panel .chip { min-height: var(--tap); }
+
+/* ---------- Results ---------- */
+
+.results-screen {
+  position: relative;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.results-card {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(880px, 100%);
+  max-height: 100%;
+  min-height: 0;
+}
+
+.results-head { text-align: center; }
+
+.results-title { font-size: clamp(2.8rem, 8vw, 4.4rem); }
+.results-screen.loss .results-title { color: var(--blue); }
+.results-screen.draw .results-title { color: var(--white); }
+
+.results-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 12px 0 0;
+}
+
+.results-screen .team-A { --team: var(--team-a); --team-soft: var(--team-a-soft); }
+.results-screen .team-B { --team: var(--team-b); --team-soft: var(--team-b-soft); }
+
+.results-winner {
+  padding: 4px 16px;
+  border: var(--line);
+  border-radius: 999px;
+  background: var(--team, var(--paper-2));
+  font-size: 1.1rem;
+  font-weight: 900;
+  box-shadow: 0 3px 0 var(--ink);
+}
+
+.results-turns {
+  font-weight: 800;
+  color: var(--ink-soft);
+}
+
+.results-body {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+  min-height: 0;
+}
+
+.results-mvp {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 14px 18px;
+  border: var(--line);
+  border-radius: var(--radius);
+  background: var(--team-soft, var(--paper-2));
+  box-shadow: var(--drop);
+  text-align: center;
+}
+
+.results-mvp figcaption {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.results-mvp-label {
+  font-size: 0.78rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--sun-deep);
+}
+
+.results-mvp-name {
+  max-width: 160px;
+  overflow: hidden;
+  font-size: 1.2rem;
+  font-weight: 900;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.results-mvp-dmg {
+  font-weight: 800;
+  color: var(--ink-soft);
+}
+
+.results-table-wrap {
+  flex: none;
+  max-height: 100%;
+}
+
+.results-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.results-table th,
+.results-table td {
+  padding: 8px 12px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.results-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--paper-2);
+  border-bottom: var(--line);
+  font-size: 0.75rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.results-table tbody tr { border-bottom: 2px solid #f1e2c4; }
+.results-table tbody tr:last-child { border-bottom: 0; }
+
+.results-table tbody th {
+  max-width: 220px;
+  overflow: hidden;
+  border-left: 8px solid var(--team);
+  font-weight: 900;
+  text-overflow: ellipsis;
+}
+
+.results-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+}
+
+.results-table tr.me { background: var(--sun-light); }
+.results-table tr.me th { box-shadow: inset 0 3px 0 var(--sun), inset 0 -3px 0 var(--sun); }
+.results-table .you { color: var(--ink-soft); font-weight: 800; }
+
+.team-tag {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 2.5px solid var(--ink);
+  border-radius: 50%;
+  background: var(--team);
+  font-weight: 900;
+}
+
+.results-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.results-status {
+  margin: 0;
+  font-weight: 800;
+}
+
+/* Paper confetti behind the card on a win. */
+.confetti {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.confetti i {
+  position: absolute;
+  top: -24px;
+  left: var(--x);
+  width: 11px;
+  height: 17px;
+  border: 2px solid var(--ink);
+  border-radius: 3px;
+  background: var(--c);
+  animation: confetti-fall var(--dur) linear var(--delay) infinite;
+}
+
+.confetti i:nth-child(3n) { width: 13px; height: 13px; border-radius: 50%; }
+.confetti i:nth-child(4n) { width: 8px; height: 20px; }
+
+@keyframes confetti-fall {
+  from { transform: translate3d(0, 0, 0) rotate(0deg); }
+  to { transform: translate3d(var(--drift), calc(100dvh + 48px), 0) rotate(var(--spin)); }
 }
 
 /* ---------- Modal, toast, banners ---------- */
@@ -1950,7 +2254,18 @@ select {
   .hud-fire-label { font-size: 1.1rem; }
   .battle.touch .hud-center { max-width: 420px; }
   .hud-callout { font-size: 1.8rem; -webkit-text-stroke-width: 6px; }
-  .hud-callout.end { font-size: 2.4rem; }
+  .match-chat-panel { width: min(340px, 42vw); height: 172px; }
+  .results-card { gap: 8px; }
+  .results-title { font-size: 2.3rem; -webkit-text-stroke-width: 6px; }
+  .results-sub { margin-top: 6px; gap: 8px; }
+  .results-winner { padding: 2px 12px; font-size: 0.95rem; }
+  .results-body { gap: 10px; }
+  .results-mvp { gap: 4px; padding: 8px 12px; }
+  .results-mvp .portrait-frame.big { width: 84px; height: 84px; }
+  .results-mvp-name { font-size: 1rem; }
+  .results-table th,
+  .results-table td { padding: 4px 8px; }
+  .team-tag { width: 24px; height: 24px; }
   .hud-sd-banner strong { font-size: 1.5rem; -webkit-text-stroke-width: 5px; }
 }
 

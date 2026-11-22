@@ -9,15 +9,20 @@
  * Input (keyboard, touch) goes through `BattleControls`, which applies the send rules; the scene
  * gives it local feedback: my angle and facing at once, my walk predicted ahead of the server
  * (`WalkPredictor`), and a free-look camera the player can pan and zoom.
+ *
+ * Events sound as they play (`ctx.sound`), and the HUD carries the match chat and a mute toggle.
+ * When the match is over, the scene lets the last shot play out, waits `END_BEAT_MS`, and then
+ * hands the result to `onResult` (the battle screen shows the results).
  */
 import {
   MAPS, MOVE_GAUGE, VEHICLES, WEAPONS, barrelPivot, barrelTip, clamp,
-  type CatState, type MapDef, type MatchAngleMessage, type MatchEventsMessage, type MatchItemMessage,
+  type CatState, type ChatMessage, type MapDef, type MatchAngleMessage, type MatchEventsMessage, type MatchItemMessage,
   type MatchResult, type MatchSelectShotMessage, type MatchShotMessage, type MatchSnapshot, type MatchTurnMessage,
   type MatchWalkMessage, type RoomState, type ShotEvent, type ShotSlot, type TeamId, type TurnInfo, type Vec2,
   type WeaponId,
 } from '@paw/shared';
 import { art, isBlinking, OUTLINE, UNIT_VISUAL_TOP, type Cam, type UnitPose } from '../art';
+import { muteButton } from '../audio/mute-button';
 import { h, toast } from '../dom';
 import { errorText, request } from '../net';
 import type { AppContext } from '../router';
@@ -30,6 +35,7 @@ import { BattleControls, type AimState } from './controls';
 import { Hud, type HudState } from './hud';
 import { installKeyboard } from './input-keyboard';
 import { installTouch, type AimScreen } from './input-touch';
+import { createMatchChat, type MatchChat } from './match-chat';
 import { MatchMirror } from './mirror';
 import { Playback, type PlaybackFrame } from './playback';
 import { TerrainLayer } from './terrain-layer';
@@ -51,6 +57,15 @@ const EVENTS_TAIL_MS = 900;
 /** Where the camera looks on a cat: about the middle of the drawn unit. */
 const CAT_FOCUS_DY = -60;
 const LEAVE_CONFIRM_MS = 3000;
+/** After the last shot of the match has played out: a moment to see it land before the results. */
+export const END_BEAT_MS = 1200;
+/** An explosion this big sounds at intensity 1. */
+const BOOM_RADIUS = 75;
+
+export interface SceneOptions {
+  /** The match is over and everything has played out. Called once. */
+  onResult?(result: MatchResult): void;
+}
 
 interface UnitView {
   cat: CatState;
@@ -115,6 +130,7 @@ export class BattleScene {
   private readonly teamColor: Record<TeamId, string> = teamColors();
   private readonly controls: BattleControls;
   private readonly predictor: WalkPredictor;
+  private readonly chat: MatchChat;
 
   private viewW = 1;
   private viewH = 1;
@@ -146,7 +162,9 @@ export class BattleScene {
   private hudAt = -Infinity;
   private announced = 0;
   private lastPower: number | null = null;
-  private resultShown = false;
+  /** When the match result was first seen with nothing left playing (null: not yet). */
+  private endSeenAt: number | null = null;
+  private resultSent = false;
 
   // Reused every frame.
   private readonly pose: UnitPose = { x: 0, y: 0, facing: 1, angle: 0, recoil: 0, t: 0, blink: false, hurt: false };
@@ -154,7 +172,13 @@ export class BattleScene {
   private readonly bgCam: Cam = { x: 0, y: 0, zoom: 1 };
   private readonly target = { x: 0, y: 0 };
 
-  constructor(root: HTMLElement, private readonly ctx: AppContext, snapshot: MatchSnapshot, serverNow = Date.now()) {
+  constructor(
+    root: HTMLElement,
+    private readonly ctx: AppContext,
+    snapshot: MatchSnapshot,
+    serverNow = Date.now(),
+    private readonly opts: SceneOptions = {},
+  ) {
     this.clock.sync(serverNow);
     this.meId = ctx.me?.id ?? null;
     this.map = MAPS[snapshot.mapId];
@@ -182,7 +206,10 @@ export class BattleScene {
     this.el = h('main', { class: 'battle', dataset: { theme: this.map.theme } }, this.canvas);
     root.appendChild(this.el);
     this.hud = new Hud(this.el, this.map.width);
+    if (ctx.sound) this.hud.menuSlot.appendChild(muteButton(ctx.sound, 'btn btn-small btn-plain hud-mute'));
     this.hud.menuSlot.appendChild(this.leaveButton());
+    this.chat = createMatchChat(ctx.socket, this.s);
+    this.hud.chatSlot.appendChild(this.chat.el);
     this.s.on(this.hud.recenterButton, 'click', () => this.recenter());
 
     const coarse = window.matchMedia?.('(pointer: coarse)');
@@ -256,6 +283,7 @@ export class BattleScene {
     this.shotFrame = null;
     this.shotTurn = fired ? { turn: fired, secondsLeft: secondsLeft(fired, msg.serverNow) } : null;
     this.freeLook = false;
+    this.ctx.sound?.play('fire');
   }
 
   onWalk(msg: MatchWalkMessage): void {
@@ -300,6 +328,10 @@ export class BattleScene {
     this.mirror.onEnd(result);
   }
 
+  onChat(msg: ChatMessage): void {
+    this.chat.add(msg);
+  }
+
   /** Live connection flags (the snapshot's go stale); we ourselves are always here. */
   onRoomState(room: RoomState): void {
     for (const m of room.members) {
@@ -327,6 +359,22 @@ export class BattleScene {
       this.hudAt = now;
       this.updateHud();
     }
+    // Last: the results may unmount the scene.
+    this.checkEnd(now);
+  }
+
+  /** Once the match is over and nothing is left playing, the results follow after a beat. */
+  private checkEnd(now: number): void {
+    const result = this.mirror.result;
+    if (!result || this.resultSent) return;
+    if (this.shot || this.extras.length) {
+      this.endSeenAt = null;
+      return;
+    }
+    this.endSeenAt ??= now;
+    if (now - this.endSeenAt < END_BEAT_MS) return;
+    this.resultSent = true;
+    this.opts.onResult?.(result);
   }
 
   private loop = (now: number): void => {
@@ -346,7 +394,7 @@ export class BattleScene {
     if (this.shot) {
       const ms = now - this.shot.start;
       const f = this.shot.pb.at(ms);
-      for (const e of f.newlyFired) this.play(e, now);
+      for (const e of f.newlyFired) this.play(e, now, true);
       this.shotFrame = f;
       this.shotMs = ms;
       if (this.shot.pb.done(ms)) this.endShot(now);
@@ -354,18 +402,18 @@ export class BattleScene {
     for (let i = this.extras.length - 1; i >= 0; i--) {
       const r = this.extras[i]!;
       const ms = now - r.start;
-      for (const e of r.pb.at(ms).newlyFired) this.play(e, now);
+      for (const e of r.pb.at(ms).newlyFired) this.play(e, now, true);
       if (r.pb.done(ms)) this.extras.splice(i, 1);
     }
   }
 
-  /** Fires every event still pending and snaps to the mirror (a newer shot or turn is here). */
+  /** Fires every event still pending (silently) and snaps to the mirror (a newer shot or turn is here). */
   private fastForward(now: number): void {
     if (this.shot) {
-      for (const e of this.shot.pb.at(Infinity).newlyFired) this.play(e, now);
+      for (const e of this.shot.pb.at(Infinity).newlyFired) this.play(e, now, false);
       this.endShot(now);
     }
-    for (const r of this.extras) for (const e of r.pb.at(Infinity).newlyFired) this.play(e, now);
+    for (const r of this.extras) for (const e of r.pb.at(Infinity).newlyFired) this.play(e, now, false);
     this.extras.length = 0;
   }
 
@@ -398,8 +446,9 @@ export class BattleScene {
     }
   }
 
-  /** One event, as it happens on screen. */
-  private play(e: ShotEvent, now: number): void {
+  /** One event, as it happens on screen (and, unless skipped over, as it sounds). */
+  private play(e: ShotEvent, now: number, audible: boolean): void {
+    if (audible) this.sound(e);
     switch (e.type) {
       case 'projectile':
         break;
@@ -454,6 +503,27 @@ export class BattleScene {
       case 'strike':
         this.effects.push({ kind: 'strike', x: e.x, fromY: e.fromY, toY: e.toY, start: now, dur: 500 });
         this.shake = Math.max(this.shake, 6);
+        break;
+    }
+  }
+
+  private sound(e: ShotEvent): void {
+    const sound = this.ctx.sound;
+    if (!sound) return;
+    switch (e.type) {
+      case 'explosion':
+        sound.play('explosion', e.radius / BOOM_RADIUS);
+        break;
+      case 'damage':
+        sound.play('hit');
+        break;
+      case 'death':
+        sound.play('meow');
+        break;
+      case 'bounce':
+      case 'heal':
+      case 'teleport':
+        sound.play(e.type);
         break;
     }
   }
@@ -866,14 +936,12 @@ export class BattleScene {
       this.announced = turn.turnNumber;
       this.freeLook = false; // a new turn: the camera goes to its cat
       const cat = m.cat(turn.catId);
-      if (turn.catId === this.meId) this.hud.callout('Your turn!', 'mine');
-      else if (cat) this.hud.callout(`${cat.nickname}'s turn`, 'turn');
-    }
-    if (m.result && !this.shot && !this.resultShown) {
-      this.resultShown = true;
-      const winner = m.result.winner;
-      const text = winner === 'draw' ? 'Draw!' : mine ? (winner === mine.team ? 'You win!' : 'You lose…') : `Team ${winner} wins!`;
-      this.hud.callout(text, 'end', true);
+      if (turn.catId === this.meId) {
+        this.hud.callout('Your turn!', 'mine');
+        this.ctx.sound?.play('turn');
+      } else if (cat) {
+        this.hud.callout(`${cat.nickname}'s turn`, 'turn');
+      }
     }
   }
 

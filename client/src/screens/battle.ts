@@ -3,11 +3,13 @@ import { errorText, listen, request } from '../net';
 import type { AppContext, Screen } from '../router';
 import { scope } from '../scope';
 import { BattleScene } from '../battle/scene';
+import type { ResultsData } from './results';
 
 /**
  * The battle screen: runs a `BattleScene` on the latest match snapshot and feeds it the match
- * messages. app.ts remounts it whenever a snapshot arrives; while resuming, before the snapshot,
- * it says "Joining battle…".
+ * messages and chat. app.ts remounts it whenever a snapshot arrives; while resuming, before the
+ * snapshot, it says "Joining battle…". When the match is over and the last shot has played
+ * out, it shows the results.
  */
 export function battleScreen(): Screen {
   const s = scope();
@@ -19,7 +21,10 @@ export function battleScreen(): Screen {
         root.appendChild(joining(ctx, s));
         return;
       }
-      const scene = new BattleScene(root, ctx, m.snapshot, m.serverNow);
+      const looks = Object.fromEntries(m.snapshot.cats.map((c) => [c.id, c.look]));
+      const scene = new BattleScene(root, ctx, m.snapshot, m.serverNow, {
+        onResult: (result) => ctx.router.show('results', { result, looks } satisfies ResultsData),
+      });
       s.add(() => scene.dispose());
       // Handlers run only while mounted (the scope removes them on unmount).
       const on = s.guard;
@@ -31,6 +36,7 @@ export function battleScreen(): Screen {
       s.add(listen(ctx.socket, 'match.item', on((p) => scene.onItem(p))));
       s.add(listen(ctx.socket, 'match.events', on((p) => scene.onEvents(p))));
       s.add(listen(ctx.socket, 'match.end', on((p) => scene.onEnd(p))));
+      s.add(listen(ctx.socket, 'chat.message', on((p) => scene.onChat(p))));
       s.add(listen(ctx.socket, 'room.state', on((p) => { if (p) scene.onRoomState(p); })));
       if (ctx.room) scene.onRoomState(ctx.room);
     },

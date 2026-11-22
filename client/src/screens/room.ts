@@ -13,6 +13,7 @@ import {
   type TeamSize,
   type VehicleId,
 } from '@paw/shared';
+import { muteButton } from '../audio/mute-button';
 import { catPortrait } from '../cat-portrait';
 import { h, openModal, replaceChildren, toast } from '../dom';
 import { ITEM_ICON } from '../items-ui';
@@ -289,7 +290,7 @@ export function roomScreen(): Screen {
       root.appendChild(h('main', { class: 'screen room-screen' },
         h('header', { class: 'topbar' },
           h('div', { class: 'room-heading' }, title, meta),
-          h('div', { class: 'topbar-actions' }, settingsBtn, leaveBtn)),
+          h('div', { class: 'topbar-actions' }, settingsBtn, ctx.sound ? muteButton(ctx.sound) : null, leaveBtn)),
         h('div', { class: 'room-body' },
           teamCols,
           chat.el,

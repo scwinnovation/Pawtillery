@@ -38,7 +38,7 @@ export interface HudState {
   freeLook: boolean;
 }
 
-export type CalloutKind = 'turn' | 'mine' | 'end';
+export type CalloutKind = 'turn' | 'mine';
 
 const SLOTS: ShotSlot[] = ['s1', 's2', 'ss'];
 const SLOT_LABEL: Record<ShotSlot, string> = { s1: 'S1', s2: 'S2', ss: 'SS' };
@@ -59,8 +59,10 @@ export class Hud {
   readonly moveSlot: HTMLElement;
   /** Bottom right: FIRE on touch screens. */
   readonly fireSlot: HTMLElement;
-  /** Top right, next to the timer (the Leave button). */
+  /** Top right, next to the timer (mute, Leave). */
   readonly menuSlot: HTMLElement;
+  /** Top left, under the wind (the match chat). */
+  readonly chatSlot: HTMLElement;
   readonly slotButtons: Record<ShotSlot, HTMLButtonElement>;
   readonly itemBar: HTMLElement;
   readonly fireButton: HTMLButtonElement;
@@ -99,6 +101,7 @@ export class Hud {
     this.timer = h('div', { class: 'hud-timer', role: 'timer', 'aria-label': 'Seconds left' });
     this.sdBadge = h('div', { class: 'hud-sd-badge', hidden: true }, '⚡ Sudden death');
     this.menuSlot = h('div', { class: 'hud-menu-slot' });
+    this.chatSlot = h('div', { class: 'hud-chat-slot' });
     this.minimap = h('div', { class: 'hud-minimap', 'aria-hidden': 'true' });
     this.order = h('ol', { class: 'hud-order', 'aria-label': 'Turn order' });
 
@@ -153,7 +156,7 @@ export class Hud {
 
     this.el = h('div', { class: 'hud' },
       h('div', { class: 'hud-top' },
-        h('div', { class: 'hud-top-left' }, this.windBadge, this.sdBadge),
+        h('div', { class: 'hud-top-left' }, this.windBadge, this.sdBadge, this.chatSlot),
         h('div', { class: 'hud-top-center' }, this.minimap, this.order),
         h('div', { class: 'hud-top-right' }, this.recenterButton, this.timer, this.menuSlot)),
       this.sdBanner,
@@ -221,11 +224,11 @@ export class Hud {
     this.suddenDeath = s.suddenDeath;
   }
 
-  /** A big short message mid-screen ("Your turn!"); `sticky` keeps it up. */
-  callout(text: string, kind: CalloutKind = 'turn', sticky = false): void {
+  /** A big short message mid-screen ("Your turn!"). */
+  callout(text: string, kind: CalloutKind = 'turn'): void {
     const el = this.calloutEl;
     el.textContent = text;
-    el.className = `hud-callout ${kind}${sticky ? ' sticky' : ''}`;
+    el.className = `hud-callout ${kind}`;
     // Restart the pop-in animation.
     void el.offsetWidth;
     el.classList.add('show');
