@@ -10,13 +10,14 @@ import {
   MAPS, MOVE_GAUGE, VEHICLES, WEAPONS,
   type CatState, type MapDef, type MatchAngleMessage, type MatchEventsMessage, type MatchItemMessage,
   type MatchResult, type MatchSelectShotMessage, type MatchShotMessage, type MatchSnapshot, type MatchTurnMessage,
-  type MatchWalkMessage, type RoomState, type ShotEvent, type ShotSlot, type TeamId, type WeaponId,
+  type MatchWalkMessage, type RoomState, type ShotEvent, type ShotSlot, type TeamId, type TurnInfo, type WeaponId,
 } from '@paw/shared';
 import { art, isBlinking, OUTLINE, UNIT_VISUAL_TOP, type Cam, type UnitPose } from '../art';
 import { h, toast } from '../dom';
 import { errorText, request } from '../net';
 import type { AppContext } from '../router';
 import { scope } from '../scope';
+import { teamColors } from '../team-colors';
 import { clampCamera, fitWorldZoom, follow, MAX_ZOOM, MIN_ZOOM, worldToScreen, type Camera } from './camera';
 import { ServerClock, secondsLeft } from './clock';
 import { Hud, type HudState } from './hud';
@@ -24,8 +25,6 @@ import { MatchMirror } from './mirror';
 import { Playback, type PlaybackFrame } from './playback';
 import { TerrainLayer } from './terrain-layer';
 
-/** Name plate outlines (and other team accents) on the canvas. */
-export const TEAM_COLOR: Record<TeamId, string> = { A: '#3ea8ff', B: '#ff4d5e' };
 
 const FONT = 'ui-rounded, "Nunito", "Segoe UI Rounded", system-ui, sans-serif';
 const DPR_CAP = 2;
@@ -104,6 +103,8 @@ export class BattleScene {
   private readonly units: UnitView[];
   private readonly byId = new Map<string, UnitView>();
   private readonly effects: Effect[] = [];
+  /** Name plate outlines: the stylesheet's team colours. */
+  private readonly teamColor: Record<TeamId, string> = teamColors();
 
   private viewW = 1;
   private viewH = 1;
@@ -116,6 +117,12 @@ export class BattleScene {
   private shotFrame: PlaybackFrame | null = null;
   private shotMs = 0;
   private shooterId: string | null = null;
+  /**
+   * The turn the playing shot was fired in, with the seconds that were left: the HUD shows it
+   * (wind, sudden death, a frozen timer) until the shot has played out, though the mirror
+   * already holds the next turn.
+   */
+  private shotTurn: { turn: TurnInfo; secondsLeft: number } | null = null;
   private extras: Running[] = [];
 
   private lastNow = 0;
@@ -190,6 +197,7 @@ export class BattleScene {
     this.clock.sync(msg.serverNow);
     const now = performance.now();
     this.fastForward(now);
+    const fired = this.mirror.turn;
     this.mirror.onShot(msg);
     if (msg.catId === this.meId) this.lastPower = msg.power;
     const u = this.byId.get(msg.catId);
@@ -202,6 +210,7 @@ export class BattleScene {
     this.shot = { pb: new Playback(msg.events, msg.durationMs), start: now - elapsed };
     this.shooterId = msg.catId;
     this.shotFrame = null;
+    this.shotTurn = fired ? { turn: fired, secondsLeft: secondsLeft(fired, msg.serverNow) } : null;
   }
 
   onWalk(msg: MatchWalkMessage): void {
@@ -308,6 +317,7 @@ export class BattleScene {
     this.shot = null;
     this.shotFrame = null;
     this.shooterId = null;
+    this.shotTurn = null;
     this.snap(now);
   }
 
@@ -577,7 +587,7 @@ export class BattleScene {
       g.fillStyle = 'rgba(29, 26, 46, 0.82)';
       g.fill();
       g.lineWidth = c.id === this.meId ? 3 : 2;
-      g.strokeStyle = TEAM_COLOR[c.team];
+      g.strokeStyle = this.teamColor[c.team];
       g.stroke();
       g.fillStyle = '#ffffff';
       g.fillText(label, s.x, cy - 3);
@@ -660,9 +670,11 @@ export class BattleScene {
     const started = !!turn && turn.startsAt <= serverNow;
     const myTurn = started && turn!.catId === this.meId && !this.shot;
     const vehicle = mine ? VEHICLES[mine.vehicle] : null;
+    // While a shot plays: the turn it was fired in, its timer frozen.
+    const shown = this.shotTurn?.turn ?? turn;
     const state: HudState = {
-      wind: turn?.wind ?? { angleDeg: 0, strength: 0 },
-      secondsLeft: turn ? secondsLeft(turn, serverNow) : 0,
+      wind: shown?.wind ?? { angleDeg: 0, strength: 0 },
+      secondsLeft: this.shotTurn ? this.shotTurn.secondsLeft : turn ? secondsLeft(turn, serverNow) : 0,
       angle: mine ? (this.byId.get(mine.id)?.angleTarget ?? mine.angle) : 0,
       power: this.power,
       lastPower: this.lastPower,
@@ -672,7 +684,7 @@ export class BattleScene {
       items: mine?.items ?? [],
       itemUsed: myTurn ? m.itemUsed : null,
       myTurn,
-      suddenDeath: turn?.suddenDeath ?? false,
+      suddenDeath: shown?.suddenDeath ?? false,
       order: m.order().map((c) => ({ catId: c.id, nickname: c.nickname, team: c.team, delay: c.delay })),
       minimap: this.units.map((u) => ({ x: u.x, team: u.cat.team, alive: u.alive })),
       shotNames: vehicle ? slotNames(vehicle.shots) : undefined,

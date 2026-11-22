@@ -42,10 +42,10 @@ function setup(snapshot?: MatchSnapshot) {
   const ctx: AppContext = { socket: sock.asSocket(), me, router: {} as Router, room: null, lobby: null, match: null };
   const scene = new BattleScene(root, ctx, snapshot ?? match.snapshot(), Date.now());
   /** Fires for whoever's turn it is, as the server would broadcast it. */
-  const fire = (power: number): { msg: MatchShotMessage; end: TurnEnd } => {
+  const fire = (power: number, intoTurnMs = 0): { msg: MatchShotMessage; end: TurnEnd } => {
     const before = match.snapshot();
     const turn = before.turn!;
-    const at = Math.max(Date.now(), turn.startsAt);
+    const at = Math.max(Date.now(), turn.startsAt) + intoTurnMs;
     const r = match.fire(turn.catId, power, at);
     if (!r.ok) throw new Error(r.error);
     const msg: MatchShotMessage = {
@@ -155,5 +155,59 @@ describe('BattleScene', () => {
     scene.onTurn({ ...t, serverNow: t.startsAt + 7_500 });
     scene.tick(performance.now() + 1);
     expect(root.querySelector('.hud-timer')!.textContent).toBe('13');
+  });
+
+  describe('while a shot plays, the HUD shows the turn it was fired in', () => {
+    const q = (root: HTMLElement, sel: string) => root.querySelector<HTMLElement>(sel)!;
+    const windOf = (root: HTMLElement) =>
+      `${q(root, '.hud-wind-value').textContent} ${q(root, '.hud-wind-arrow').style.transform}`;
+    const windText = (w: { angleDeg: number; strength: number }) => `${w.strength} rotate(${-w.angleDeg}deg)`;
+
+    test('the wind badge keeps the old wind and the timer stays frozen until the shot has played out', () => {
+      const { scene, fire, match, root } = setup();
+      const fired = match.snapshot().turn!;
+      const { msg } = fire(70, 7_500); // 7.5 s into the turn: 13 s were left
+      expect(windText(msg.next!.wind)).not.toBe(windText(fired.wind)); // seed 4: the wind changes
+      const now = performance.now();
+      scene.tick(now);
+      scene.onShot(msg);
+      scene.tick(now + 200);
+      expect(windOf(root)).toBe(windText(fired.wind));
+      expect(q(root, '.hud-timer').textContent).toBe('13');
+      scene.tick(now + msg.durationMs / 2);
+      expect(windOf(root)).toBe(windText(fired.wind));
+      expect(q(root, '.hud-timer').textContent).toBe('13');
+      scene.tick(now + msg.durationMs + 500);
+      expect(windOf(root)).toBe(windText(msg.next!.wind));
+      expect(q(root, '.hud-timer').textContent).toBe('20'); // the next turn, not yet counting
+    });
+
+    test('the final shot (no next turn) keeps its wind and timer during the flight', () => {
+      const { scene, fire, match, root } = setup();
+      const fired = match.snapshot().turn!;
+      const { msg } = fire(70, 4_000);
+      const now = performance.now();
+      scene.tick(now);
+      scene.onShot({ ...msg, next: null });
+      scene.onEnd({ winner: 'A', turns: 1, players: [] });
+      scene.tick(now + 200);
+      expect(windOf(root)).toBe(windText(fired.wind));
+      expect(q(root, '.hud-timer').textContent).toBe('16');
+    });
+
+    test('the sudden-death banner appears only after the playback ends', () => {
+      const { scene, fire, root } = setup();
+      const { msg } = fire(70);
+      const now = performance.now();
+      scene.tick(now);
+      scene.onShot({ ...msg, next: { ...msg.next!, suddenDeath: true } });
+      scene.tick(now + 200);
+      expect(q(root, '.hud-sd-banner').hidden).toBe(true);
+      expect(q(root, '.hud-sd-badge').hidden).toBe(true);
+      scene.tick(now + msg.durationMs - 50);
+      expect(q(root, '.hud-sd-banner').hidden).toBe(true);
+      scene.tick(now + msg.durationMs + 500);
+      expect(q(root, '.hud-sd-banner').hidden).toBe(false);
+    });
   });
 });

@@ -1000,8 +1000,6 @@ select {
 /* ---------- Battle: canvas + HUD overlay ---------- */
 
 .battle {
-  --team-a-battle: #3ea8ff;
-  --team-b-battle: #ff4d5e;
   --hud-dark: rgba(29, 26, 46, 0.82);
   --hud-track: #3a3448;
   position: fixed;
@@ -1040,8 +1038,8 @@ select {
   pointer-events: auto;
 }
 
-.hud .team-A { --team: var(--team-a-battle); }
-.hud .team-B { --team: var(--team-b-battle); }
+.hud .team-A { --team: var(--team-a); }
+.hud .team-B { --team: var(--team-b); }
 
 /* Top: wind, minimap + turn order, timer. */
 
