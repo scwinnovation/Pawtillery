@@ -5,7 +5,7 @@ import type { Timing } from '../src/app';
 
 export interface TestServer { url: string; port: number; game: GameServer; close(): Promise<void> }
 
-/** Tests open many clients from one IP, so the hello limiter defaults to effectively off. */
+/** Tests open many clients from one IP, so the hello limiter and per-IP session cap default to effectively off. */
 export async function startTestServer(
   timing?: Partial<Timing>,
   extra: Omit<GameServerOptions, 'port' | 'timing'> = {},
@@ -14,6 +14,7 @@ export async function startTestServer(
     port: 0,
     timing,
     helloLimit: { capacity: 10000, refillPerSec: 10000 },
+    maxSessionsPerIp: 10000,
     ...extra,
   });
   return { url: `http://localhost:${game.port}`, port: game.port, game, close: () => game.close() };
@@ -41,8 +42,9 @@ export function closeAllClients(): void {
   for (const c of open.splice(0)) c.close();
 }
 
-export async function connectRaw(url: string): Promise<RawClient> {
-  const socket: Socket<ServerToClient, ClientToServer> = io(url, { transports: ['websocket'], forceNew: true });
+/** `headers` are sent with the handshake (e.g. X-Forwarded-For). */
+export async function connectRaw(url: string, headers?: Record<string, string>): Promise<RawClient> {
+  const socket: Socket<ServerToClient, ClientToServer> = io(url, { transports: ['websocket'], forceNew: true, extraHeaders: headers });
   await new Promise<void>((resolve, reject) => {
     socket.once('connect', () => resolve());
     socket.once('connect_error', reject);

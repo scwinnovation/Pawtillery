@@ -40,6 +40,36 @@ PORT=8080 npm start       # one Node process: the game server plus the built cli
 `npm ci`, not `--omit=dev`. When `client/dist` exists, the server serves it on the same port
 as the Socket.IO endpoint.
 
+### Behind a reverse proxy
+
+The per-IP limits below key on the client's address. Behind a reverse proxy or a PaaS router,
+every socket comes from the proxy's address, so all players would share one limit. Set
+`TRUST_PROXY=1` there:
+
+```sh
+TRUST_PROXY=1 PORT=8080 npm start
+```
+
+The server then keys the per-IP limits on the first address in `X-Forwarded-For`, and falls
+back to the socket address when the header is missing. Only set it when a proxy you control
+sets that header (overwriting whatever the client sent). Without a proxy, leave it unset, or
+any client could claim any address. It is off by default.
+
+### Abuse limits
+
+These are `createGameServer` options (`server/src/app.ts`). The defaults are:
+
+| Limit | Default |
+| --- | --- |
+| `hello` that starts a new session, per IP | 5 burst, then 1 every 2 s |
+| `hello` that resumes a known session token, per IP | 30 burst, then 5 per second |
+| `maxSessionsPerIp`: live plus in-grace sessions from one IP | 8 (one more gets `rate-limited`; resumes don't count) |
+| `maxSessions`: live plus in-grace sessions in all | 5000 |
+| `maxMatches`: matches running at once | 300 (`room.start` gets `cannot-start`) |
+
+Each match holds its own copy of the map's terrain (about 3 MB), so `maxMatches` bounds the
+server's memory.
+
 ## Docker
 
 **Unverified.** Docker was not available when this was written, so the image has never been
@@ -80,9 +110,8 @@ SS and the item bar. Drag the battlefield to pan and pinch to zoom.
 - All state is in memory (lobby, rooms, matches, sessions). A restart drops everything.
 - Single process only: no shared state between instances, so don't run more than one behind
   a load balancer.
-- The `hello` rate limiter keys on the socket's remote address. Behind a reverse proxy every
-  player shares the proxy's address. Add `X-Forwarded-For` handling (trusting only your
-  proxy) before deploying that way.
+- Behind a reverse proxy, set `TRUST_PROXY=1` (see "Behind a reverse proxy" above), or every
+  player shares the proxy's per-IP limits.
 
 ## Roadmap
 

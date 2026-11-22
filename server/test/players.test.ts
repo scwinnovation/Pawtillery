@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'vitest';
-import type { ChatMessage, LobbyStateMessage, WelcomeMessage } from '@paw/shared';
+import type { ChatMessage, LobbyStateMessage, RoomState, WelcomeMessage } from '@paw/shared';
 import { closeAllClients, connectClient, connectRaw, startTestServer, TEST_LOOK, type TestServer } from './helpers';
 
 let server: TestServer | null = null;
@@ -26,6 +26,18 @@ describe('players', () => {
     expect(welcome.token.length).toBeGreaterThan(10);
     expect(welcome.resume).toBe('lobby');
     expect(await lobbyEvent).toEqual({ rooms: [], online: 1 });
+  });
+
+  test('only coat and scarf of the look are kept; extra fields are dropped', async () => {
+    server = await startTestServer();
+    const raw = await connectRaw(server.url);
+    const res = await raw.emit('hello', { nickname: 'Whiskers', look: { ...TEST_LOOK, junk: 'x'.repeat(1000), hat: { a: 1 } } });
+    expect(res.ok).toBe(true);
+    const welcome = res.value as WelcomeMessage;
+    expect(welcome.you.look).toEqual(TEST_LOOK);
+    expect(Object.keys(welcome.you.look).sort()).toEqual(['coat', 'scarf']);
+    const room = await raw.emit<RoomState>('room.create', { name: 'Den', teamSize: 1, mapId: 'random' });
+    expect(Object.keys(room.value!.members[0]!.look).sort()).toEqual(['coat', 'scarf']);
   });
 
   test('malformed hello and sessionless events get bad-request', async () => {

@@ -17,16 +17,21 @@ interface Session {
   token: string;
   socketId: string | null;
   disconnectedAt: number | null;
+  /** The client address the session was created from (per-IP cap). */
+  ip: string;
 }
 
 export class PlayerRegistry {
   private sessions = new Map<string, Session>(); // by player id
   private byToken = new Map<string, Session>();
   private bySocketId = new Map<string, Session>();
+  /** Live plus in-grace sessions per creating IP. */
+  private perIp = new Map<string, number>();
 
-  constructor(private graceMs: number, private maxSessions = 5000) {}
+  constructor(private graceMs: number, private maxSessions = 5000, private maxSessionsPerIp = 8) {}
 
-  hello(socketId: string, payload: unknown, now: number): HelloResult {
+  /** `ip` keys the per-IP session cap; resumes don't count against it. */
+  hello(socketId: string, payload: unknown, now: number, ip = ''): HelloResult {
     if (typeof payload !== 'object' || payload === null) return { ok: false, error: 'bad-request' };
     const p = payload as Record<string, unknown>;
     if (this.bySocketId.has(socketId)) return { ok: false, error: 'bad-request' };
@@ -43,6 +48,7 @@ export class PlayerRegistry {
     }
 
     if (this.sessions.size >= this.maxSessions) return { ok: false, error: 'rate-limited' };
+    if ((this.perIp.get(ip) ?? 0) >= this.maxSessionsPerIp) return { ok: false, error: 'rate-limited' };
     const nickname = validateNickname(p.nickname);
     if (nickname === null) return { ok: false, error: 'nickname-invalid' };
     if (!isValidLook(p.look)) return { ok: false, error: 'bad-request' };
@@ -52,11 +58,14 @@ export class PlayerRegistry {
     }
 
     const session: Session = {
-      profile: createPlayerProfile(nickname, p.look),
+      // Only the known fields: anything else the client sent would be rebroadcast to everyone.
+      profile: createPlayerProfile(nickname, { coat: p.look.coat, scarf: p.look.scarf }),
       token: randomUUID(),
       socketId,
       disconnectedAt: null,
+      ip,
     };
+    this.perIp.set(ip, (this.perIp.get(ip) ?? 0) + 1);
     this.sessions.set(session.profile.id, session);
     this.byToken.set(session.token, session);
     this.bySocketId.set(socketId, session);
@@ -78,12 +87,25 @@ export class PlayerRegistry {
     const out: PlayerProfile[] = [];
     for (const s of [...this.sessions.values()]) {
       if (s.disconnectedAt !== null && now - s.disconnectedAt > this.graceMs) {
-        this.sessions.delete(s.profile.id);
-        this.byToken.delete(s.token);
+        this.drop(s);
         out.push(s.profile);
       }
     }
     return out;
+  }
+
+  /** True if `token` resumes a live or in-grace session. */
+  hasToken(token: unknown): boolean {
+    return typeof token === 'string' && this.byToken.has(token);
+  }
+
+  private drop(s: Session): void {
+    this.sessions.delete(s.profile.id);
+    this.byToken.delete(s.token);
+    if (s.socketId !== null) this.bySocketId.delete(s.socketId);
+    const n = (this.perIp.get(s.ip) ?? 0) - 1;
+    if (n > 0) this.perIp.set(s.ip, n);
+    else this.perIp.delete(s.ip);
   }
 
   bySocket(socketId: string): PlayerProfile | null {

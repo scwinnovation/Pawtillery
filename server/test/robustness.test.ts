@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { AckResult, LobbyStateMessage, PlayerProfile, WelcomeMessage } from '@paw/shared';
 import { closeAllClients, connectClient, connectRaw, startTestServer, type TestServer } from './helpers';
-import type { GameSocket } from '../src/app';
+import { DEFAULT_MAX_MATCHES, type GameSocket } from '../src/app';
 
 /** A session event no module registers, so these tests own its handler. */
 const TEST_EVENT = 'test.event' as never;
@@ -128,6 +128,128 @@ describe('abuse limits', () => {
     expect(await c.hello('Carol')).toEqual({ ok: false, error: 'rate-limited' });
     const resumed = await connectRaw(server.url);
     expect((await resumed.hello('Alice', a.welcome.token)).ok).toBe(true);
+  });
+});
+
+describe('per-IP limits', () => {
+  test('at most maxSessionsPerIp live or in-grace sessions per IP; resumes do not count', async () => {
+    server = await startTestServer({ graceMs: 300 }, { maxSessionsPerIp: 2 });
+    const a = await connectClient(server.url, 'Alpha');
+    const b = await connectClient(server.url, 'Bravo');
+    const c = await connectRaw(server.url);
+    expect(await c.hello('Carol')).toEqual({ ok: false, error: 'rate-limited' });
+    // A resume is not a new session.
+    const back = await connectClient(server.url, 'Alpha', a.welcome.token);
+    expect(back.welcome.you.id).toBe(a.welcome.you.id);
+    // An in-grace session still counts...
+    b.close();
+    await sleep(50);
+    expect(await c.hello('Carol')).toEqual({ ok: false, error: 'rate-limited' });
+    // ...until it expires.
+    let res = await c.hello('Carol');
+    const deadline = Date.now() + 2000;
+    while (!res.ok && Date.now() < deadline) {
+      await sleep(50);
+      res = await c.hello('Carol');
+    }
+    expect(res.ok).toBe(true);
+  });
+
+  test('maxSessionsPerIp defaults to 8', async () => {
+    server = await startTestServer(undefined, { maxSessionsPerIp: undefined });
+    for (let i = 0; i < 8; i++) await connectClient(server.url, `Cat${i}`);
+    expect(await (await connectRaw(server.url)).hello('Cat8')).toEqual({ ok: false, error: 'rate-limited' });
+  });
+
+  test('without trustProxy, X-Forwarded-For is ignored', async () => {
+    server = await startTestServer(undefined, { helloLimit: { capacity: 1, refillPerSec: 0.0001 } });
+    const one = await connectRaw(server.url, { 'x-forwarded-for': '203.0.113.1' });
+    expect((await one.hello('Alpha')).ok).toBe(true);
+    const two = await connectRaw(server.url, { 'x-forwarded-for': '203.0.113.2' });
+    expect(await two.hello('Bravo')).toEqual({ ok: false, error: 'rate-limited' });
+  });
+
+  test('with trustProxy, IP limits key on the first X-Forwarded-For address', async () => {
+    server = await startTestServer(undefined, {
+      trustProxy: true, helloLimit: { capacity: 1, refillPerSec: 0.0001 }, maxSessionsPerIp: 1,
+    });
+    const one = await connectRaw(server.url, { 'x-forwarded-for': '203.0.113.1, 10.0.0.1' });
+    expect((await one.hello('Alpha')).ok).toBe(true);
+    const two = await connectRaw(server.url, { 'x-forwarded-for': '203.0.113.2' });
+    expect((await two.hello('Bravo')).ok).toBe(true); // its own hello bucket and session count
+    const three = await connectRaw(server.url, { 'x-forwarded-for': ' 203.0.113.1 , 10.0.0.9' });
+    expect(await three.hello('Carol')).toEqual({ ok: false, error: 'rate-limited' });
+    // No header: falls back to the socket address (a third bucket).
+    const four = await connectRaw(server.url);
+    expect((await four.hello('Delta')).ok).toBe(true);
+  });
+
+  test('with trustProxy, the per-IP session cap keys on X-Forwarded-For too', async () => {
+    server = await startTestServer(undefined, { trustProxy: true, maxSessionsPerIp: 1 });
+    expect((await (await connectRaw(server.url, { 'x-forwarded-for': '203.0.113.1' })).hello('Alpha')).ok).toBe(true);
+    expect((await (await connectRaw(server.url, { 'x-forwarded-for': '203.0.113.2' })).hello('Bravo')).ok).toBe(true);
+    expect(await (await connectRaw(server.url, { 'x-forwarded-for': '203.0.113.1' })).hello('Carol'))
+      .toEqual({ ok: false, error: 'rate-limited' });
+  });
+
+  test('token resumes have their own roomier bucket', async () => {
+    server = await startTestServer(undefined, { helloLimit: { capacity: 1, refillPerSec: 0.0001 } });
+    const a = await connectClient(server.url, 'Alpha');
+    expect(await (await connectRaw(server.url)).hello('Bravo')).toEqual({ ok: false, error: 'rate-limited' });
+    // A mass reconnect: many resumes in a row from the same IP still get through (30 burst).
+    let token = a.welcome.token;
+    for (let i = 0; i < 10; i++) {
+      const res = await (await connectRaw(server.url)).hello('Alpha', token);
+      if (!res.ok) throw new Error(`resume ${i} failed: ${res.error}`);
+      token = (res.value as WelcomeMessage).token;
+    }
+    // An unknown token is not a resume: it spends the ordinary hello bucket.
+    expect(await (await connectRaw(server.url)).hello('Alpha', 'stale-token')).toEqual({ ok: false, error: 'rate-limited' });
+  });
+
+  test('the resume bucket is a limit too', async () => {
+    server = await startTestServer(undefined, { resumeLimit: { capacity: 2, refillPerSec: 0.0001 } });
+    const a = await connectClient(server.url, 'Alpha');
+    expect((await (await connectRaw(server.url)).hello('Alpha', a.welcome.token)).ok).toBe(true);
+    expect((await (await connectRaw(server.url)).hello('Alpha', a.welcome.token)).ok).toBe(true);
+    expect(await (await connectRaw(server.url)).hello('Alpha', a.welcome.token)).toEqual({ ok: false, error: 'rate-limited' });
+  });
+
+  test('the sweep prunes full, idle hello buckets', async () => {
+    server = await startTestServer({ graceMs: 200 }, { helloLimit: { capacity: 2, refillPerSec: 20 } });
+    const limiter = server.game.ctx.helloLimiter;
+    await connectClient(server.url, 'Alpha');
+    expect(limiter.size).toBe(1);
+    const deadline = Date.now() + 2000;
+    while (limiter.size > 0 && Date.now() < deadline) await sleep(25);
+    expect(limiter.size).toBe(0);
+  });
+});
+
+describe('match cap', () => {
+  test('room.start is refused while maxMatches matches run', async () => {
+    server = await startTestServer(undefined, { maxMatches: 1 });
+    const pair = async (host: string, guest: string) => {
+      const h = await connectClient(server!.url, host);
+      const g = await connectClient(server!.url, guest);
+      const id = (await h.emit<{ id: string }>('room.create', { name: host, teamSize: 1, mapId: 'random' })).value!.id;
+      await g.emit('room.join', { id });
+      await g.emit('room.update', { ready: true });
+      return { h, g };
+    };
+    const one = await pair('Alpha', 'Bravo');
+    const two = await pair('Carol', 'Delta');
+    expect(await one.h.emit('room.start', {})).toEqual({ ok: true });
+    expect(await two.h.emit('room.start', {})).toEqual({ ok: false, error: 'cannot-start' });
+    // The first match's room empties: its runner is gone and the second can start.
+    await one.g.emit('room.leave', {});
+    await one.h.emit('room.leave', {});
+    expect(server.game.ctx.matches!.count()).toBe(0);
+    expect(await two.h.emit('room.start', {})).toEqual({ ok: true });
+  });
+
+  test('maxMatches defaults to 300', () => {
+    expect(DEFAULT_MAX_MATCHES).toBe(300);
   });
 });
 

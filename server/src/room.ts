@@ -163,9 +163,10 @@ export class Room {
     return OK;
   }
 
+  /** Both teams seated, every non-host ready, and nobody disconnected (in their grace period). */
   canStart(): boolean {
     if (this.status !== 'waiting') return false;
     if (this.count('A') < 1 || this.count('B') < 1) return false;
-    return this.members.every((m) => m.playerId === this.hostId || m.ready);
+    return this.members.every((m) => m.connected && (m.playerId === this.hostId || m.ready));
   }
 }

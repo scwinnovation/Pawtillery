@@ -62,4 +62,17 @@ describe('RateLimiter', () => {
     rl.delete('a');
     expect(rl.take('a', 0)).toBe(true);
   });
+  test('prune drops only buckets that have refilled to full', () => {
+    const rl = new RateLimiter(2, 1);
+    rl.take('a', 0);
+    rl.take('b', 0); rl.take('b', 0);
+    expect(rl.size).toBe(2);
+    rl.prune(500); // a: 1.5 tokens, b: 0.5
+    expect(rl.size).toBe(2);
+    rl.prune(1000); // a full, b at 1
+    expect(rl.size).toBe(1);
+    rl.prune(2000); // b full
+    expect(rl.size).toBe(0);
+    expect(rl.take('b', 2000)).toBe(true); // a pruned key starts from a full bucket
+  });
 });

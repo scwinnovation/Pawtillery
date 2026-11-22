@@ -20,6 +20,9 @@ import { createMatches, type Matches } from './matches';
 export interface Timing { turnMs: number; graceMs: number; walkTickMs: number; resultsMs: number }
 export const DEFAULT_TIMING: Timing = { turnMs: 20000, graceMs: 60000, walkTickMs: 50, resultsMs: 8000 };
 
+/** Running matches allowed at once (each holds a full terrain array). */
+export const DEFAULT_MAX_MATCHES = 300;
+
 export type GameIo = Server<ClientToServer, ServerToClient>;
 export type GameSocket = Socket<ClientToServer, ServerToClient>;
 
@@ -39,8 +42,12 @@ export interface Ctx {
   now: () => number;
   chatLimiter: RateLimiter;
   intentLimiter: RateLimiter;
-  /** Per-IP limiter for `hello`. */
+  /** Per-IP limiter for `hello` that would start a new session. */
   helloLimiter: RateLimiter;
+  /** Per-IP limiter for `hello` with a known token (roomier, so a mass reconnect gets through). */
+  resumeLimiter: RateLimiter;
+  /** room.start refuses while this many matches are running. */
+  maxMatches: number;
   /** Run when a session's grace period lapses (modules add cleanup here). Each runs isolated. */
   onExpire: Array<(player: PlayerProfile) => void>;
   /** Run after a successful hello (fresh or resumed), once the socket has been placed. */
@@ -81,10 +88,21 @@ export interface GameServerOptions {
   timing?: Partial<Timing>;
   seed?: () => number;
   now?: () => number;
-  /** Per-IP token bucket for hello. Default 5 burst, 0.5/s. */
+  /** Per-IP token bucket for a hello that would start a new session. Default 5 burst, 0.5/s. */
   helloLimit?: { capacity: number; refillPerSec: number };
+  /** Per-IP token bucket for a hello that resumes a known token. Default 30 burst, 5/s. */
+  resumeLimit?: { capacity: number; refillPerSec: number };
   /** Cap on live plus in-grace sessions. Default 5000. */
   maxSessions?: number;
+  /** Cap on live plus in-grace sessions created from one IP. Default 8. */
+  maxSessionsPerIp?: number;
+  /** Cap on matches running at once. Default DEFAULT_MAX_MATCHES. */
+  maxMatches?: number;
+  /**
+   * Behind a reverse proxy: key the per-IP limits on the first `X-Forwarded-For` address.
+   * Only turn on when a proxy you control sets that header. Default false.
+   */
+  trustProxy?: boolean;
   /** Maps selectable beyond MAP_IDS. Default none. */
   extraMaps?: readonly MapId[];
 }
@@ -104,7 +122,7 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
     maxHttpBufferSize: 16 * 1024,
   });
 
-  const registry = new PlayerRegistry(timing.graceMs, opts.maxSessions ?? 5000);
+  const registry = new PlayerRegistry(timing.graceMs, opts.maxSessions ?? 5000, opts.maxSessionsPerIp ?? 8);
   const ctx: Ctx = {
     io,
     registry,
@@ -116,6 +134,8 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
     chatLimiter: new RateLimiter(3, 1),
     intentLimiter: new RateLimiter(20, 10),
     helloLimiter: new RateLimiter(opts.helloLimit?.capacity ?? 5, opts.helloLimit?.refillPerSec ?? 0.5),
+    resumeLimiter: new RateLimiter(opts.resumeLimit?.capacity ?? 30, opts.resumeLimit?.refillPerSec ?? 5),
+    maxMatches: opts.maxMatches ?? DEFAULT_MAX_MATCHES,
     onExpire: [],
     onHello: [],
     onDisconnect: [],
@@ -145,15 +165,40 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
   const matches = createMatches(ctx);
   ctx.matches = matches;
 
+  /** The client's address for the per-IP limits. */
+  const clientIp = (socket: GameSocket): string => {
+    if (opts.trustProxy) {
+      const xff = socket.handshake.headers['x-forwarded-for'];
+      const first = (Array.isArray(xff) ? xff[0] : xff)?.split(',')[0]?.trim();
+      if (first) return first;
+    }
+    return socket.handshake.address;
+  };
+
+  /** A session's grace period lapsed: free its keys and run the cleanup hooks. */
+  const expireSession = (player: PlayerProfile) => {
+    ctx.chatLimiter.delete(player.id);
+    ctx.intentLimiter.delete(player.id);
+    for (const fn of ctx.onExpire) {
+      try {
+        fn(player);
+      } catch (err) {
+        console.error('onExpire hook failed', err);
+      }
+    }
+  };
+
   io.on('connection', (socket) => {
     (socket as unknown as Socket).on('hello', (payload: unknown, ack: unknown) => {
       if (typeof ack !== 'function') return;
       const reply = ack as Ack;
       try {
-        if (!ctx.helloLimiter.take(socket.handshake.address, now())) {
+        const ip = clientIp(socket);
+        const resuming = registry.hasToken((payload as { token?: unknown } | null)?.token);
+        if (!(resuming ? ctx.resumeLimiter : ctx.helloLimiter).take(ip, now())) {
           return reply({ ok: false, error: 'rate-limited' });
         }
-        const r = registry.hello(socket.id, payload, now());
+        const r = registry.hello(socket.id, payload, now(), ip);
         if (!r.ok) return reply(r);
         if (r.replacedSocketId) io.sockets.sockets.get(r.replacedSocketId)?.disconnect(true);
         const resume = ctx.resolveResume(r.profile);
@@ -194,17 +239,11 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
   });
 
   const sweep = setInterval(() => {
-    for (const player of registry.expire(now())) {
-      ctx.chatLimiter.delete(player.id);
-      ctx.intentLimiter.delete(player.id);
-      for (const fn of ctx.onExpire) {
-        try {
-          fn(player);
-        } catch (err) {
-          console.error('onExpire hook failed', err);
-        }
-      }
-    }
+    const t = now();
+    for (const player of registry.expire(t)) expireSession(player);
+    // Full buckets carry no state: dropping them keeps the per-IP maps from growing forever.
+    ctx.helloLimiter.prune(t);
+    ctx.resumeLimiter.prune(t);
   }, Math.min(1000, timing.graceMs / 2));
   sweep.unref();
 

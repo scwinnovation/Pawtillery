@@ -450,6 +450,26 @@ describe('match runner', () => {
     expect(await a.emit('match.fire', { power: 10 })).toEqual({ ok: false, error: 'bad-request' });
   });
 
+  test('kick is refused mid-match', async () => {
+    const s = await setupMatch();
+    const [a, b] = s.clients as [TestClient, TestClient];
+    const bId = b.welcome.you.id;
+    expect(await a.emit('room.kick', { playerId: bId })).toEqual({ ok: false, error: 'bad-request' });
+    await sleep(50);
+    for (const r of s.recs) {
+      expect(all(r, 'kicked')).toEqual([]);
+      expect(all(r, 'match.end')).toEqual([]);
+      expect(all(r, 'match.events')).toEqual([]);
+    }
+    const room = server!.game.ctx.lobby!.roomById(s.id)!;
+    expect(room.status).toBe('playing');
+    expect(room.member(bId)).toBeDefined();
+    expect(server!.game.ctx.matches!.runnerOf(s.id)?.has(bId)).toBe(true);
+    // The match goes on: the current player can still act.
+    const cur = s.of(s.turn.catId);
+    expect(await cur.emit('match.angle', { deg: 30 })).toEqual({ ok: true, value: 30 });
+  });
+
   test('forfeit on your own turn passes the turn', async () => {
     const s = await setupMatch({ teamSize: 2 });
     const leaver = s.of(s.turn.catId);

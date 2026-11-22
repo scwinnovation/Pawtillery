@@ -275,6 +275,8 @@ export function createLobby(ctx: Ctx): Lobby {
       ctx.handle(socket, 'room.kick', (player, payload, ack) => {
         withRoom(player.id, ack, (room) => {
           if (room.hostId !== player.id) return ack({ ok: false, error: 'not-host' });
+          // A kicked seat forfeits: mid-match that would hand the host a win.
+          if (room.status === 'playing') return ack({ ok: false, error: 'bad-request' });
           const target = (payload as { playerId?: unknown } | null)?.playerId;
           if (typeof target !== 'string' || target === player.id || !room.member(target)) {
             return ack({ ok: false, error: 'bad-request' });
@@ -288,6 +290,7 @@ export function createLobby(ctx: Ctx): Lobby {
         withRoom(player.id, ack, (room) => {
           if (room.hostId !== player.id) return ack({ ok: false, error: 'not-host' });
           if (!room.canStart()) return ack({ ok: false, error: 'cannot-start' });
+          if ((ctx.matches?.count() ?? 0) >= ctx.maxMatches) return ack({ ok: false, error: 'cannot-start' });
           ctx.startMatch?.(room);
           room.status = 'playing';
           broadcastRoom(room);

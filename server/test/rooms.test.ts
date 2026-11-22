@@ -159,6 +159,23 @@ describe('rooms', () => {
     expect(await c.emit('room.join', { id })).toEqual({ ok: false, error: 'bad-request' });
   });
 
+  test('start is refused while a member is disconnected', async () => {
+    server = await startTestServer({ graceMs: 5000 });
+    const a = await connectClient(server.url, 'Alice');
+    const b = await connectClient(server.url, 'Bobby');
+    const id = ((await create(a)).value as RoomState).id;
+    await b.emit('room.join', { id });
+    await b.emit('room.update', { ready: true });
+    const off = a.next<RoomState>('room.state');
+    b.close();
+    expect((await off).members.find((m) => m.nickname === 'Bobby')!.connected).toBe(false);
+    expect(await a.emit('room.start', {})).toEqual({ ok: false, error: 'cannot-start' });
+    // Bobby comes back (still ready): now it starts.
+    const back = await connectClient(server.url, 'Bobby', b.welcome.token);
+    expect(back.welcome.resume).toBe('room');
+    expect(await a.emit('room.start', {})).toEqual({ ok: true });
+  });
+
   test('start calls the startMatch hook before flipping status', async () => {
     server = await startTestServer();
     const seen: string[] = [];

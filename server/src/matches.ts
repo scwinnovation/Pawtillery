@@ -4,6 +4,8 @@ import { MATCH_EVENTS, MatchRunner, roomChannel } from './match-runner';
 export interface Matches {
   register(socket: GameSocket): void;
   runnerOf(roomId: string): MatchRunner | undefined;
+  /** Matches running now (including ones showing their results). */
+  count(): number;
   close(): void;
 }
 
@@ -73,6 +75,7 @@ export function createMatches(ctx: Ctx): Matches {
       }
     },
     runnerOf: (roomId) => runners.get(roomId),
+    count: () => runners.size,
     close() {
       for (const r of runners.values()) r.dispose();
       runners.clear();

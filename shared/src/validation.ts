@@ -25,6 +25,18 @@ export class RateLimiter {
     this.buckets.delete(key);
   }
 
+  /** Number of keys with a bucket. */
+  get size(): number {
+    return this.buckets.size;
+  }
+
+  /** Forgets every bucket that has refilled to full by `now`: it behaves exactly like a new key. */
+  prune(now: number): void {
+    for (const [key, b] of this.buckets) {
+      if (b.tokens + (Math.max(0, now - b.last) / 1000) * this.refillPerSec >= this.capacity) this.buckets.delete(key);
+    }
+  }
+
   take(key: string, now: number): boolean {
     const b = this.buckets.get(key) ?? { tokens: this.capacity, last: now };
     const elapsed = Math.max(0, now - b.last) / 1000;
