@@ -12,3 +12,5 @@ export * from './cat';
 export { simulateShot, type ShotEvent, type ShotInput, type ShotContext, type ShotOutcome } from './shot';
 export * from './turn';
 export * from './match';
+export * from './protocol';
+export * from './validation';
