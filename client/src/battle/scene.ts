@@ -61,6 +61,8 @@ const LEAVE_CONFIRM_MS = 3000;
 export const END_BEAT_MS = 1200;
 /** An explosion this big sounds at intensity 1. */
 const BOOM_RADIUS = 75;
+/** Events that come due later than this (frames stopped: a hidden tab) play silently. */
+const LATE_SOUND_MS = 250;
 
 export interface SceneOptions {
   /** The match is over and everything has played out. Called once. */
@@ -394,7 +396,7 @@ export class BattleScene {
     if (this.shot) {
       const ms = now - this.shot.start;
       const f = this.shot.pb.at(ms);
-      for (const e of f.newlyFired) this.play(e, now, true);
+      for (const e of f.newlyFired) this.play(e, now, ms - e.t <= LATE_SOUND_MS);
       this.shotFrame = f;
       this.shotMs = ms;
       if (this.shot.pb.done(ms)) this.endShot(now);
@@ -402,7 +404,7 @@ export class BattleScene {
     for (let i = this.extras.length - 1; i >= 0; i--) {
       const r = this.extras[i]!;
       const ms = now - r.start;
-      for (const e of r.pb.at(ms).newlyFired) this.play(e, now, true);
+      for (const e of r.pb.at(ms).newlyFired) this.play(e, now, ms - e.t <= LATE_SOUND_MS);
       if (r.pb.done(ms)) this.extras.splice(i, 1);
     }
   }

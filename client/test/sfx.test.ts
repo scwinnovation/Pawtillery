@@ -120,6 +120,17 @@ describe('SoundBoard', () => {
     expect(() => sb.play('fire')).not.toThrow();
   });
 
+  test('a Web Audio exception while building a sound never escapes, and silences the board', () => {
+    const a = fakeAudio();
+    const sb = new SoundBoard(a.factory);
+    sb.unlock();
+    a.ctx.createOscillator = () => { throw new Error('InvalidStateError'); };
+    expect(() => sb.play('click')).not.toThrow();
+    const before = a.created.length;
+    expect(() => sb.play('explosion')).not.toThrow();
+    expect(a.created.length).toBe(before);
+  });
+
   test('muting fades the master out; unmuting brings it back', () => {
     const a = fakeAudio();
     const sb = new SoundBoard(a.factory);

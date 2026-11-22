@@ -431,6 +431,23 @@ describe('BattleScene', () => {
       expect(play.mock.calls.slice(1).map((c) => c[0])).toEqual(['explosion', 'hit', 'meow', 'bounce', 'heal', 'teleport']);
     });
 
+    test('events that come due long after their time (a tab back from hiding) play silently', () => {
+      const { play, sound } = sfx();
+      const { scene, fire } = setup(undefined, 'p1', { sound });
+      const { msg } = fire(70);
+      const events: ShotEvent[] = [
+        { t: 100, type: 'explosion', x: 1200, y: 600, radius: 60 },
+        { t: 110, type: 'damage', catId: 'p2', amount: 120, hpAfter: 0, direct: true },
+        { t: 900, type: 'bounce', x: 1000, y: 600 },
+      ];
+      const now = performance.now();
+      scene.tick(now);
+      scene.onShot({ ...msg, events, durationMs: 1000 });
+      scene.tick(now + 800); // the frames stopped while hidden: 700 ms late
+      scene.tick(now + 905); // on time again
+      expect(play.mock.calls.map((c) => c[0])).toEqual(['fire', 'bounce']);
+    });
+
     test('a shot cut short by a newer one is skipped silently', () => {
       const { play, sound } = sfx();
       const { scene, fire } = setup(undefined, 'p1', { sound });

@@ -72,6 +72,53 @@ describe('match chat', () => {
     expect(document.activeElement).not.toBe(input());
   });
 
+  const pointerClick = (el: HTMLElement) => {
+    el.focus(); // a mouse click focuses the button
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+  };
+
+  test('a pointer click on a tab moves focus to the input, so Enter then types', () => {
+    const { toggle, q, input, panel } = setup();
+    pointerClick(toggle());
+    expect(panel().hidden).toBe(false);
+    const team = q<HTMLButtonElement>('[role="tab"][data-channel="team"]');
+    pointerClick(team);
+    expect(team.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(input());
+  });
+
+  test('on a touch screen a tapped tab just lets go of focus (no keyboard popping up)', () => {
+    const { q, input } = setup();
+    vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({ matches: query === '(pointer: coarse)' }) as MediaQueryList);
+    const team = q<HTMLButtonElement>('[role="tab"][data-channel="team"]');
+    pointerClick(team);
+    expect(team.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).not.toBe(input());
+    expect(document.activeElement).not.toBe(team);
+  });
+
+  test('a tab chosen with the keyboard keeps focus', () => {
+    const { q } = setup();
+    const team = q<HTMLButtonElement>('[role="tab"][data-channel="team"]');
+    team.focus();
+    team.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 }));
+    expect(document.activeElement).toBe(team);
+  });
+
+  test('a pointer click on Send sends and lets go of focus, so the next Enter opens the chat again', () => {
+    const { sock, input, q, toggle } = setup();
+    pointerClick(toggle());
+    input().focus();
+    input().value = 'hello';
+    const send = q<HTMLButtonElement>('.chat-send');
+    pointerClick(send);
+    q('form').dispatchEvent(new Event('submit', { cancelable: true })); // the button's default action
+    expect(sock.sent[0]).toMatchObject({ event: 'match.chat', payload: { channel: 'all', text: 'hello' } });
+    expect(document.activeElement).not.toBe(send);
+    press(document.body, 'Enter');
+    expect(document.activeElement).toBe(input());
+  });
+
   test('errors come back as friendly notices', async () => {
     const { sock, input, q, chat } = setup();
     for (const error of ['rate-limited', 'bad-request'] as const) {

@@ -2,7 +2,9 @@
  * The in-match chat: a 💬 toggle with an unread badge, and a compact collapsible panel with All
  * and Team tabs (the shared chat box). On a keyboard, Enter opens it and focuses the input, Enter
  * sends (or, on an empty line, just leaves), and Esc leaves; leaving gives the keys back to the
- * game. While the input has focus the battle keyboard controller ignores every key, so Space and
+ * game. Buttons clicked with a pointer never keep focus (Enter would go to them): a clicked tab
+ * hands it to the input (with a mouse) or lets it go (touch, so no keyboard pops up unasked),
+ * and Send lets it go. While the input has focus the battle keyboard controller ignores every key, so Space and
  * the arrows typed here never move the cat.
  */
 import type { ChatMessage, ErrorCode } from '@paw/shared';
@@ -80,6 +82,13 @@ export function createMatchChat(socket: GameSocket, s: Scope, win: Window = wind
     e.preventDefault();
     setOpen(true);
     chat.input.focus();
+  });
+  s.on(panel, 'click', (ev) => {
+    const e = ev as MouseEvent;
+    const btn = e.target instanceof Element ? e.target.closest('button') : null;
+    if (!btn || e.detail === 0) return; // keyboard activation: focus stays where the user put it
+    if (btn.getAttribute('role') === 'tab' && !win.matchMedia?.('(pointer: coarse)').matches) chat.input.focus();
+    else btn.blur();
   });
   s.on(chat.input, 'keydown', (ev) => {
     const e = ev as KeyboardEvent;

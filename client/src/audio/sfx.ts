@@ -51,7 +51,7 @@ export class SoundBoard {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private noise: AudioBuffer | null = null;
-  /** The factory threw (no Web Audio): stay silent for good. */
+  /** The factory threw (no Web Audio), or building a sound did: stay silent for good. */
   private unavailable = false;
   private active: Voice[] = [];
   private isMuted = readMuted();
@@ -106,16 +106,22 @@ export class SoundBoard {
 
   /** `intensity` scales the sounds that have a size (explosions: radius / 75). */
   play(s: Sfx, intensity = 1): void {
-    if (this.isMuted) return;
+    if (this.isMuted || this.unavailable) return;
     const ctx = this.ctx;
     if (!ctx || !this.master || ctx.state !== 'running') return;
     this.prune();
     while (this.active.length >= MAX_VOICES) this.cut(this.active.shift()!);
-    const out = ctx.createGain();
-    out.connect(this.master);
-    const voice: Voice = { out, sources: [], end: ctx.currentTime };
-    RECIPES[s](new Synth(ctx, voice, this.noiseBuffer(ctx)), ctx.currentTime + 0.005, Math.min(2, Math.max(0.2, intensity)));
-    this.active.push(voice);
+    // Sound must never break the game: a Web Audio exception (a closed context, an odd browser)
+    // switches the board off instead of reaching the caller (the battle loop).
+    try {
+      const out = ctx.createGain();
+      out.connect(this.master);
+      const voice: Voice = { out, sources: [], end: ctx.currentTime };
+      this.active.push(voice);
+      RECIPES[s](new Synth(ctx, voice, this.noiseBuffer(ctx)), ctx.currentTime + 0.005, Math.min(2, Math.max(0.2, intensity)));
+    } catch {
+      this.unavailable = true;
+    }
   }
 
   private context(): AudioContext | null {
