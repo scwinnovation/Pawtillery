@@ -6,3 +6,4 @@ export * from './maps';
 export * from './weapons';
 export * from './vehicles';
 export * from './items';
+export * from './physics';
