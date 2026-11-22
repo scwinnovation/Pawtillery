@@ -1,0 +1,91 @@
+import { h } from './dom';
+import { errorText, listen, loadToken, request, saveProfile, saveToken, type GameSocket } from './net';
+import { Router, type AppContext, type ScreenFactory, type ScreenName } from './router';
+import { battleScreen } from './screens/battle';
+import { lobbyScreen, type LobbyData } from './screens/lobby';
+import { nicknameScreen, type NicknameData } from './screens/nickname';
+import { roomScreen } from './screens/room';
+
+export const DEFAULT_SCREENS: Partial<Record<ScreenName, ScreenFactory>> = {
+  nickname: nicknameScreen,
+  lobby: lobbyScreen,
+  room: roomScreen,
+  battle: battleScreen,
+};
+
+const RESUME_SCREEN = { lobby: 'lobby', room: 'room', match: 'battle' } as const;
+
+/**
+ * Wires the app-wide socket events to the router and context, then shows the nickname screen.
+ * Screens subscribe to what they render; navigation lives here.
+ */
+export function createApp(
+  root: HTMLElement,
+  socket: GameSocket,
+  screens: Partial<Record<ScreenName, ScreenFactory>> = DEFAULT_SCREENS,
+): AppContext {
+  const router = new Router(root, screens);
+  const ctx: AppContext = { socket, me: null, router, room: null, lobby: null, match: null };
+  router.attach(ctx);
+
+  listen(socket, 'welcome', (w) => {
+    ctx.me = w.you;
+    saveToken(w.token);
+    saveProfile({ nickname: w.you.nickname, look: w.you.look });
+    const target = RESUME_SCREEN[w.resume];
+    if (router.current !== target) router.show(target);
+  });
+
+  listen(socket, 'lobby.state', (s) => {
+    ctx.lobby = s;
+  });
+
+  listen(socket, 'room.state', (s) => {
+    ctx.room = s;
+    if (!ctx.me) return;
+    const cur = router.current;
+    if (!s) {
+      if (cur === 'room' || cur === 'battle') router.show('lobby');
+    } else if (cur === 'lobby') {
+      router.show('room');
+    } else if (cur === 'battle' && s.status === 'waiting') {
+      // The match is over and the room is back to waiting (the results screen will sit in between).
+      router.show('room');
+    }
+  });
+
+  listen(socket, 'kicked', () => {
+    ctx.room = null;
+    router.show('lobby', { notice: 'The host removed you from the room.' } satisfies LobbyData);
+  });
+
+  listen(socket, 'match.start', (m) => {
+    ctx.match = m;
+    router.show('battle');
+  });
+
+  listen(socket, 'match.snapshot', (m) => {
+    ctx.match = m;
+    if (router.current !== 'battle') router.show('battle');
+  });
+
+  // Connection banner and automatic session resume after a dropped connection.
+  const banner = h('div', { class: 'net-banner', role: 'status', hidden: true }, 'Reconnecting…');
+  document.body.appendChild(banner);
+  socket.on('disconnect', () => { banner.hidden = false; });
+  socket.on('connect_error', () => { banner.hidden = false; });
+  socket.on('connect', () => {
+    banner.hidden = true;
+    const me = ctx.me;
+    if (!me) return; // first connection: the nickname screen says hello
+    void request(socket, 'hello', { nickname: me.nickname, look: me.look, token: loadToken() ?? undefined }).then((res) => {
+      if (res.ok) return; // `welcome` routes
+      ctx.me = null;
+      ctx.room = null;
+      router.show('nickname', { error: errorText(res.error), noResume: true } satisfies NicknameData);
+    });
+  });
+
+  router.show('nickname');
+  return ctx;
+}

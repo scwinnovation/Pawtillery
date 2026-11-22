@@ -1,0 +1,19 @@
+{
+  "name": "@paw/client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@paw/shared": "*",
+    "socket.io-client": "^4.8.0"
+  },
+  "devDependencies": {
+    "jsdom": "^26.1.0",
+    "vite": "^6.4.0"
+  }
+}
