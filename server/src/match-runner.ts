@@ -36,7 +36,7 @@ export const teamChannel = (id: string, team: TeamId) => `room:${id}:${team}`;
 export interface RunnerHooks {
   chatLimiter: RateLimiter;
   socketOf(playerId: string): GameSocket | undefined;
-  /** Results delay is over: the owner returns the room to waiting. Not called after dispose(). */
+  /** Results delay is over (or a timer failed): the owner returns the room to waiting. Not called after dispose(). */
   onFinish(): void;
 }
 
@@ -110,7 +110,15 @@ export class MatchRunner {
     this.toRoom().emit('match.start', { snapshot: this.match.snapshot(), serverNow });
     this.toRoom().emit('match.turn', { ...this.turn!, serverNow });
     this.scheduleTurn();
-    this.walkTimer = setInterval(() => this.walkTick(), this.timing.walkTickMs);
+    this.walkTimer = setInterval(() => {
+      try {
+        this.walkTick();
+      } catch (err) {
+        // Stop the walk rather than log the same failure every tick.
+        console.error('match walk tick failed', err);
+        this.walk.dir = 0;
+      }
+    }, this.timing.walkTickMs);
   }
 
   /** True for a player seated in this match who hasn't forfeited. */
@@ -266,20 +274,43 @@ export class MatchRunner {
     if (end.result) this.finish(end);
   }
 
-  /** Timeout at the deadline, or at startsAt when the cat's player is disconnected (skip). */
+  /**
+   * Timeout at the deadline, or at startsAt to skip a disconnected player's turn. The fast skip
+   * needs someone still playing: with every alive player disconnected, turns time out at the
+   * normal pace (a skip would start the next turn now and spin the timer).
+   */
   private scheduleTurn(): void {
     const turn = this.turn;
     if (!turn || this.disposed) return;
-    this.armTurnTimer(this.match.currentCat()?.connected ? turn.deadline : turn.startsAt);
+    const cats = this.match.snapshot().cats;
+    const current = cats.find((c) => c.id === turn.catId);
+    const someonePlaying = cats.some((c) => c.alive && !c.forfeited && c.connected);
+    this.armTurnTimer(current?.connected || !someonePlaying ? turn.deadline : turn.startsAt);
   }
 
   private armTurnTimer(at: number): void {
     this.turnTimer = setTimeout(() => {
       this.turnTimer = null;
-      // Timers can fire a millisecond before the clock reaches `at`: never end a turn early.
-      if (this.now() < at) return this.armTurnTimer(at);
-      this.onTurnTimer();
+      try {
+        // Timers can fire a millisecond before the clock reaches `at`: never end a turn early.
+        if (this.now() < at) return this.armTurnTimer(at);
+        this.onTurnTimer();
+      } catch (err) {
+        console.error('match turn timer failed', err);
+        this.handBack();
+      }
     }, Math.max(0, at - this.now()));
+  }
+
+  /** Results are over, or the match can't go on (a timer failed): stop everything, hand the room back. */
+  private handBack(): void {
+    if (this.disposed) return;
+    this.dispose();
+    try {
+      this.hooks.onFinish();
+    } catch (err) {
+      console.error('match finish failed', err);
+    }
   }
 
   private onTurnTimer(): void {
@@ -302,9 +333,7 @@ export class MatchRunner {
     this.toRoom().emit('match.end', end.result!);
     this.endTimer = setTimeout(() => {
       this.endTimer = null;
-      if (this.disposed) return;
-      this.hooks.onFinish();
-      this.dispose();
+      this.handBack();
     }, this.timing.resultsMs);
   }
 

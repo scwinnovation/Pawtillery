@@ -362,6 +362,44 @@ describe('match runner', () => {
     expect(afterAlice.startsAt).toBeGreaterThanOrEqual(aliceTurn.deadline);
   });
 
+  test('with every player disconnected, turns time out at the normal pace', async () => {
+    const turnMs = 100;
+    const s = await setupMatch({ timing: { ...TIMING, turnMs, graceMs: 5000 } });
+    const runner = server!.game.ctx.matches!.runnerOf(s.id)!;
+    const turnNumber = () => runner.match.snapshot().turn!.turnNumber;
+    for (const c of s.clients) c.close();
+    // Both disconnects have landed once each cat shows offline.
+    for (let i = 0; i < 40 && runner.match.snapshot().cats.some((c) => c.connected); i++) await sleep(5);
+    const t0 = Date.now();
+    const n0 = turnNumber();
+    await sleep(600);
+    const elapsed = Date.now() - t0;
+    const advanced = turnNumber() - n0;
+    expect(advanced).toBeGreaterThanOrEqual(1);
+    expect(advanced).toBeLessThanOrEqual(Math.floor(elapsed / turnMs) + 1);
+  });
+
+  test('a failing turn timer is logged and hands the room back', async () => {
+    const s = await setupMatch();
+    const [a] = s.clients as [TestClient, TestClient];
+    const runner = server!.game.ctx.matches!.runnerOf(s.id)!;
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(runner.match, 'timeout').mockImplementation(() => {
+      throw new Error('engine bug');
+    });
+    try {
+      const waiting = await waitEvent<RoomState>(s.recs[0]!, 'room.state', (st) => st.status === 'waiting');
+      expect(waiting.payload.members.every((m) => !m.ready)).toBe(true);
+      expect(errSpy).toHaveBeenCalledWith('match turn timer failed', expect.objectContaining({ message: 'engine bug' }));
+      expect(server!.game.ctx.matches!.runnerOf(s.id)).toBeUndefined();
+      // The server keeps going.
+      expect(await a.emit('match.fire', { power: 10 })).toEqual({ ok: false, error: 'bad-request' });
+      expect(await a.emit('room.chat', { text: 'still here' })).toEqual({ ok: true });
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+
   test('all of one team gone past grace ends the match', async () => {
     const s = await setupMatch();
     const [a, b] = s.clients as [TestClient, TestClient];
