@@ -11,7 +11,7 @@ import {
   type WelcomeMessage,
 } from '@paw/shared';
 import { PlayerRegistry, type Resume } from './players';
-import { createLobby } from './lobby';
+import { createLobby, type Lobby } from './lobby';
 import { createStaticHandler } from './static';
 import type { Room } from './room';
 
@@ -47,6 +47,12 @@ export interface Ctx {
   resolveResume: (player: PlayerProfile) => Resume;
   /** Set by the match runner (Task 14): called by room.start before the room flips to 'playing'. */
   startMatch?: (room: Room) => void;
+  /** Run from the lobby when a member leaves, is kicked or expires, before an emptied room is deleted. */
+  onRoomMemberRemoved: Array<(room: Room, playerId: string, reason: 'leave' | 'kick' | 'expire') => void>;
+  /** Run when an emptied room is deleted. */
+  onRoomClosed: Array<(room: Room) => void>;
+  /** The lobby/rooms module (set once createLobby runs). */
+  lobby?: Lobby;
   /**
    * Register a client event that needs a session. Guards a missing ack, resolves the player,
    * applies the intent limiter and never lets a handler throw.
@@ -103,6 +109,8 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
     onExpire: [],
     onHello: [],
     onDisconnect: [],
+    onRoomMemberRemoved: [],
+    onRoomClosed: [],
     resolveResume: () => 'lobby',
     handle(socket, event, fn, hopts = {}) {
       (socket as unknown as Socket).on(event, (payload: unknown, ack: unknown) => {
@@ -123,6 +131,7 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
   };
 
   const lobby = createLobby(ctx);
+  ctx.lobby = lobby;
 
   io.on('connection', (socket) => {
     (socket as unknown as Socket).on('hello', (payload: unknown, ack: unknown) => {

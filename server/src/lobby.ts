@@ -31,6 +31,11 @@ export interface Lobby {
   quickJoin(player: PlayerProfile): RoomOutcome;
   /** Removes the player from their room (host transfer, deletion when empty) and returns them to the lobby. */
   leaveRoom(playerId: string): void;
+  roomById(id: string): Room | undefined;
+  /** Emit room.state to the room and schedule a lobby.state refresh. */
+  broadcastRoom(room: Room): void;
+  /** Match over: status back to 'waiting', everyone unready, broadcast. */
+  finishMatch(room: Room): void;
   roomOf(playerId: string): Room | undefined;
   close(): void;
 }
@@ -83,12 +88,26 @@ export function createLobby(ctx: Ctx): Lobby {
     broadcastRoom(room);
   };
 
-  const removePlayer = (playerId: string) => {
+  const runHooks = <A extends unknown[]>(hooks: Array<(...a: A) => void>, name: string, ...args: A) => {
+    for (const fn of hooks) {
+      try {
+        fn(...args);
+      } catch (err) {
+        console.error(`${name} hook failed`, err);
+      }
+    }
+  };
+
+  const removePlayer = (playerId: string, reason: 'leave' | 'kick' | 'expire' = 'leave') => {
     const room = roomByPlayer.get(playerId);
     if (!room) return;
     room.remove(playerId);
     roomByPlayer.delete(playerId);
-    if (room.members.length === 0) rooms.delete(room.id);
+    runHooks(ctx.onRoomMemberRemoved, 'onRoomMemberRemoved', room, playerId, reason);
+    if (room.members.length === 0) {
+      rooms.delete(room.id);
+      runHooks(ctx.onRoomClosed, 'onRoomClosed', room);
+    }
     const sock = socketOf(playerId);
     if (sock) {
       void sock.leave(roomChannel(room.id));
@@ -184,7 +203,7 @@ export function createLobby(ctx: Ctx): Lobby {
     broadcastRoom(room);
   });
 
-  ctx.onExpire.push((player) => removePlayer(player.id));
+  ctx.onExpire.push((player) => removePlayer(player.id, 'expire'));
 
   const reply = (ack: (r: never) => void, out: RoomOutcome) =>
     ack((out.ok ? { ok: true, value: out.room.state() } : out) as never);
@@ -203,7 +222,14 @@ export function createLobby(ctx: Ctx): Lobby {
     createRoom,
     joinRoom,
     quickJoin,
-    leaveRoom: removePlayer,
+    leaveRoom: (id) => removePlayer(id),
+    roomById: (id) => rooms.get(id),
+    broadcastRoom,
+    finishMatch(room) {
+      room.status = 'waiting';
+      for (const m of room.members) m.ready = false;
+      broadcastRoom(room);
+    },
     roomOf: (id) => roomByPlayer.get(id),
     register(socket) {
       ctx.handle(socket, 'room.create', (player, payload, ack) => reply(ack, createRoom(player, payload)), { intent: true });
@@ -254,7 +280,7 @@ export function createLobby(ctx: Ctx): Lobby {
             return ack({ ok: false, error: 'bad-request' });
           }
           socketOf(target)?.emit('kicked', {});
-          removePlayer(target);
+          removePlayer(target, 'kick');
           ack({ ok: true });
         });
       }, { intent: true });

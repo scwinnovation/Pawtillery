@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { ChatMessage, LobbyStateMessage, RoomState, WelcomeMessage } from '@paw/shared';
 import { closeAllClients, connectClient, connectRaw, startTestServer, type TestClient, type TestServer } from './helpers';
 
@@ -297,5 +297,59 @@ describe('rooms', () => {
     expect(st.hostId).toBe(b.welcome.you.id);
     expect(st.status).toBe('playing');
     expect(st.members).toHaveLength(1);
+  });
+
+  test('room lifetime hooks fire with reasons; throwing hook does not break removal', async () => {
+    server = await startTestServer({ graceMs: 200 });
+    const ctx = server.game.ctx;
+    const removed: Array<[string, string, boolean]> = [];
+    const closed: string[] = [];
+    ctx.onRoomMemberRemoved.push(() => {
+      throw new Error('boom');
+    });
+    ctx.onRoomMemberRemoved.push((room, pid, reason) => removed.push([pid, reason, ctx.registry.byId(pid) !== null && !!room.id]));
+    ctx.onRoomClosed.push((room) => closed.push(room.id));
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const [a, b, c, d] = [
+      await connectClient(server.url, 'Alice'),
+      await connectClient(server.url, 'Bobby'),
+      await connectClient(server.url, 'Carol'),
+      await connectClient(server.url, 'Dave'),
+    ];
+    const id = ((await create(a, { teamSize: 4 })).value as RoomState).id;
+    for (const x of [b, c, d]) await x.emit('room.join', { id });
+    await d.emit('room.leave', {});
+    await a.emit('room.kick', { playerId: c.welcome.you.id });
+    b.close();
+    for (let i = 0; i < 40 && removed.length < 3; i++) await sleep(50);
+    expect(removed.map(([p, r]) => [p, r])).toEqual([
+      [d.welcome.you.id, 'leave'],
+      [c.welcome.you.id, 'kick'],
+      [b.welcome.you.id, 'expire'],
+    ]);
+    expect(closed).toEqual([]);
+    await a.emit('room.leave', {});
+    expect(closed).toEqual([id]);
+    expect(server.game.ctx.onRoomMemberRemoved.length).toBe(2);
+    errSpy.mockRestore();
+  });
+
+  test('finishMatch resets status and ready and broadcasts', async () => {
+    server = await startTestServer();
+    const a = await connectClient(server.url, 'Alice');
+    const b = await connectClient(server.url, 'Bobby');
+    const id = ((await create(a)).value as RoomState).id;
+    await b.emit('room.join', { id });
+    await b.emit('room.update', { ready: true });
+    await a.emit('room.start', {});
+    await sleep(50);
+    const room = server.game.ctx.lobby!.roomById(id)!;
+    expect(room.status).toBe('playing');
+    const seen = b.next<RoomState>('room.state');
+    server.game.ctx.lobby!.finishMatch(room);
+    const st = await seen;
+    expect(st.status).toBe('waiting');
+    expect(st.members.every((m) => !m.ready)).toBe(true);
+    expect(server.game.ctx.lobby!.roomOf(b.welcome.you.id)).toBe(room);
   });
 });
