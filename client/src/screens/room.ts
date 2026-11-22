@@ -278,12 +278,13 @@ export function roomScreen(): Screen {
         renderActions(room, me);
       };
 
-      s.add(listen(ctx.socket, 'room.state', (state) => {
+      // Handlers run only while mounted (the scope removes them on unmount).
+      s.add(listen(ctx.socket, 'room.state', s.guard((state) => {
         if (!state) return; // app.ts routes away
         myItems = null;
         render();
-      }));
-      s.add(listen(ctx.socket, 'chat.message', (m) => { if (m.channel === 'room') chat.add(m); }));
+      })));
+      s.add(listen(ctx.socket, 'chat.message', s.guard((m) => { if (m.channel === 'room') chat.add(m); })));
 
       root.appendChild(h('main', { class: 'screen room-screen' },
         h('header', { class: 'topbar' },

@@ -19,6 +19,8 @@ const state = (over: Partial<HudState> = {}): HudState => ({
     { catId: 'p2', nickname: 'Tofu', team: 'B', delay: 820 },
   ],
   minimap: [{ x: 600, team: 'A', alive: true }, { x: 1800, team: 'B', alive: false }],
+  charging: false,
+  freeLook: false,
   ...over,
 });
 

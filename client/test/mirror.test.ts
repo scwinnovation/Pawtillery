@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
-  Match, type CatState, type ItemId, type MatchConfig, type MatchShotMessage, type ShotEvent, type TurnEnd,
+  MAPS, Match, terrainFromMap, type CatState, type MatchSnapshot, type Terrain, type ItemId, type MatchConfig, type MatchShotMessage, type ShotEvent, type TurnEnd,
 } from '@paw/shared';
 import { MatchMirror } from '../src/battle/mirror';
 
@@ -21,6 +21,14 @@ const view = (c: CatState) => ({
   id: c.id, x: c.x, y: c.y, facing: c.facing, angle: c.angle, hp: c.hp, alive: c.alive,
   delay: c.delay, ss: c.ss, items: c.items, lastTurnIndex: c.lastTurnIndex, forfeited: c.forfeited,
 });
+
+/** The engine's terrain, rebuilt from a snapshot's change history. */
+const engineTerrain = (s: MatchSnapshot): Terrain => {
+  const t = terrainFromMap(MAPS[s.mapId]);
+  for (const c of s.terrainChanges) t.apply(c);
+  return t;
+};
+const sameCells = (a: Terrain, b: Terrain) => Buffer.from(a.cells.buffer).equals(Buffer.from(b.cells.buffer));
 
 /** Drives the real engine the way the match runner does and feeds the mirror the same messages. */
 function harness(seed: number) {
@@ -121,7 +129,22 @@ describe('MatchMirror', () => {
       }
       // The scenario really exercised damage (ss gauges, hp).
       expect(h.damage()).toBeGreaterThan(0);
+      // Craters too: the mirror's terrain mask (used to predict walking) carved like the engine's.
+      const snap = h.match.snapshot();
+      expect(snap.terrainChanges.length).toBeGreaterThan(0);
+      expect(sameCells(h.mirror.terrain, engineTerrain(snap))).toBe(true);
     }
+  });
+
+  test('a resumed mirror starts from the snapshot terrain, craters included', () => {
+    const h = harness(3);
+    const t = h.turn();
+    h.fire(t.catId, 70, t.startsAt + 300);
+    const snap = h.match.snapshot();
+    expect(snap.terrainChanges.length).toBeGreaterThan(0);
+    const resumed = new MatchMirror(snap);
+    expect(sameCells(resumed.terrain, engineTerrain(snap))).toBe(true);
+    expect(sameCells(resumed.terrain, terrainFromMap(MAPS[snap.mapId]))).toBe(false);
   });
 
   test('a forfeit by the current cat ends its turn without a timeout delay', () => {

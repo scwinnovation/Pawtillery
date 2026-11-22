@@ -122,8 +122,9 @@ export function lobbyScreen(): Screen {
         },
       });
 
-      s.add(listen(ctx.socket, 'lobby.state', () => render()));
-      s.add(listen(ctx.socket, 'chat.message', (m) => { if (m.channel === 'lobby') chat.add(m); }));
+      // Handlers run only while mounted (the scope removes them on unmount).
+      s.add(listen(ctx.socket, 'lobby.state', s.guard(() => render())));
+      s.add(listen(ctx.socket, 'chat.message', s.guard((m) => { if (m.channel === 'lobby') chat.add(m); })));
 
       root.appendChild(h('main', { class: 'screen lobby-screen' },
         h('header', { class: 'topbar' },

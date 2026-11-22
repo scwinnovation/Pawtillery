@@ -2,8 +2,10 @@
  * The battle HUD: a DOM overlay over the canvas. `update` takes the whole state and only touches
  * the DOM where something changed, so the scene can call it often.
  *
- * Touch controls (Task 18) mount into `moveSlot` (◀ ▶, bottom left) and `fireSlot` (FIRE, bottom
- * right) and wire the existing `slotButtons` and the item bar's `button[data-item]`s.
+ * The controls are plain buttons with data attributes, wired by one delegated listener each in
+ * `installTouch`: ◀ ▶ (`data-walk`, bottom left) and FIRE (`data-fire`, bottom right) for touch
+ * screens, S1/S2/SS (`data-slot`) and the item bar (`data-item`) for everyone. On a battle root
+ * marked `.touch` (coarse pointer) the touch buttons show; otherwise keyboard hints do.
  */
 import { ITEMS, MOVE_GAUGE, SS_MAX, type ItemId, type ShotSlot, type TeamId, type Wind } from '@paw/shared';
 import { h } from '../dom';
@@ -30,12 +32,19 @@ export interface HudState {
   minimap: HudMinimapEntry[];
   /** My vehicle's weapon names (shown next to S1/S2/SS where there is room). */
   shotNames?: Record<ShotSlot, string>;
+  /** FIRE (or Space) is held. */
+  charging: boolean;
+  /** The player moved the camera: offer to recenter it. */
+  freeLook: boolean;
 }
 
 export type CalloutKind = 'turn' | 'mine' | 'end';
 
 const SLOTS: ShotSlot[] = ['s1', 's2', 'ss'];
 const SLOT_LABEL: Record<ShotSlot, string> = { s1: 'S1', s2: 'S2', ss: 'SS' };
+/** The keyboard keys shown on the buttons (input-keyboard.ts reads the same positions). */
+const SLOT_KEY: Record<ShotSlot, string> = { s1: '1', s2: '2', ss: '3' };
+const ITEM_KEY = ['Z', 'X', 'C', 'V', 'B', 'N'];
 /** At most this many chips in the turn-order strip. */
 const ORDER_CHIPS = 6;
 
@@ -46,14 +55,17 @@ function set<T extends object, K extends keyof T>(obj: T, key: K, value: T[K]): 
 
 export class Hud {
   readonly el: HTMLElement;
-  /** Empty: Task 18's ◀ ▶ buttons go here. */
+  /** Bottom left: ◀ ▶ on touch screens, the key hints otherwise. */
   readonly moveSlot: HTMLElement;
-  /** Empty: Task 18's FIRE button goes here. */
+  /** Bottom right: FIRE on touch screens. */
   readonly fireSlot: HTMLElement;
   /** Top right, next to the timer (the Leave button). */
   readonly menuSlot: HTMLElement;
   readonly slotButtons: Record<ShotSlot, HTMLButtonElement>;
   readonly itemBar: HTMLElement;
+  readonly fireButton: HTMLButtonElement;
+  /** Shown while the camera is in free look; the scene wires it. */
+  readonly recenterButton: HTMLButtonElement;
 
   private readonly windBadge: HTMLElement;
   private readonly windArrow: HTMLElement;
@@ -77,6 +89,7 @@ export class Hud {
   private itemsKey = '';
   private orderKey = '';
   private suddenDeath: boolean | null = null;
+  private fireRing = '';
 
   constructor(root: HTMLElement, private readonly worldWidth = 2400) {
     this.windArrow = h('span', { class: 'hud-wind-arrow', 'aria-hidden': 'true' });
@@ -105,10 +118,34 @@ export class Hud {
       class: `hud-slot hud-slot-${slot}`,
       dataset: { slot },
       'aria-pressed': 'false',
-    }, h('span', { class: 'hud-slot-key' }, SLOT_LABEL[slot]), this.slotNames[slot])])) as Record<ShotSlot, HTMLButtonElement>;
+    }, h('span', { class: 'hud-slot-key' }, SLOT_LABEL[slot]), this.slotNames[slot],
+      h('kbd', { class: 'hud-kbd', 'aria-hidden': 'true' }, SLOT_KEY[slot]))])) as Record<ShotSlot, HTMLButtonElement>;
 
-    this.moveSlot = h('div', { class: 'hud-move-slot' });
-    this.fireSlot = h('div', { class: 'hud-fire-slot' });
+    const walk = (dir: -1 | 1) => h('button', {
+      type: 'button',
+      class: 'hud-walk hud-touch-only',
+      dataset: { walk: String(dir) },
+      'aria-label': dir < 0 ? 'Walk left' : 'Walk right',
+    }, dir < 0 ? '◀' : '▶');
+    const hint = (keys: string, what: string) => h('span', { class: 'hud-key-hint' }, h('kbd', null, keys), what);
+    this.moveSlot = h('div', { class: 'hud-move-slot' },
+      walk(-1), walk(1),
+      h('div', { class: 'hud-keys hud-desk-only', 'aria-label': 'Keys' },
+        hint('← →', 'walk'), hint('↑ ↓', 'aim'), hint('Space', 'hold to fire')));
+    this.fireButton = h('button', {
+      type: 'button',
+      class: 'hud-fire hud-touch-only',
+      dataset: { fire: '' },
+      'aria-label': 'Fire: hold to charge, release to shoot',
+    }, h('span', { class: 'hud-fire-label' }, 'FIRE'), h('span', { class: 'hud-fire-sub' }, 'hold'));
+    this.fireSlot = h('div', { class: 'hud-fire-slot' }, this.fireButton);
+    this.recenterButton = h('button', {
+      type: 'button',
+      class: 'btn btn-small btn-plain hud-recenter',
+      hidden: true,
+      'aria-label': 'Recenter camera',
+      title: 'Recenter camera',
+    }, '◎');
     this.sdBanner = h('div', { class: 'hud-sd-banner', hidden: true, role: 'status' },
       h('strong', null, 'Sudden death!'), h('span', null, 'Every shot fires twice'));
     this.sdBanner.addEventListener('animationend', () => { this.sdBanner.hidden = true; });
@@ -118,7 +155,7 @@ export class Hud {
       h('div', { class: 'hud-top' },
         h('div', { class: 'hud-top-left' }, this.windBadge, this.sdBadge),
         h('div', { class: 'hud-top-center' }, this.minimap, this.order),
-        h('div', { class: 'hud-top-right' }, this.timer, this.menuSlot)),
+        h('div', { class: 'hud-top-right' }, this.recenterButton, this.timer, this.menuSlot)),
       this.sdBanner,
       this.calloutEl,
       h('div', { class: 'hud-bottom' },
@@ -166,6 +203,14 @@ export class Hud {
       if (s.shotNames) set(this.slotNames[slot], 'textContent', s.shotNames[slot]);
     }
     this.slotButtons.ss.classList.toggle('charged', s.ss >= SS_MAX);
+    this.fireButton.classList.toggle('charging', s.charging);
+    // The ring around FIRE fills with the power (styles.css draws it from --power).
+    const ring = `${s.charging ? pct(s.power, 100) : 0}%`;
+    if (ring !== this.fireRing) {
+      this.fireRing = ring;
+      this.fireButton.style.setProperty('--power', ring);
+    }
+    set(this.recenterButton, 'hidden', !s.freeLook);
 
     this.renderItems(s);
     this.renderOrder(s.order);
@@ -194,9 +239,10 @@ export class Hud {
         type: 'button',
         class: `hud-item item-${id}${ITEMS[id].slots > 1 ? ' wide' : ''}`,
         dataset: { item: id, index: String(i) },
-        title: ITEMS[id].name,
+        title: i < ITEM_KEY.length ? `${ITEMS[id].name} (${ITEM_KEY[i]})` : ITEMS[id].name,
         'aria-label': ITEMS[id].name,
-      }, h('span', { 'aria-hidden': 'true' }, ITEM_ICON[id]))));
+      }, h('span', { 'aria-hidden': 'true' }, ITEM_ICON[id]),
+      i < ITEM_KEY.length ? h('kbd', { class: 'hud-kbd', 'aria-hidden': 'true' }, ITEM_KEY[i]!) : null)));
     }
     const locked = !s.myTurn || s.itemUsed !== null;
     for (const b of this.itemBar.children) set(b as HTMLButtonElement, 'disabled', locked);

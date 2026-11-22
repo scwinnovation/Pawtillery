@@ -137,7 +137,12 @@ export class MatchRunner {
         const g = this.guard(playerId, t);
         if (!g.ok) return g;
         if (p.dir === 0) this.stopWalk();
-        else if (p.dir !== this.walk.dir) this.walk = { ...this.walk, dir: p.dir, acc: 0, ticks: 0 };
+        else if (p.dir !== this.walk.dir) {
+          // Turn at once (free): a tap that stops before the next tick still turns the cat, and
+          // the stop broadcasts it (spec 5.7).
+          const r = this.match.walk(playerId, p.dir, 0, t);
+          if (r.ok) this.walk = { dir: p.dir, acc: 0, ticks: 0, last: { catId: playerId, ...r.value } };
+        }
         return ok();
       }
       case 'match.angle': {

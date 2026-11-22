@@ -3,17 +3,21 @@
  * resends the whole state during play, so everything it doesn't say outright (hp, positions,
  * SS gauges, delays) is derived from the events with the same rules the engine uses. A snapshot
  * (on resume) replaces it wholesale.
+ *
+ * It also keeps the terrain mask (the shared `Terrain`, carved as the events say), so the client
+ * can predict its own cat's walk with the engine's `walkCat`.
  */
 import {
-  ITEMS, MOVE_GAUGE, TIMEOUT_DELAY, VEHICLES, addSs, clamp, turnDelay,
+  ITEMS, MAPS, MOVE_GAUGE, TIMEOUT_DELAY, VEHICLES, addSs, clamp, terrainFromMap, turnDelay,
   type CatState, type ItemId, type MapId, type MatchAngleMessage, type MatchEventsMessage, type MatchItemMessage,
   type MatchResult, type MatchSelectShotMessage, type MatchShotMessage, type MatchSnapshot, type MatchWalkMessage,
-  type ShotEvent, type ShotSlot, type TurnInfo,
+  type ShotEvent, type ShotSlot, type Terrain, type TurnInfo,
 } from '@paw/shared';
 
 export class MatchMirror {
   readonly mapId: MapId;
   readonly cats: CatState[];
+  readonly terrain: Terrain;
   turn: TurnInfo | null;
   moveLeft: number;
   selectedSlot: ShotSlot;
@@ -29,6 +33,8 @@ export class MatchMirror {
     this.selectedSlot = s.selectedSlot;
     this.itemUsed = s.itemUsedThisTurn;
     this.result = s.result;
+    this.terrain = terrainFromMap(MAPS[s.mapId]);
+    for (const c of s.terrainChanges) this.terrain.apply(c);
   }
 
   cat(id: string): CatState | undefined {
@@ -40,7 +46,7 @@ export class MatchMirror {
     return this.turn ? this.cat(this.turn.catId) : undefined;
   }
 
-  /** hp, deaths, falls and teleports. */
+  /** hp, deaths, falls, teleports and craters. */
   applyEvents(events: readonly ShotEvent[]): void {
     for (const e of events) this.applyEvent(e);
   }
@@ -172,6 +178,9 @@ export class MatchMirror {
         }
         break;
       }
+      case 'terrain':
+        this.terrain.apply(e.change);
+        break;
       default:
         break;
     }

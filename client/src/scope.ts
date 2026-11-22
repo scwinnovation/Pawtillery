@@ -15,6 +15,8 @@ export interface Scope {
   /** addEventListener, removed on dispose. */
   on<K extends keyof WindowEventMap>(target: Window, type: K, fn: (ev: WindowEventMap[K]) => void): void;
   on(target: EventTarget, type: string, fn: (ev: Event) => void): void;
+  /** Wraps a handler (a socket listener) so it does nothing once the scope is disposed. */
+  guard<A extends unknown[]>(fn: (...args: A) => void): (...args: A) => void;
   dispose(): void;
 }
 
@@ -59,6 +61,11 @@ export function scope(): Scope {
       if (!alive) return;
       target.addEventListener(type, fn);
       track(() => target.removeEventListener(type, fn));
+    },
+    guard(fn) {
+      return (...args) => {
+        if (alive) fn(...args);
+      };
     },
     dispose() {
       if (!alive) return;

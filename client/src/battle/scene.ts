@@ -5,12 +5,17 @@
  * the moment a message arrives. The views (`UnitView`) are what is on screen: they lag behind
  * while a shot plays back, take each event as it fires, and snap to the mirror when the playback
  * ends.
+ *
+ * Input (keyboard, touch) goes through `BattleControls`, which applies the send rules; the scene
+ * gives it local feedback: my angle and facing at once, my walk predicted ahead of the server
+ * (`WalkPredictor`), and a free-look camera the player can pan and zoom.
  */
 import {
-  MAPS, MOVE_GAUGE, VEHICLES, WEAPONS,
+  MAPS, MOVE_GAUGE, VEHICLES, WEAPONS, barrelPivot, barrelTip, clamp,
   type CatState, type MapDef, type MatchAngleMessage, type MatchEventsMessage, type MatchItemMessage,
   type MatchResult, type MatchSelectShotMessage, type MatchShotMessage, type MatchSnapshot, type MatchTurnMessage,
-  type MatchWalkMessage, type RoomState, type ShotEvent, type ShotSlot, type TeamId, type TurnInfo, type WeaponId,
+  type MatchWalkMessage, type RoomState, type ShotEvent, type ShotSlot, type TeamId, type TurnInfo, type Vec2,
+  type WeaponId,
 } from '@paw/shared';
 import { art, isBlinking, OUTLINE, UNIT_VISUAL_TOP, type Cam, type UnitPose } from '../art';
 import { h, toast } from '../dom';
@@ -18,12 +23,17 @@ import { errorText, request } from '../net';
 import type { AppContext } from '../router';
 import { scope } from '../scope';
 import { teamColors } from '../team-colors';
-import { clampCamera, fitWorldZoom, follow, MAX_ZOOM, MIN_ZOOM, worldToScreen, type Camera } from './camera';
+import { HANDLE_DISTANCE, aimDirection, drawGuide, drawHandle, guideSegment } from './aim';
+import { clampCamera, fitWorldZoom, follow, MAX_ZOOM, MIN_ZOOM, screenToWorld, worldToScreen, type Camera } from './camera';
 import { ServerClock, secondsLeft } from './clock';
+import { BattleControls, type AimState } from './controls';
 import { Hud, type HudState } from './hud';
+import { installKeyboard } from './input-keyboard';
+import { installTouch, type AimScreen } from './input-touch';
 import { MatchMirror } from './mirror';
 import { Playback, type PlaybackFrame } from './playback';
 import { TerrainLayer } from './terrain-layer';
+import { SNAP_UNITS, WalkPredictor } from './walk-predict';
 
 
 const FONT = 'ui-rounded, "Nunito", "Segoe UI Rounded", system-ui, sans-serif';
@@ -87,8 +97,6 @@ export function defaultZoom(viewW: number, viewH: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.min(viewW / 1300, viewH / 720)));
 }
 
-type DevHooks = '__fire' | '__angle' | '__move' | '__slot' | '__item';
-
 export class BattleScene {
   private readonly s = scope();
   private readonly map: MapDef;
@@ -105,13 +113,22 @@ export class BattleScene {
   private readonly effects: Effect[] = [];
   /** Name plate outlines: the stylesheet's team colours. */
   private readonly teamColor: Record<TeamId, string> = teamColors();
+  private readonly controls: BattleControls;
+  private readonly predictor: WalkPredictor;
 
   private viewW = 1;
   private viewH = 1;
   private dpr = 1;
   private cam: Camera;
-  private zoomTarget: number;
+  /** The player panned or zoomed: no following until the next shot or turn (or Recenter). */
+  private freeLook = false;
+  /** The player's zoom, kept across turns and resizes until Recenter; null = the default zoom. */
+  private userZoom: number | null = null;
   private shake = 0;
+  /** A coarse pointer (touch screen): the aim handle and the touch buttons show. */
+  private touch = false;
+  /** My turn's number while I may act in it (see `myTurn`), as of the last frame. */
+  private activeTurn: number | null = null;
 
   private shot: Running | null = null;
   private shotFrame: PlaybackFrame | null = null;
@@ -129,8 +146,6 @@ export class BattleScene {
   private hudAt = -Infinity;
   private announced = 0;
   private lastPower: number | null = null;
-  /** Charge power (Task 18 drives it); 0 until then. */
-  private power = 0;
   private resultShown = false;
 
   // Reused every frame.
@@ -168,6 +183,37 @@ export class BattleScene {
     root.appendChild(this.el);
     this.hud = new Hud(this.el, this.map.width);
     this.hud.menuSlot.appendChild(this.leaveButton());
+    this.s.on(this.hud.recenterButton, 'click', () => this.recenter());
+
+    const coarse = window.matchMedia?.('(pointer: coarse)');
+    const setTouch = () => {
+      this.touch = !!coarse?.matches;
+      this.el.classList.toggle('touch', this.touch);
+    };
+    setTouch();
+    if (coarse) this.s.on(coarse, 'change', setTouch);
+
+    this.predictor = new WalkPredictor(this.mirror.terrain, mine ? VEHICLES[mine.vehicle].walkSpeed : 0);
+    this.controls = new BattleControls(ctx.socket, {
+      myTurn: () => this.myTurn(),
+      aim: () => this.myAim(),
+      items: () => (this.meId ? (this.mirror.cat(this.meId)?.items ?? []) : []),
+      showAngle: (deg) => {
+        const u = this.mine();
+        if (u) u.angleTarget = deg;
+      },
+      walk: (dir) => this.predictor.setDir(dir, performance.now()),
+      face: (dir) => {
+        this.predictor.face(dir);
+        const u = this.mine();
+        if (u) u.facing = dir;
+      },
+      pan: (dx, dy) => this.pan(dx, dy),
+      zoom: (factor, at) => this.zoomAt(factor, at),
+    });
+    this.s.add(() => this.controls.dispose());
+    this.s.add(installKeyboard(this.controls, window));
+    this.s.add(installTouch(this.controls, this.canvas, this.hud.el, () => this.aimScreen(this.cam)));
 
     this.resize();
     this.s.on(window, 'resize', () => this.resize());
@@ -176,10 +222,8 @@ export class BattleScene {
       { x: this.map.width / 2, y: this.map.height / 2, zoom: fitWorldZoom(this.viewW, this.viewH, this.map.width, this.map.height) },
       this.viewW, this.viewH, this.map.width, this.map.height,
     );
-    this.zoomTarget = defaultZoom(this.viewW, this.viewH);
 
     if (snapshot.result) this.onEnd(snapshot.result);
-    this.installDevHooks();
     this.s.frame(this.loop);
   }
 
@@ -211,12 +255,20 @@ export class BattleScene {
     this.shooterId = msg.catId;
     this.shotFrame = null;
     this.shotTurn = fired ? { turn: fired, secondsLeft: secondsLeft(fired, msg.serverNow) } : null;
+    this.freeLook = false;
   }
 
   onWalk(msg: MatchWalkMessage): void {
     this.mirror.onWalk(msg);
     const u = this.byId.get(msg.catId);
     if (!u) return;
+    const p = this.predictor;
+    if (p.cat && msg.catId === this.meId) {
+      // My own walk is predicted: the server only corrects it (the frame applies the result).
+      p.onServer(msg, performance.now());
+      if (!p.walking) p.face(msg.facing);
+      return;
+    }
     // Server updates come every ~100 ms: glide between them.
     this.moveTo(u, msg.x, msg.y, WALK_LERP_MS, false, performance.now());
     u.facing = msg.facing;
@@ -224,6 +276,8 @@ export class BattleScene {
 
   onAngle(msg: MatchAngleMessage): void {
     this.mirror.onAngle(msg);
+    // While I aim, my local angle leads (echoes of older sends would pull it back).
+    if (msg.catId === this.meId && this.activeTurn !== null) return;
     const u = this.byId.get(msg.catId);
     if (u) u.angleTarget = msg.deg;
   }
@@ -264,6 +318,8 @@ export class BattleScene {
     const dt = this.lastNow ? Math.min(0.1, Math.max(0, now - this.lastNow) / 1000) : 0;
     this.lastNow = now;
     this.advance(now);
+    this.controls.tick();
+    this.syncTurn();
     this.updateUnits(now, dt);
     this.updateCamera(dt);
     this.draw(now);
@@ -424,9 +480,118 @@ export class BattleScene {
     this.effects.push({ kind: 'number', x: u.x, y: u.y + UNIT_VISUAL_TOP, text, color, size, start: now, dur: NUMBER_MS });
   }
 
+  // ---- my turn: input feedback, camera control ---------------------------------------------------
+
+  private mine(): UnitView | undefined {
+    return this.meId ? this.byId.get(this.meId) : undefined;
+  }
+
+  /** My turn's number while I may act: it has started (server clock), no shot plays, I'm alive. */
+  private myTurn(): number | null {
+    const t = this.mirror.turn;
+    const u = this.mine();
+    if (!t || !u || !u.alive || t.catId !== this.meId || this.shot || this.mirror.result) return null;
+    return this.clock.now() >= t.startsAt ? t.turnNumber : null;
+  }
+
+  private myAim(): AimState | null {
+    const u = this.mine();
+    if (!u) return null;
+    const v = VEHICLES[u.cat.vehicle];
+    return { angle: u.angleTarget, facing: u.facing, min: v.angleMin, max: v.angleMax };
+  }
+
+  /** Starts the walk prediction when my turn begins and drops it when it ends. */
+  private syncTurn(): void {
+    const t = this.myTurn();
+    if (t === this.activeTurn) return;
+    this.activeTurn = t;
+    const cat = this.meId ? this.mirror.cat(this.meId) : undefined;
+    if (t !== null && cat) this.predictor.begin(cat, this.mirror.moveLeft);
+    else this.predictor.end();
+  }
+
+  /** My unit follows the prediction; once a walk has stopped it eases onto the server's word. */
+  private updatePrediction(now: number, dt: number): void {
+    const p = this.predictor;
+    const u = this.mine();
+    if (!p.cat || !u) return;
+    p.step(dt);
+    const server = this.mirror.cat(u.cat.id);
+    if (server && p.shouldSettle(now)) {
+      const off = Math.hypot(server.x - p.cat.x, server.y - p.cat.y);
+      p.syncTo({ x: server.x, y: server.y, moveLeft: this.mirror.moveLeft });
+      if (off > SNAP_UNITS) u.moveDur = 0;
+      else if (off > 0) this.moveTo(u, server.x, server.y, WALK_LERP_MS, false, now);
+    }
+    u.facing = p.cat.facing;
+    if (p.walking || u.moveDur === 0) {
+      u.moveDur = 0;
+      u.x = p.cat.x;
+      u.y = p.cat.y;
+    }
+  }
+
+  /** Screen px; the world moves with the finger or mouse. */
+  private pan(dx: number, dy: number): void {
+    const z = this.cam.zoom;
+    this.freeLook = true;
+    this.cam = clampCamera({ x: this.cam.x - dx / z, y: this.cam.y - dy / z, zoom: z }, this.viewW, this.viewH, this.map.width, this.map.height);
+  }
+
+  /** Zooms by `factor` keeping the world point under screen point `at` where it is. */
+  private zoomAt(factor: number, at: Vec2): void {
+    const w = this.viewW;
+    const hgt = this.viewH;
+    const p = screenToWorld(this.cam, w, hgt, at);
+    const zoom = clamp(this.cam.zoom * factor, MIN_ZOOM, MAX_ZOOM);
+    this.userZoom = zoom;
+    this.freeLook = true;
+    this.cam = clampCamera({ x: p.x - (at.x - w / 2) / zoom, y: p.y - (at.y - hgt / 2) / zoom, zoom }, w, hgt, this.map.width, this.map.height);
+  }
+
+  private recenter(): void {
+    this.freeLook = false;
+    this.userZoom = null;
+  }
+
+  private zoomGoal(): number {
+    return clamp(this.userZoom ?? defaultZoom(this.viewW, this.viewH), MIN_ZOOM, MAX_ZOOM);
+  }
+
+  /** The touch aim handle on screen (touch screens, my turn only). */
+  private aimScreen(cam: Camera): AimScreen | null {
+    if (!this.touch || this.activeTurn === null) return null;
+    const u = this.mine();
+    if (!u) return null;
+    const pivot = barrelPivot(u);
+    const d = aimDirection(u.angleTarget, u.facing);
+    const w = this.viewW;
+    const hgt = this.viewH;
+    return {
+      pivot: worldToScreen(cam, w, hgt, pivot),
+      handle: worldToScreen(cam, w, hgt, { x: pivot.x + d.x * HANDLE_DISTANCE, y: pivot.y + d.y * HANDLE_DISTANCE }),
+    };
+  }
+
+  /** My aim guide (and on touch screens the handle) while I may aim. */
+  private drawAim(g: CanvasRenderingContext2D, cam: Camera): void {
+    const u = this.mine();
+    if (this.activeTurn === null || !u) return;
+    const s = this.aimScreen(cam);
+    if (s) {
+      const v = VEHICLES[u.cat.vehicle];
+      drawHandle(g, s.pivot, s.handle, u.facing, u.angleTarget, v.angleMin, v.angleMax);
+    }
+    // Over the handle: on phones the knob sits on the guide's line.
+    const [a, b] = guideSegment(barrelTip(u, u.angleTarget), u.angleTarget, u.facing);
+    drawGuide(g, worldToScreen(cam, this.viewW, this.viewH, a), worldToScreen(cam, this.viewW, this.viewH, b));
+  }
+
   // ---- per frame ------------------------------------------------------------------------------
 
   private updateUnits(now: number, dt: number): void {
+    this.updatePrediction(now, dt);
     const k = 1 - Math.exp(-14 * dt);
     for (const u of this.units) {
       if (u.moveDur > 0) {
@@ -448,7 +613,9 @@ export class BattleScene {
   private updateCamera(dt: number): void {
     let has = false;
     let stiffness = 5;
-    if (this.shot) {
+    if (this.freeLook) {
+      // The player is looking around.
+    } else if (this.shot) {
       const f = this.shotFrame?.focus;
       const shooter = this.shooterId ? this.byId.get(this.shooterId) : undefined;
       if (f) {
@@ -471,7 +638,7 @@ export class BattleScene {
       }
     }
     let cam = has ? follow(this.cam, this.target, dt, stiffness) : this.cam;
-    const zoom = cam.zoom + (this.zoomTarget - cam.zoom) * (1 - Math.exp(-3 * dt));
+    const zoom = cam.zoom + (this.zoomGoal() - cam.zoom) * (1 - Math.exp(-3 * dt));
     cam = clampCamera({ x: cam.x, y: cam.y, zoom }, this.viewW, this.viewH, this.map.width, this.map.height);
     this.cam = cam;
   }
@@ -550,6 +717,7 @@ export class BattleScene {
 
     // Screen space: name plates, numbers, markers (a fixed size at any zoom).
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.drawAim(g, rc);
     this.drawPlates(g, now, rc);
     this.drawNumbers(g, now, rc);
     if (f) this.drawOffscreenShots(g, f, rc);
@@ -676,9 +844,9 @@ export class BattleScene {
       wind: shown?.wind ?? { angleDeg: 0, strength: 0 },
       secondsLeft: this.shotTurn ? this.shotTurn.secondsLeft : turn ? secondsLeft(turn, serverNow) : 0,
       angle: mine ? (this.byId.get(mine.id)?.angleTarget ?? mine.angle) : 0,
-      power: this.power,
+      power: this.controls.power,
       lastPower: this.lastPower,
-      moveLeft: myTurn ? m.moveLeft : MOVE_GAUGE,
+      moveLeft: myTurn ? (this.predictor.cat ? this.predictor.moveLeft : m.moveLeft) : MOVE_GAUGE,
       ss: mine?.ss ?? 0,
       slot: myTurn ? m.selectedSlot : 's1',
       items: mine?.items ?? [],
@@ -688,12 +856,15 @@ export class BattleScene {
       order: m.order().map((c) => ({ catId: c.id, nickname: c.nickname, team: c.team, delay: c.delay })),
       minimap: this.units.map((u) => ({ x: u.x, team: u.cat.team, alive: u.alive })),
       shotNames: vehicle ? slotNames(vehicle.shots) : undefined,
+      charging: this.controls.charging,
+      freeLook: this.freeLook || this.userZoom !== null,
     };
     this.hud.update(state);
 
     // Announce each turn once it starts (after the previous shot has played out).
     if (turn && started && !this.shot && turn.turnNumber !== this.announced) {
       this.announced = turn.turnNumber;
+      this.freeLook = false; // a new turn: the camera goes to its cat
       const cat = m.cat(turn.catId);
       if (turn.catId === this.meId) this.hud.callout('Your turn!', 'mine');
       else if (cat) this.hud.callout(`${cat.nickname}'s turn`, 'turn');
@@ -715,7 +886,6 @@ export class BattleScene {
     this.dpr = dpr;
     this.canvas.width = Math.round(w * dpr);
     this.canvas.height = Math.round(hgt * dpr);
-    if (this.cam) this.zoomTarget = defaultZoom(w, hgt);
   }
 
   private leaveButton(): HTMLButtonElement {
@@ -747,27 +917,6 @@ export class BattleScene {
       },
     }, '✕');
     return btn;
-  }
-
-  /**
-   * Temporary console controls until keyboard and touch input land (Task 18 removes them):
-   * `__fire(power)`, `__angle(deg)`, `__move(-1 | 0 | 1)`, `__slot('s1' | 's2' | 'ss')`, `__item(id)`.
-   */
-  private installDevHooks(): void {
-    if (!import.meta.env.DEV) return;
-    const sock = this.ctx.socket;
-    const hooks: Record<DevHooks, (v: never) => unknown> = {
-      __fire: (power: number) => request(sock, 'match.fire', { power }),
-      __angle: (deg: number) => request(sock, 'match.angle', { deg }),
-      __move: (dir: -1 | 0 | 1) => request(sock, 'match.move', { dir }),
-      __slot: (slot: ShotSlot) => request(sock, 'match.selectShot', { slot }),
-      __item: (item: MatchItemMessage['item']) => request(sock, 'match.useItem', { item }),
-    };
-    const w = window as unknown as Record<string, unknown>;
-    Object.assign(w, hooks);
-    this.s.add(() => {
-      for (const k of Object.keys(hooks)) delete w[k];
-    });
   }
 }
 

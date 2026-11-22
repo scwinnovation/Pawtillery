@@ -47,10 +47,16 @@ export function isOutOfWorld(pos: Vec2, width: number, height: number): boolean 
   return pos.x < -OUT_MARGIN || pos.x > width + OUT_MARGIN || pos.y > height + 50;
 }
 
+/** Where the barrel turns: above the hull, a little toward the facing side. */
+export function barrelPivot(cat: { x: number; y: number; facing: 1 | -1 }): Vec2 {
+  return { x: cat.x + PIVOT_X * cat.facing, y: cat.y - PIVOT_Y };
+}
+
 export function barrelTip(cat: { x: number; y: number; facing: 1 | -1 }, angleDeg: number): Vec2 {
   const a = degToRad(angleDeg);
+  const p = barrelPivot(cat);
   return {
-    x: cat.x + PIVOT_X * cat.facing + Math.cos(a) * BARREL_LENGTH * cat.facing,
-    y: cat.y - PIVOT_Y - Math.sin(a) * BARREL_LENGTH,
+    x: p.x + Math.cos(a) * BARREL_LENGTH * cat.facing,
+    y: p.y - Math.sin(a) * BARREL_LENGTH,
   };
 }

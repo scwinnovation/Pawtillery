@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest';
-import { launchVelocity, stepBody, isOutOfWorld, barrelTip, windVector, SIM_DT, GRAVITY, WIND_ACCEL } from '../src/physics';
+import { launchVelocity, stepBody, isOutOfWorld, barrelPivot, barrelTip, windVector, SIM_DT, GRAVITY, WIND_ACCEL } from '../src/physics';
 
 function landingX(wind: { angleDeg: number; strength: number }, windFactor: number): number {
   const pos = { x: 0, y: 0 }, vel = launchVelocity(45, 1, 100, 900);
@@ -40,4 +40,12 @@ test('barrelTip', () => {
   expect(r.x).toBeCloseTo(100 + 12 + 40); expect(r.y).toBeCloseTo(500 - 34);
   const l = barrelTip({ x: 100, y: 500, facing: -1 }, 0);
   expect(l.x).toBeCloseTo(100 - 12 - 40); expect(l.y).toBeCloseTo(500 - 34);
+});
+test('barrelPivot is where the barrel turns: the tip is 40 units out from it', () => {
+  expect(barrelPivot({ x: 100, y: 500, facing: 1 })).toEqual({ x: 112, y: 466 });
+  expect(barrelPivot({ x: 100, y: 500, facing: -1 })).toEqual({ x: 88, y: 466 });
+  const cat = { x: 100, y: 500, facing: -1 as const };
+  const p = barrelPivot(cat);
+  const t = barrelTip(cat, 37);
+  expect(Math.hypot(t.x - p.x, t.y - p.y)).toBeCloseTo(40);
 });

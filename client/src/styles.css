@@ -1009,6 +1009,7 @@ select {
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .battle-canvas {
@@ -1307,7 +1308,7 @@ select {
 .hud-callout.show { animation: hud-callout 1.7s ease forwards; }
 .hud-callout.show.sticky { animation: hud-pop 400ms ease forwards; }
 
-/* Bottom: move buttons (Task 18) | items + dash | shot buttons + fire (Task 18). */
+/* Bottom: ◀ ▶ (touch) or key hints | items + dash | shot buttons + FIRE (touch). */
 
 .hud-bottom {
   display: grid;
@@ -1541,6 +1542,139 @@ select {
 
 .hud-fire-slot {
   display: flex;
+}
+
+/* Touch screens (scene sets .touch from `pointer: coarse`): ◀ ▶ and FIRE; otherwise key hints. */
+.battle:not(.touch) .hud-touch-only,
+.battle.touch .hud-desk-only,
+.battle.touch .hud-kbd {
+  display: none;
+}
+
+/* Touch: the side columns size to their buttons and the middle takes the rest. */
+.battle.touch .hud-bottom { grid-template-columns: auto minmax(0, 1fr) auto; }
+.battle.touch .hud-center { justify-self: center; width: 100%; max-width: 560px; }
+
+.hud-walk {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: var(--line);
+  border-radius: 50%;
+  background: var(--paper);
+  font-size: 1.3rem;
+  cursor: pointer;
+  box-shadow: 0 4px 0 var(--ink), inset 0 -5px 0 rgba(42, 26, 16, 0.14), inset 0 3px 0 rgba(255, 255, 255, 0.5);
+}
+
+.hud-walk.held {
+  background: var(--sun);
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 var(--ink), inset 0 -3px 0 rgba(42, 26, 16, 0.16);
+}
+
+.hud-fire {
+  --power: 0%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 84px;
+  height: 84px;
+  padding: 0;
+  border: var(--line);
+  border-radius: 50%;
+  background: var(--red);
+  color: var(--white);
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 5px 0 var(--ink), inset 0 -7px 0 rgba(42, 26, 16, 0.22), inset 0 4px 0 rgba(255, 255, 255, 0.35);
+}
+
+/* While held, a power ring inside the rim fills clockwise. */
+.hud-fire.charging {
+  background:
+    radial-gradient(circle closest-side, var(--red) calc(100% - 9px), transparent calc(100% - 8px)),
+    conic-gradient(var(--sun) var(--power), rgba(29, 26, 46, 0.6) var(--power));
+}
+
+.hud-fire.held {
+  transform: translateY(3px);
+  box-shadow: 0 2px 0 var(--ink), inset 0 -4px 0 rgba(42, 26, 16, 0.22), inset 0 4px 0 rgba(255, 255, 255, 0.35);
+}
+
+.hud-fire-label {
+  font-size: 1.25rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  -webkit-text-stroke: 1.5px var(--ink);
+  paint-order: stroke fill;
+}
+
+.hud-fire-sub {
+  margin-top: 3px;
+  font-size: 0.62rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.9;
+}
+
+/* Desktop key hints (bottom left) and key badges on the shot and item buttons. */
+.hud-keys {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--hud-dark);
+  color: var(--white);
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.hud-key-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.hud-keys kbd,
+.hud-kbd {
+  display: inline-block;
+  min-width: 1.6em;
+  padding: 1px 4px;
+  border: 2px solid var(--ink);
+  border-radius: 5px;
+  background: var(--white);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.66rem;
+  font-weight: 900;
+  line-height: 1.25;
+  text-align: center;
+  box-shadow: 0 2px 0 var(--ink);
+}
+
+.hud-slot,
+.hud-item { position: relative; }
+
+.hud-slot .hud-kbd,
+.hud-item .hud-kbd {
+  position: absolute;
+  top: -8px;
+  right: -6px;
+  min-width: 18px;
+  padding: 0 3px;
+  font-size: 0.6rem;
+}
+
+.hud-recenter {
+  min-width: var(--tap);
+  font-size: 1.2rem;
 }
 
 /* Not my turn: muted, but still opaque so the battlefield doesn't show through. */
@@ -1809,6 +1943,12 @@ select {
   .hud-gauge-track { height: 10px; }
   .hud-slot { min-width: var(--tap); min-height: var(--tap); padding: 2px 6px; border-radius: 12px; }
   .hud-slot-name { display: none; }
+  .hud-slots { gap: 4px; }
+  .hud-items { gap: 4px; }
+  .hud-walk { width: 52px; height: 52px; }
+  .hud-fire { width: 76px; height: 76px; }
+  .hud-fire-label { font-size: 1.1rem; }
+  .battle.touch .hud-center { max-width: 420px; }
   .hud-callout { font-size: 1.8rem; -webkit-text-stroke-width: 6px; }
   .hud-callout.end { font-size: 2.4rem; }
   .hud-sd-banner strong { font-size: 1.5rem; -webkit-text-stroke-width: 5px; }

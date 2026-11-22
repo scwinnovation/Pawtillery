@@ -82,4 +82,14 @@ describe('scope', () => {
     vi.advanceTimersByTime(5);
     expect(fn).not.toHaveBeenCalled();
   });
+
+  test('guard wraps a handler so it only runs while the scope is alive', () => {
+    const s = scope();
+    const fn = vi.fn();
+    const guarded = s.guard(fn);
+    guarded(1, 'a');
+    s.dispose();
+    guarded(2, 'b');
+    expect(fn.mock.calls).toEqual([[1, 'a']]);
+  });
 });

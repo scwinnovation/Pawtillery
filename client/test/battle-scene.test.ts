@@ -3,10 +3,13 @@ import {
   Match, type MatchConfig, type MatchShotMessage, type MatchSnapshot, type PlayerProfile, type TurnEnd,
 } from '@paw/shared';
 import type { AppContext, Router } from '../src/router';
+import type { Camera } from '../src/battle/camera';
+import { clampCamera, screenToWorld } from '../src/battle/camera';
 import { TerrainLayer } from '../src/battle/terrain-layer';
 import { BattleScene } from '../src/battle/scene';
 import { FakeSocket } from './fake-socket';
 import { installFakePath2D, mockContext } from './mock-canvas';
+import { pointer } from './pointer';
 
 const me: PlayerProfile = { id: 'p1', nickname: 'Mochi', look: { coat: 'orange', scarf: 'red' } };
 const config: MatchConfig = {
@@ -21,10 +24,16 @@ beforeAll(installFakePath2D);
 
 let raf: { mock: { calls: unknown[] } };
 let cancel: { mock: { calls: unknown[] } };
+let canvasCalls: string[][];
 
 beforeEach(() => {
   document.body.textContent = '';
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => mockContext().ctx as never);
+  canvasCalls = [];
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => {
+    const m = mockContext();
+    canvasCalls.push(m.calls);
+    return m.ctx as never;
+  });
   // Frames are driven by hand with scene.tick().
   raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 42);
   cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
@@ -34,12 +43,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function setup(snapshot?: MatchSnapshot) {
+/** `as: 'current'` plays as whoever has the first turn; `'other'` as the one waiting. */
+function setup(snapshot?: MatchSnapshot, as: 'p1' | 'current' | 'other' = 'p1') {
   const match = new Match(config, Date.now());
   const sock = new FakeSocket();
   const root = document.createElement('div');
   document.body.appendChild(root);
-  const ctx: AppContext = { socket: sock.asSocket(), me, router: {} as Router, room: null, lobby: null, match: null };
+  const first = match.snapshot().turn!.catId;
+  const id = as === 'p1' ? 'p1' : as === 'current' ? first : first === 'p1' ? 'p2' : 'p1';
+  const profile = { ...me, id, nickname: config.players.find((p) => p.playerId === id)!.nickname };
+  const ctx: AppContext = { socket: sock.asSocket(), me: profile, router: {} as Router, room: null, lobby: null, match: null };
   const scene = new BattleScene(root, ctx, snapshot ?? match.snapshot(), Date.now());
   /** Fires for whoever's turn it is, as the server would broadcast it. */
   const fire = (power: number, intoTurnMs = 0): { msg: MatchShotMessage; end: TurnEnd } => {
@@ -54,8 +67,13 @@ function setup(snapshot?: MatchSnapshot) {
     };
     return { msg, end: r.value };
   };
-  return { match, sock, root, scene, fire };
+  const sent = (event?: string) => sock.sent.filter((x) => !event || x.event === event);
+  return { match, sock, root, scene, fire, sent };
 }
+
+const key = (type: 'keydown' | 'keyup', code: string) =>
+  window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true, cancelable: true }));
+const cam = (scene: BattleScene) => (scene as unknown as { cam: Camera }).cam;
 
 describe('BattleScene', () => {
   test('builds a full-viewport canvas and the HUD, and starts animating', () => {
@@ -65,31 +83,154 @@ describe('BattleScene', () => {
     expect(raf).toHaveBeenCalled();
   });
 
-  test('dispose cancels the animation frame, the resize listener and the dev hooks', () => {
+  test('dispose cancels the animation frame and removes the resize and keyboard listeners', () => {
     const remove = vi.spyOn(window, 'removeEventListener');
-    const { scene, root } = setup();
-    const w = window as unknown as Record<string, unknown>;
-    expect(typeof w.__fire).toBe('function');
+    const { scene, root, sent } = setup(undefined, 'current');
     scene.dispose();
     expect(cancel).toHaveBeenCalledWith(42);
-    expect(remove.mock.calls.some(([type]) => type === 'resize')).toBe(true);
-    expect(w.__fire).toBeUndefined();
-    expect(w.__angle).toBeUndefined();
-    expect(w.__move).toBeUndefined();
+    const removed = remove.mock.calls.map(([type]) => type);
+    for (const type of ['resize', 'keydown', 'keyup', 'blur', 'wheel']) expect(removed).toContain(type);
     expect(root.querySelector('.battle')).toBeNull();
+    key('keydown', 'ArrowLeft');
+    expect(sent()).toEqual([]);
   });
 
-  test('dev hooks send intents', () => {
-    const { sock } = setup();
-    const w = window as unknown as Record<string, (v: number) => void>;
-    w.__fire!(55);
-    w.__angle!(61);
-    w.__move!(-1);
-    expect(sock.sent.map((s) => [s.event, s.payload])).toEqual([
-      ['match.fire', { power: 55 }],
-      ['match.angle', { deg: 61 }],
-      ['match.move', { dir: -1 }],
-    ]);
+  test('there are no console controls any more', () => {
+    setup(undefined, 'current');
+    const w = window as unknown as Record<string, unknown>;
+    for (const k of ['__fire', '__angle', '__move', '__slot', '__item']) expect(w[k]).toBeUndefined();
+  });
+
+  describe('input', () => {
+    test('on my turn the keyboard plays: walk, aim, pick a shot, use an item, charge and fire', () => {
+      const { scene, sent } = setup(undefined, 'current');
+      scene.tick(performance.now());
+      key('keydown', 'ArrowRight');
+      key('keyup', 'ArrowRight');
+      key('keydown', 'ArrowUp');
+      key('keyup', 'ArrowUp');
+      key('keydown', 'Digit2');
+      key('keydown', 'KeyZ'); // p1 has catnip-heal; p2 has no items
+      key('keydown', 'Space');
+      key('keyup', 'Space');
+      const events = sent().map((x) => x.event);
+      expect(events).toEqual(expect.arrayContaining(['match.move', 'match.angle', 'match.selectShot', 'match.fire']));
+      expect(sent('match.move').map((x) => x.payload)).toEqual([{ dir: 1 }, { dir: 0 }]);
+      expect(sent('match.fire')).toHaveLength(1);
+      // The angle went out before the fire.
+      expect(events.lastIndexOf('match.angle')).toBeLessThan(events.indexOf('match.fire'));
+    });
+
+    test('a double-tap on FIRE sends exactly one match.fire', () => {
+      const { scene, root, sent } = setup(undefined, 'current');
+      scene.tick(performance.now());
+      const fire = root.querySelector<HTMLButtonElement>('[data-fire]')!;
+      for (const id of [1, 2, 3]) {
+        fire.dispatchEvent(pointer('pointerdown', { id }));
+        fire.dispatchEvent(pointer('pointerup', { id }));
+      }
+      key('keydown', 'Space');
+      key('keyup', 'Space');
+      expect(sent('match.fire')).toHaveLength(1);
+    });
+
+    test('nothing is sent when it is not my turn, or before my turn has started', () => {
+      const other = setup(undefined, 'other');
+      other.scene.tick(performance.now());
+      key('keydown', 'ArrowRight');
+      key('keydown', 'Space');
+      key('keyup', 'Space');
+      key('keydown', 'Digit2');
+      expect(other.sent()).toEqual([]);
+      key('keyup', 'ArrowRight');
+      other.scene.dispose();
+
+      const { scene, match, sent } = setup(undefined, 'current');
+      // The server says the turn starts in 2 s (the last shot is still landing).
+      const t = match.snapshot().turn!;
+      scene.onTurn({ ...t, startsAt: t.startsAt + 2000, deadline: t.deadline + 2000, serverNow: t.startsAt });
+      scene.tick(performance.now());
+      key('keydown', 'Space');
+      key('keyup', 'Space');
+      expect(sent()).toEqual([]);
+    });
+
+    test('my walk is predicted at once, ahead of the server', () => {
+      const { scene, root, sent } = setup(undefined, 'current');
+      const now = performance.now();
+      scene.tick(now);
+      const gauge = () => root.querySelector<HTMLElement>('.hud-move-fill')!.style.width;
+      expect(gauge()).toBe('100%');
+      key('keydown', 'ArrowRight');
+      for (let i = 1; i <= 30; i++) scene.tick(now + i * (1000 / 60));
+      scene.tick(now + 600); // HUD refresh
+      expect(sent('match.move')).toHaveLength(1);
+      // No match.walk has come back, yet the gauge (and the cat) moved: ~30 of 120 units.
+      expect(parseFloat(gauge())).toBeLessThan(80);
+      key('keyup', 'ArrowRight');
+    });
+
+    test('my aim guide is drawn on my turn only', () => {
+      const mineScene = setup(undefined, 'current');
+      mineScene.scene.tick(performance.now());
+      expect(canvasCalls.at(-1)).toContain('setLineDash');
+      mineScene.scene.dispose();
+      setup(undefined, 'other').scene.tick(performance.now());
+      expect(canvasCalls.at(-1)).not.toContain('setLineDash');
+    });
+  });
+
+  describe('camera free look', () => {
+    test('a pan holds the camera until the next shot', () => {
+      const { scene, fire } = setup();
+      const now = performance.now();
+      for (let i = 0; i < 300; i++) scene.tick(now + i * 16); // settle on the first cat
+      const settled = { ...cam(scene) };
+      const canvas = document.querySelector('canvas')!;
+      canvas.dispatchEvent(pointer('pointerdown', { x: 400, y: 300, kind: 'mouse' }));
+      window.dispatchEvent(pointer('pointermove', { x: 300, y: 380, kind: 'mouse' }));
+      window.dispatchEvent(pointer('pointerup', { x: 300, y: 380, kind: 'mouse' }));
+      const panned = { ...cam(scene) };
+      // The world moved with the mouse (as far as the map edges allow).
+      const z = settled.zoom;
+      const want = clampCamera({ x: settled.x + 100 / z, y: settled.y - 80 / z, zoom: z }, window.innerWidth, window.innerHeight, 2400, 1200);
+      expect(panned.x).toBeCloseTo(want.x);
+      expect(panned.y).toBeCloseTo(want.y);
+      expect(Math.hypot(panned.x - settled.x, panned.y - settled.y)).toBeGreaterThan(10);
+      for (let i = 300; i < 400; i++) scene.tick(now + i * 16);
+      expect(cam(scene).x).toBeCloseTo(panned.x); // not pulled back
+      expect(cam(scene).y).toBeCloseTo(panned.y);
+      // A shot: follow again.
+      scene.onShot(fire(70).msg);
+      for (let i = 400; i < 420; i++) scene.tick(now + i * 16);
+      expect(Math.hypot(cam(scene).x - panned.x, cam(scene).y - panned.y)).toBeGreaterThan(1);
+    });
+
+    test('the wheel zooms about the pointer; the zoom survives a resize; Recenter undoes it', () => {
+      const { scene, root } = setup();
+      const now = performance.now();
+      for (let i = 0; i < 300; i++) scene.tick(now + i * 16);
+      const before = { ...cam(scene) };
+      const view = { w: window.innerWidth, h: window.innerHeight };
+      const at = { x: view.w * 0.7, y: view.h * 0.4 };
+      const world = screenToWorld(before, view.w, view.h, at);
+      const canvas = root.querySelector('canvas')!;
+      canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: -200, clientX: at.x, clientY: at.y, bubbles: true, cancelable: true }));
+      const zoomed = { ...cam(scene) };
+      expect(zoomed.zoom).toBeGreaterThan(before.zoom);
+      const still = screenToWorld(zoomed, view.w, view.h, at);
+      expect(still.x).toBeCloseTo(world.x);
+      expect(still.y).toBeCloseTo(world.y);
+      window.dispatchEvent(new Event('resize'));
+      for (let i = 300; i < 400; i++) scene.tick(now + i * 16);
+      expect(cam(scene).zoom).toBeCloseTo(zoomed.zoom);
+      const recenter = root.querySelector<HTMLButtonElement>('.hud-recenter')!;
+      expect(recenter.hidden).toBe(false);
+      recenter.click();
+      for (let i = 400; i < 700; i++) scene.tick(now + i * 16);
+      expect(cam(scene).zoom).toBeCloseTo(before.zoom, 3);
+      expect(recenter.hidden).toBe(true);
+    });
   });
 
   test('a resume replays every terrain change of the snapshot, in order', () => {

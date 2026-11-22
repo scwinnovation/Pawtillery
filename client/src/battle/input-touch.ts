@@ -1,0 +1,174 @@
+/**
+ * Touch controls, "drag to aim" (spec 5.10): on the battlefield a touch within 70 px of the
+ * yellow aim handle drags the aim (a second finger turns that into a pinch); anywhere else one
+ * finger pans and two fingers pinch-zoom.
+ * HUD buttons: ◀ ▶ walk while held, FIRE charges while held and fires on release, S1/S2/SS and
+ * the item bar are taps (these work with a mouse too).
+ *
+ * Every HUD control is handled by one delegated listener per event type on the HUD root, so
+ * buttons the HUD rebuilds (the item bar) need no rewiring. Mouse pointers on the battlefield
+ * belong to the keyboard controller (wheel zoom, drag pan).
+ */
+import type { ShotSlot, Vec2 } from '@paw/shared';
+import { HANDLE_GRAB_PX, angleFromDrag } from './aim';
+import type { InputSink } from './controls';
+
+/** Where the aim is on screen (CSS px from the canvas's top-left): the barrel pivot and the handle. */
+export interface AimScreen { pivot: Vec2; handle: Vec2 }
+
+type Hold = { kind: 'walk'; el: HTMLElement } | { kind: 'fire'; el: HTMLElement };
+
+const dist = (a: Vec2, b: Vec2): number => Math.hypot(a.x - b.x, a.y - b.y);
+const mid = (a: Vec2, b: Vec2): Vec2 => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+
+function capture(el: Element, id: number): void {
+  try {
+    el.setPointerCapture?.(id);
+  } catch {
+    // The pointer is already gone.
+  }
+}
+
+export function installTouch(
+  sink: InputSink,
+  canvas: HTMLCanvasElement,
+  hudRoot: HTMLElement,
+  getAim: () => AimScreen | null,
+): () => void {
+  // ---- the battlefield ----
+  /** Fingers down for panning and pinching, by pointer id. */
+  const fingers = new Map<number, Vec2>();
+  /** The finger on the aim handle, and where it is. */
+  let aimId: number | null = null;
+  let aimAt: Vec2 = { x: 0, y: 0 };
+
+  const at = (e: PointerEvent): Vec2 => {
+    const r = canvas.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const dragAim = (p: Vec2) => {
+    const aim = sink.aim();
+    const screen = getAim();
+    if (!aim || !screen) return;
+    const r = angleFromDrag(screen.pivot, p, aim.facing, aim.min, aim.max);
+    if (r.facing !== aim.facing) sink.face(r.facing);
+    sink.setAngle(r.angle);
+  };
+
+  const onDown = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse') return;
+    const p = at(e);
+    if (aimId !== null) {
+      // A second finger: that was the start of a pinch near my cat, not an aim.
+      fingers.set(aimId, aimAt);
+      aimId = null;
+    } else if (fingers.size === 0) {
+      const aim = getAim();
+      if (aim && dist(p, aim.handle) <= HANDLE_GRAB_PX) {
+        // Grabbed; the aim follows once the finger moves.
+        aimId = e.pointerId;
+        aimAt = p;
+        capture(canvas, e.pointerId);
+        return;
+      }
+    }
+    if (fingers.size >= 2) return;
+    fingers.set(e.pointerId, p);
+    capture(canvas, e.pointerId);
+  };
+
+  const onMove = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse') return;
+    const p = at(e);
+    if (e.pointerId === aimId) {
+      aimAt = p;
+      return dragAim(p);
+    }
+    const last = fingers.get(e.pointerId);
+    if (!last) return;
+    if (fingers.size === 1) {
+      fingers.set(e.pointerId, p);
+      if (p.x !== last.x || p.y !== last.y) sink.pan(p.x - last.x, p.y - last.y);
+      return;
+    }
+    // Pinch: the midpoint pans, the spread zooms about it.
+    const [a, b] = [...fingers.values()] as [Vec2, Vec2];
+    const before = { mid: mid(a, b), d: dist(a, b) };
+    fingers.set(e.pointerId, p);
+    const [a2, b2] = [...fingers.values()] as [Vec2, Vec2];
+    const m = mid(a2, b2);
+    const d = dist(a2, b2);
+    if (m.x !== before.mid.x || m.y !== before.mid.y) sink.pan(m.x - before.mid.x, m.y - before.mid.y);
+    if (before.d > 0 && d > 0 && d !== before.d) sink.zoom(d / before.d, m);
+  };
+
+  const onUp = (e: PointerEvent) => {
+    if (e.pointerId === aimId) aimId = null;
+    fingers.delete(e.pointerId);
+  };
+
+  // ---- the HUD ----
+  const holds = new Map<number, Hold>();
+
+  const release = (e: PointerEvent, cancelled: boolean) => {
+    const hold = holds.get(e.pointerId);
+    if (!hold) return;
+    holds.delete(e.pointerId);
+    hold.el.classList.remove('held');
+    if (hold.kind === 'walk') sink.move(0);
+    else if (cancelled) sink.chargeCancel();
+    else sink.chargeRelease();
+  };
+
+  const onHudDown = (e: PointerEvent) => {
+    const el = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-walk], [data-fire]') : null;
+    if (!el || holds.has(e.pointerId)) return;
+    e.preventDefault(); // no focus, no emulated mouse events
+    capture(el, e.pointerId);
+    el.classList.add('held');
+    if (el.dataset.walk !== undefined) {
+      holds.set(e.pointerId, { kind: 'walk', el });
+      sink.move(el.dataset.walk === '-1' ? -1 : 1);
+    } else {
+      holds.set(e.pointerId, { kind: 'fire', el });
+      sink.chargeStart();
+    }
+  };
+  const onHudUp = (e: PointerEvent) => release(e, false);
+  const onHudCancel = (e: PointerEvent) => release(e, true);
+
+  const onHudClick = (e: MouseEvent) => {
+    const el = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-slot], [data-item]') : null;
+    if (!el || (el as HTMLButtonElement).disabled) return;
+    // Clicked or tapped (not Enter): no focus left behind, so Space stays the fire key.
+    if (e.detail > 0) el.blur();
+    if (el.dataset.slot) sink.selectShot(el.dataset.slot as ShotSlot);
+    else if (el.dataset.item) sink.useItem(el.dataset.item as Parameters<InputSink['useItem']>[0]);
+  };
+
+  // A long press must not open the context menu over the battlefield or a held button.
+  const noMenu = (e: Event) => e.preventDefault();
+
+  const listeners: Array<[EventTarget, string, EventListener]> = [
+    [canvas, 'pointerdown', onDown as EventListener],
+    [canvas, 'pointermove', onMove as EventListener],
+    [canvas, 'pointerup', onUp as EventListener],
+    [canvas, 'pointercancel', onUp as EventListener],
+    [canvas, 'contextmenu', noMenu],
+    [hudRoot, 'pointerdown', onHudDown as EventListener],
+    [hudRoot, 'pointerup', onHudUp as EventListener],
+    [hudRoot, 'pointercancel', onHudCancel as EventListener],
+    // Capture lost without an up (the button was removed): nothing may stay held.
+    [hudRoot, 'lostpointercapture', onHudCancel as EventListener],
+    [hudRoot, 'click', onHudClick as EventListener],
+    [hudRoot, 'contextmenu', noMenu],
+  ];
+  for (const [t, type, fn] of listeners) t.addEventListener(type, fn);
+  return () => {
+    for (const [t, type, fn] of listeners) t.removeEventListener(type, fn);
+    for (const hold of holds.values()) hold.el.classList.remove('held');
+    holds.clear();
+    fingers.clear();
+    aimId = null;
+  };
+}

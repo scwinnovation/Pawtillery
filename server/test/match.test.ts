@@ -265,6 +265,25 @@ describe('match runner', () => {
     expect(all<MatchWalkMessage>(s.recOf(oth), 'match.walk')).toEqual(walks());
   });
 
+  test('a quick tap turns the cat in place without walking (spec 5.7)', async () => {
+    // Ticks far apart: the tap's move and stop both land before any walking happens.
+    const s = await setupMatch({ timing: { ...TIMING, turnMs: 5000, walkTickMs: 1000 } });
+    const cur = s.of(s.turn.catId);
+    const curId = cur.welcome.you.id;
+    const me = s.start.snapshot.cats.find((c) => c.id === curId)!;
+    const rec = s.recOf(cur);
+    const [a, b] = await Promise.all([cur.emit('match.move', { dir: -me.facing }), cur.emit('match.move', { dir: 0 })]);
+    expect([a, b]).toEqual([{ ok: true }, { ok: true }]);
+    const walks = all<MatchWalkMessage>(rec, 'match.walk');
+    expect(walks).toEqual([{ catId: curId, x: me.x, y: me.y, facing: -me.facing, moveLeft: MOVE_GAUGE }]);
+    // The shot leaves on the new side.
+    expect(await cur.emit('match.fire', { power: 50 })).toEqual({ ok: true });
+    const { payload: shot } = await waitEvent<MatchShotMessage>(rec, 'match.shot');
+    const launch = shot.events.find((e) => e.type === 'projectile')!;
+    const path = launch.type === 'projectile' ? launch.path : [];
+    expect(Math.sign(path[1]![0] - path[0]![0])).toBe(-me.facing);
+  });
+
   test('team chat reaches teammates only', async () => {
     const s = await setupMatch({ teamSize: 2, timing: { ...TIMING, graceMs: 5000 } });
     const [a, b, c, d] = s.clients as [TestClient, TestClient, TestClient, TestClient];

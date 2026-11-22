@@ -22,9 +22,7 @@ export function battleScreen(): Screen {
       const scene = new BattleScene(root, ctx, m.snapshot, m.serverNow);
       s.add(() => scene.dispose());
       // Handlers run only while mounted (the scope removes them on unmount).
-      const on = <A extends unknown[]>(fn: (...args: A) => void) => (...args: A) => {
-        if (s.alive) fn(...args);
-      };
+      const on = s.guard;
       s.add(listen(ctx.socket, 'match.turn', on((p) => scene.onTurn(p))));
       s.add(listen(ctx.socket, 'match.shot', on((p) => scene.onShot(p))));
       s.add(listen(ctx.socket, 'match.walk', on((p) => scene.onWalk(p))));
