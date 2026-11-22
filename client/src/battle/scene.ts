@@ -67,6 +67,10 @@ const LATE_SOUND_MS = 250;
 export interface SceneOptions {
   /** The match is over and everything has played out. Called once. */
   onResult?(result: MatchResult): void;
+  /** Wall-clock ms, for the server clock (default Date.now). */
+  now?: () => number;
+  /** Frame-time ms, the clock `tick` is driven by (default performance.now). */
+  perfNow?: () => number;
 }
 
 interface UnitView {
@@ -123,7 +127,9 @@ export class BattleScene {
   private readonly el: HTMLElement;
   private readonly canvas: HTMLCanvasElement;
   private readonly g: CanvasRenderingContext2D | null;
-  private readonly clock = new ServerClock();
+  private readonly clock: ServerClock;
+  /** Frame-time ms (performance.now unless injected). */
+  private readonly perfNow: () => number;
   private readonly meId: string | null;
   private readonly units: UnitView[];
   private readonly byId = new Map<string, UnitView>();
@@ -178,10 +184,13 @@ export class BattleScene {
     root: HTMLElement,
     private readonly ctx: AppContext,
     snapshot: MatchSnapshot,
-    serverNow = Date.now(),
+    serverNow?: number,
     private readonly opts: SceneOptions = {},
   ) {
-    this.clock.sync(serverNow);
+    const wallNow = opts.now ?? Date.now;
+    this.perfNow = opts.perfNow ?? (() => performance.now());
+    this.clock = new ServerClock(wallNow);
+    this.clock.sync(serverNow ?? wallNow());
     this.meId = ctx.me?.id ?? null;
     this.map = MAPS[snapshot.mapId];
     this.mirror = new MatchMirror(snapshot);
@@ -231,7 +240,7 @@ export class BattleScene {
         const u = this.mine();
         if (u) u.angleTarget = deg;
       },
-      walk: (dir) => this.predictor.setDir(dir, performance.now()),
+      walk: (dir) => this.predictor.setDir(dir, this.perfNow()),
       face: (dir) => {
         this.predictor.face(dir);
         const u = this.mine();
@@ -239,7 +248,7 @@ export class BattleScene {
       },
       pan: (dx, dy) => this.pan(dx, dy),
       zoom: (factor, at) => this.zoomAt(factor, at),
-    });
+    }, this.perfNow);
     this.s.add(() => this.controls.dispose());
     this.s.add(installKeyboard(this.controls, window));
     this.s.add(installTouch(this.controls, this.canvas, this.hud.el, () => this.aimScreen(this.cam)));
@@ -262,13 +271,13 @@ export class BattleScene {
     this.clock.sync(msg.serverNow);
     const { serverNow: _, ...turn } = msg;
     // The turn has already started: whatever is still animating is old news.
-    if (turn.startsAt <= this.clock.now()) this.fastForward(performance.now());
+    if (turn.startsAt <= this.clock.now()) this.fastForward(this.perfNow());
     this.mirror.onTurn(turn);
   }
 
   onShot(msg: MatchShotMessage): void {
     this.clock.sync(msg.serverNow);
-    const now = performance.now();
+    const now = this.perfNow();
     this.fastForward(now);
     const fired = this.mirror.turn;
     this.mirror.onShot(msg);
@@ -295,12 +304,12 @@ export class BattleScene {
     const p = this.predictor;
     if (p.cat && msg.catId === this.meId) {
       // My own walk is predicted: the server only corrects it (the frame applies the result).
-      p.onServer(msg, performance.now());
+      p.onServer(msg, this.perfNow());
       if (!p.walking) p.face(msg.facing);
       return;
     }
     // Server updates come every ~100 ms: glide between them.
-    this.moveTo(u, msg.x, msg.y, WALK_LERP_MS, false, performance.now());
+    this.moveTo(u, msg.x, msg.y, WALK_LERP_MS, false, this.perfNow());
     u.facing = msg.facing;
   }
 
@@ -347,7 +356,7 @@ export class BattleScene {
     this.el.remove();
   }
 
-  /** Advances the playback, camera and effects to `now` (performance.now() ms) and draws a frame. */
+  /** Advances the playback, camera and effects to `now` (`perfNow` ms: performance.now() unless injected) and draws a frame. */
   tick(now: number): void {
     const dt = this.lastNow ? Math.min(0.1, Math.max(0, now - this.lastNow) / 1000) : 0;
     this.lastNow = now;
@@ -389,7 +398,7 @@ export class BattleScene {
   private runEvents(events: ShotEvent[]): void {
     if (!events.length) return;
     const end = events.reduce((m, e) => Math.max(m, e.t), 0) + EVENTS_TAIL_MS;
-    this.extras.push({ pb: new Playback(events, end), start: performance.now() });
+    this.extras.push({ pb: new Playback(events, end), start: this.perfNow() });
   }
 
   private advance(now: number): void {

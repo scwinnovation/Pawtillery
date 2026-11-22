@@ -29,6 +29,9 @@ let cancel: { mock: { calls: unknown[] } };
 let canvasCalls: string[][];
 
 beforeEach(() => {
+  // Frames are driven by hand: freeze the wall clock and performance.now so the scene's playback
+  // anchor (performance.now() minus the server-clock elapsed time) is exactly the test's `now`.
+  vi.useFakeTimers({ toFake: ['Date', 'performance'] });
   document.body.textContent = '';
   canvasCalls = [];
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => {
@@ -42,6 +45,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -429,6 +433,25 @@ describe('BattleScene', () => {
       expect(play.mock.calls.at(-1)).toEqual(['explosion', 60 / 75]);
       scene.tick(now + 200);
       expect(play.mock.calls.slice(1).map((c) => c[0])).toEqual(['explosion', 'hit', 'meow', 'bounce', 'heal', 'teleport']);
+    });
+
+    test('the shot is anchored with the injected clocks: server time already elapsed counts', () => {
+      const { play, sound } = sfx();
+      let perf = 1000;
+      // The scene is built with serverNow = Date.now(): this wall clock puts the server 500 ms ahead.
+      let wall = Date.now() - 500;
+      const { scene, fire } = setup(undefined, 'p1', { sound, perfNow: () => perf, now: () => wall });
+      const { msg } = fire(70);
+      const events: ShotEvent[] = [{ t: 100, type: 'explosion', x: 1200, y: 600, radius: 60 }];
+      // The shot message arrives 100 ms later than that offset says: the clock eases 10% toward
+      // the new sample, so the shot counts as 90 ms in.
+      wall = msg.serverNow - 400;
+      scene.tick(perf);
+      scene.onShot({ ...msg, events, durationMs: 400 });
+      scene.tick((perf = 1000 + 5)); // 95 ms into the shot
+      expect(play.mock.calls.map((c) => c[0])).toEqual(['fire']);
+      scene.tick((perf = 1000 + 15)); // 105 ms
+      expect(play.mock.calls.map((c) => c[0])).toEqual(['fire', 'explosion']);
     });
 
     test('events that come due long after their time (a tab back from hiding) play silently', () => {
