@@ -9,7 +9,7 @@ export function createPlayerProfile(nickname: string, look: CatLook): PlayerProf
 export type Resume = 'lobby' | 'room' | 'match';
 
 export type HelloResult =
-  | { ok: true; profile: PlayerProfile; token: string; resume: Resume; replacedSocketId: string | null }
+  | { ok: true; profile: PlayerProfile; token: string; resume: Resume; resumed: boolean; replacedSocketId: string | null }
   | { ok: false; error: ErrorCode };
 
 interface Session {
@@ -24,7 +24,7 @@ export class PlayerRegistry {
   private byToken = new Map<string, Session>();
   private bySocketId = new Map<string, Session>();
 
-  constructor(private graceMs: number) {}
+  constructor(private graceMs: number, private maxSessions = 5000) {}
 
   hello(socketId: string, payload: unknown, now: number): HelloResult {
     if (typeof payload !== 'object' || payload === null) return { ok: false, error: 'bad-request' };
@@ -39,9 +39,10 @@ export class PlayerRegistry {
       existing.socketId = socketId;
       existing.disconnectedAt = null;
       this.bySocketId.set(socketId, existing);
-      return { ok: true, profile: existing.profile, token: existing.token, resume: 'lobby', replacedSocketId };
+      return { ok: true, profile: existing.profile, token: existing.token, resume: 'lobby', resumed: true, replacedSocketId };
     }
 
+    if (this.sessions.size >= this.maxSessions) return { ok: false, error: 'rate-limited' };
     const nickname = validateNickname(p.nickname);
     if (nickname === null) return { ok: false, error: 'nickname-invalid' };
     if (!isValidLook(p.look)) return { ok: false, error: 'bad-request' };
@@ -59,7 +60,7 @@ export class PlayerRegistry {
     this.sessions.set(session.profile.id, session);
     this.byToken.set(session.token, session);
     this.bySocketId.set(socketId, session);
-    return { ok: true, profile: session.profile, token: session.token, resume: 'lobby', replacedSocketId: null };
+    return { ok: true, profile: session.profile, token: session.token, resume: 'lobby', resumed: false, replacedSocketId: null };
   }
 
   /** Starts the grace period. Returns null if the socket had no (current) session. */

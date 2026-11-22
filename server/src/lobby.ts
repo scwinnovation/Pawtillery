@@ -47,7 +47,8 @@ export function createLobby(ctx: Ctx): Lobby {
       void socket.leave(LOBBY_ROOM);
     },
     register(socket) {
-      ctx.handle(socket, 'lobby.chat', (player, payload, ack) => {
+      ctx.handle(socket, 'lobby.chat', (player, payload, ack, sock) => {
+        if (!sock.rooms.has(LOBBY_ROOM)) return ack({ ok: false, error: 'bad-request' });
         const text = (payload as { text?: unknown } | null)?.text;
         if (typeof text !== 'string') return ack({ ok: false, error: 'bad-request' });
         const filtered = filterChat(text.slice(0, CHAT_MAX_LENGTH * 4));

@@ -1,11 +1,22 @@
 import { io, type Socket } from 'socket.io-client';
 import type { AckResult, ClientToServer, ServerToClient, WelcomeMessage, CatLook } from '@paw/shared';
-import { createGameServer, type GameServer } from '../src/app';
+import { createGameServer, type GameServer, type GameServerOptions } from '../src/app';
 import type { Timing } from '../src/app';
 
-export async function startTestServer(timing?: Partial<Timing>): Promise<{ url: string; close(): Promise<void> }> {
-  const server: GameServer = await createGameServer({ port: 0, timing });
-  return { url: `http://localhost:${server.port}`, close: () => server.close() };
+export interface TestServer { url: string; port: number; game: GameServer; close(): Promise<void> }
+
+/** Tests open many clients from one IP, so the hello limiter defaults to effectively off. */
+export async function startTestServer(
+  timing?: Partial<Timing>,
+  extra: Omit<GameServerOptions, 'port' | 'timing'> = {},
+): Promise<TestServer> {
+  const game = await createGameServer({
+    port: 0,
+    timing,
+    helloLimit: { capacity: 10000, refillPerSec: 10000 },
+    ...extra,
+  });
+  return { url: `http://localhost:${game.port}`, port: game.port, game, close: () => game.close() };
 }
 
 export const TEST_LOOK = { coat: 'orange', scarf: 'red' } as unknown as CatLook;

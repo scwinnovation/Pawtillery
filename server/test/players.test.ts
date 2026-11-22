@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import type { ChatMessage, LobbyStateMessage, WelcomeMessage } from '@paw/shared';
-import { closeAllClients, connectClient, connectRaw, startTestServer, TEST_LOOK } from './helpers';
+import { closeAllClients, connectClient, connectRaw, startTestServer, TEST_LOOK, type TestServer } from './helpers';
 
-let server: Awaited<ReturnType<typeof startTestServer>> | null = null;
+let server: TestServer | null = null;
 
 afterEach(async () => {
   closeAllClients();

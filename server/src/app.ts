@@ -1,6 +1,6 @@
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { existsSync, readFileSync, statSync } from 'node:fs';
-import { extname, join, normalize, resolve, sep } from 'node:path';
+import { createServer } from 'node:http';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { Server, type Socket } from 'socket.io';
 import {
   RateLimiter,
@@ -10,8 +10,9 @@ import {
   type ServerToClient,
   type WelcomeMessage,
 } from '@paw/shared';
-import { PlayerRegistry } from './players';
+import { PlayerRegistry, type Resume } from './players';
 import { createLobby } from './lobby';
+import { createStaticHandler } from './static';
 
 export interface Timing { turnMs: number; graceMs: number; walkTickMs: number; resultsMs: number }
 export const DEFAULT_TIMING: Timing = { turnMs: 20000, graceMs: 60000, walkTickMs: 50, resultsMs: 8000 };
@@ -33,8 +34,16 @@ export interface Ctx {
   now: () => number;
   chatLimiter: RateLimiter;
   intentLimiter: RateLimiter;
-  /** Run when a session's grace period lapses (modules add cleanup here). */
+  /** Per-IP limiter for `hello`. */
+  helloLimiter: RateLimiter;
+  /** Run when a session's grace period lapses (modules add cleanup here). Each runs isolated. */
   onExpire: Array<(player: PlayerProfile) => void>;
+  /** Run after a successful hello (fresh or resumed), once the socket has been placed. */
+  onHello: Array<(socket: GameSocket, player: PlayerProfile, info: HelloInfo) => void>;
+  /** Run when a player's current socket disconnects (grace period starts). */
+  onDisconnect: Array<(socket: GameSocket, player: PlayerProfile) => void>;
+  /** Decides where a hello'd player lands. Only 'lobby' joins the lobby room. Later tasks replace this. */
+  resolveResume: (player: PlayerProfile) => Resume;
   /**
    * Register a client event that needs a session. Guards a missing ack, resolves the player,
    * applies the intent limiter and never lets a handler throw.
@@ -42,12 +51,14 @@ export interface Ctx {
   handle(
     socket: GameSocket,
     event: Exclude<keyof ClientToServer, 'hello'>,
-    fn: (player: PlayerProfile, payload: unknown, ack: Ack) => void,
+    fn: (player: PlayerProfile, payload: unknown, ack: Ack, socket: GameSocket) => void,
     opts?: HandleOptions,
   ): void;
 }
 
-export interface GameServer { port: number; close(): Promise<void> }
+export interface HelloInfo { resumed: boolean; replacedSocketId: string | null; resume: Resume }
+
+export interface GameServer { port: number; ctx: Ctx; close(): Promise<void> }
 
 export interface GameServerOptions {
   port?: number;
@@ -55,56 +66,10 @@ export interface GameServerOptions {
   timing?: Partial<Timing>;
   seed?: () => number;
   now?: () => number;
-}
-
-const MIME: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.json': 'application/json; charset=utf-8',
-  '.woff2': 'font/woff2',
-};
-
-function serveStatic(root: string) {
-  const rootDir = resolve(root);
-  const send = (res: ServerResponse, file: string, head: boolean) => {
-    const body = readFileSync(file);
-    res.writeHead(200, {
-      'Content-Type': MIME[extname(file).toLowerCase()] ?? 'application/octet-stream',
-      'Content-Length': body.length,
-    });
-    res.end(head ? undefined : body);
-  };
-  return (req: IncomingMessage, res: ServerResponse) => {
-    const head = req.method === 'HEAD';
-    if (req.method !== 'GET' && !head) {
-      res.writeHead(405).end();
-      return;
-    }
-    let pathname: string;
-    try {
-      pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname);
-    } catch {
-      res.writeHead(400).end();
-      return;
-    }
-    if (pathname.includes('\0')) {
-      res.writeHead(400).end();
-      return;
-    }
-    const file = resolve(join(rootDir, normalize(pathname)));
-    if (file !== rootDir && !file.startsWith(rootDir + sep)) {
-      res.writeHead(403).end();
-      return;
-    }
-    if (existsSync(file) && statSync(file).isFile()) return send(res, file, head);
-    // SPA fallback for route-like paths; missing assets stay 404.
-    if (extname(pathname) === '') return send(res, join(rootDir, 'index.html'), head);
-    res.writeHead(404).end();
-  };
+  /** Per-IP token bucket for hello. Default 5 burst, 0.5/s. */
+  helloLimit?: { capacity: number; refillPerSec: number };
+  /** Cap on live plus in-grace sessions. Default 5000. */
+  maxSessions?: number;
 }
 
 export async function createGameServer(opts: GameServerOptions = {}): Promise<GameServer> {
@@ -112,14 +77,17 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
   const now = opts.now ?? Date.now;
 
   const staticHandler =
-    opts.staticDir && existsSync(join(opts.staticDir, 'index.html')) ? serveStatic(opts.staticDir) : null;
+    opts.staticDir && existsSync(join(opts.staticDir, 'index.html')) ? createStaticHandler(opts.staticDir) : null;
   const http = createServer((req, res) => {
     if (staticHandler) return staticHandler(req, res);
     res.writeHead(404).end();
   });
-  const io: GameIo = new Server(http, { cors: { origin: 'http://localhost:5173' } });
+  const io: GameIo = new Server(http, {
+    cors: { origin: 'http://localhost:5173' },
+    maxHttpBufferSize: 16 * 1024,
+  });
 
-  const registry = new PlayerRegistry(timing.graceMs);
+  const registry = new PlayerRegistry(timing.graceMs, opts.maxSessions ?? 5000);
   const ctx: Ctx = {
     io,
     registry,
@@ -128,7 +96,11 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
     now,
     chatLimiter: new RateLimiter(3, 1),
     intentLimiter: new RateLimiter(20, 10),
+    helloLimiter: new RateLimiter(opts.helloLimit?.capacity ?? 5, opts.helloLimit?.refillPerSec ?? 0.5),
     onExpire: [],
+    onHello: [],
+    onDisconnect: [],
+    resolveResume: () => 'lobby',
     handle(socket, event, fn, hopts = {}) {
       (socket as unknown as Socket).on(event, (payload: unknown, ack: unknown) => {
         if (typeof ack !== 'function') return;
@@ -139,7 +111,7 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
           if (hopts.intent && !ctx.intentLimiter.take(player.id, now())) {
             return reply({ ok: false, error: 'rate-limited' });
           }
-          fn(player, payload, reply);
+          fn(player, payload, reply, socket);
         } catch {
           reply({ ok: false, error: 'bad-request' });
         }
@@ -154,15 +126,27 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
       if (typeof ack !== 'function') return;
       const reply = ack as Ack;
       try {
+        if (!ctx.helloLimiter.take(socket.handshake.address, now())) {
+          return reply({ ok: false, error: 'rate-limited' });
+        }
         const r = registry.hello(socket.id, payload, now());
         if (!r.ok) return reply(r);
         if (r.replacedSocketId) io.sockets.sockets.get(r.replacedSocketId)?.disconnect(true);
-        lobby.join(socket);
-        const welcome: WelcomeMessage = { token: r.token, you: r.profile, resume: r.resume };
+        const resume = ctx.resolveResume(r.profile);
+        if (resume === 'lobby') lobby.join(socket);
+        const welcome: WelcomeMessage = { token: r.token, you: r.profile, resume };
         socket.emit('welcome', welcome);
         reply({ ok: true, value: welcome });
-        lobby.sendState(socket);
+        if (resume === 'lobby') lobby.sendState(socket);
         lobby.scheduleState();
+        const info: HelloInfo = { resumed: r.resumed, replacedSocketId: r.replacedSocketId, resume };
+        for (const fn of ctx.onHello) {
+          try {
+            fn(socket, r.profile, info);
+          } catch (err) {
+            console.error('onHello hook failed', err);
+          }
+        }
       } catch {
         reply({ ok: false, error: 'bad-request' });
       }
@@ -171,7 +155,16 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
     lobby.register(socket);
 
     socket.on('disconnect', () => {
-      if (registry.onDisconnect(socket.id, now())) lobby.scheduleState();
+      const player = registry.onDisconnect(socket.id, now());
+      if (!player) return;
+      for (const fn of ctx.onDisconnect) {
+        try {
+          fn(socket, player);
+        } catch (err) {
+          console.error('onDisconnect hook failed', err);
+        }
+      }
+      lobby.scheduleState();
     });
   });
 
@@ -179,7 +172,13 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
     for (const player of registry.expire(now())) {
       ctx.chatLimiter.delete(player.id);
       ctx.intentLimiter.delete(player.id);
-      for (const fn of ctx.onExpire) fn(player);
+      for (const fn of ctx.onExpire) {
+        try {
+          fn(player);
+        } catch (err) {
+          console.error('onExpire hook failed', err);
+        }
+      }
     }
   }, Math.min(1000, timing.graceMs / 2));
   sweep.unref();
@@ -193,6 +192,7 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
 
   return {
     port,
+    ctx,
     async close() {
       clearInterval(sweep);
       lobby.close();
