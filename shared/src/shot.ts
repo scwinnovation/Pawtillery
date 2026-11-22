@@ -75,10 +75,36 @@ export interface Projectile {
   event: Extract<ShotEvent, { type: 'projectile' }>;
   /** The age of the last path sample, so the final point is never pushed twice. */
   sampledAge: number;
+  /**
+   * Custom movement (e.g. roll, drill). When set, it replaces the ballistic step: it moves
+   * pos/vel itself and handles its own contacts (via findContact), explosions and finish.
+   * Clear it to return to ballistic flight. The loop still removes the projectile if it
+   * leaves the world, then calls onStep and samples the path as usual.
+   */
+  move?: Mover;
 }
 
-export interface Contact { kind: 'terrain' | 'cat'; catId?: string }
+export type Mover = (sim: Sim, proj: Projectile) => void;
+
+export interface Contact {
+  kind: 'terrain' | 'cat';
+  catId?: string;
+  /** The first sample that touched (inside the solid cell or the hitbox). */
+  at: Vec2;
+  /**
+   * The last sample before `at`, which touched nothing the sweep checks (or the segment start
+   * when the very first sample touched). A bounce can safely resume from here.
+   */
+  free: Vec2;
+}
 export type ContactResult = 'remove' | 'continue';
+
+export interface ContactOptions {
+  /** Pass through terrain (drilling): only cats can be contacted. */
+  ignoreTerrain?: boolean;
+  /** Cats that cannot be contacted (e.g. ones a drill already passed). */
+  ignoreCatIds?: ReadonlySet<string>;
+}
 
 export interface SpawnOptions {
   /** Start later than now (multi interval). The projectile event is emitted when it starts. */
@@ -284,7 +310,11 @@ function onStep(_sim: Sim, _proj: Projectile): void {
   // explode / multi: nothing per step.
 }
 
-/** Called when a normal projectile touches terrain or a cat (proj.pos is the contact point). */
+/**
+ * Called when a normal ballistic projectile touches terrain or a cat. proj.pos is hit.at.
+ * To keep going ('continue'), a behavior either changes vel and resumes from hit.free (bounce)
+ * or sets proj.move to take over movement (roll, drill).
+ */
 function onContact(sim: Sim, proj: Projectile, hit: Contact): ContactResult {
   switch (proj.weapon.behavior.kind) {
     // 'explode', 'multi', and (until Task 7) every other kind: explode on contact.
@@ -297,28 +327,31 @@ function onContact(sim: Sim, proj: Projectile, hit: Contact): ContactResult {
 // ---------------------------------------------------------------------------
 
 /**
- * Walks the segment from → proj.pos in ≤ 1-unit samples and returns the first contact,
- * moving proj.pos to it. A sample hits a cat inside its hitbox, or terrain solid at the rounded point.
+ * Walks the segment from → to in ≤ 1-unit samples (from itself is not tested) and returns the
+ * first contact, or null. A sample touches an alive cat inside its hitbox (checked first), or
+ * terrain solid at the rounded point. The shooter is skipped while the projectile is young.
+ * Does not move the projectile.
  */
-function findContact(sim: Sim, proj: Projectile, from: Vec2): Contact | null {
+export function findContact(
+  sim: Sim, proj: Projectile, from: Vec2, to: Vec2, opts: ContactOptions = {},
+): Contact | null {
   const { terrain, cats } = sim.ctx;
-  const to = proj.pos;
   const n = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y)));
   const shooterGrace = proj.age * SIM_DT < SHOOTER_GRACE_S;
+  let free = { x: from.x, y: from.y };
   for (let i = 1; i <= n; i++) {
-    const x = from.x + ((to.x - from.x) * i) / n;
-    const y = from.y + ((to.y - from.y) * i) / n;
-    let hit: Contact | null = null;
+    const at = { x: from.x + ((to.x - from.x) * i) / n, y: from.y + ((to.y - from.y) * i) / n };
     for (const cat of cats) {
-      if (!cat.alive || (shooterGrace && cat === sim.shooter)) continue;
+      if (!cat.alive || (shooterGrace && cat === sim.shooter) || opts.ignoreCatIds?.has(cat.id)) continue;
       const b = catHitbox(cat);
-      if (x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1) { hit = { kind: 'cat', catId: cat.id }; break; }
+      if (at.x >= b.x0 && at.x <= b.x1 && at.y >= b.y0 && at.y <= b.y1) {
+        return { kind: 'cat', catId: cat.id, at, free };
+      }
     }
-    if (!hit && terrain.isSolid(Math.round(x), Math.round(y))) hit = { kind: 'terrain' };
-    if (hit) {
-      proj.pos = { x, y };
-      return hit;
+    if (!opts.ignoreTerrain && terrain.isSolid(Math.round(at.x), Math.round(at.y))) {
+      return { kind: 'terrain', at, free };
     }
+    free = at;
   }
   return null;
 }
@@ -341,21 +374,28 @@ function contact(sim: Sim, proj: Projectile, hit: Contact): ContactResult {
   return onContact(sim, proj, hit);
 }
 
-/** One fixed step for one projectile: move, contact / out-of-world, behavior step, path sample. */
-function advance(sim: Sim, proj: Projectile): void {
-  const { terrain, wind } = sim.ctx;
-  proj.age += 1;
+/** Default movement: gravity + wind, then the first contact along the way. */
+function ballisticMove(sim: Sim, proj: Projectile): void {
   const from = { x: proj.pos.x, y: proj.pos.y };
-  stepBody(proj.pos, proj.vel, wind, proj, SIM_DT);
+  stepBody(proj.pos, proj.vel, sim.ctx.wind, proj, SIM_DT);
+  const hit = findContact(sim, proj, from, proj.pos);
+  if (!hit) return;
+  proj.pos = { x: hit.at.x, y: hit.at.y };
+  if (contact(sim, proj, hit) === 'remove') sim.finish(proj);
+}
 
-  const hit = findContact(sim, proj, from);
-  if (hit) {
-    if (contact(sim, proj, hit) === 'remove') sim.finish(proj);
-  } else if (isOutOfWorld(proj.pos, terrain.width, terrain.height)) {
+/** One fixed step for one projectile: move (ballistic or custom), out-of-world, behavior step, path sample. */
+function advance(sim: Sim, proj: Projectile): void {
+  const { terrain } = sim.ctx;
+  proj.age += 1;
+  if (proj.move) proj.move(sim, proj);
+  else ballisticMove(sim, proj);
+  if (proj.done) return;
+  if (isOutOfWorld(proj.pos, terrain.width, terrain.height)) {
     sim.finish(proj);
-  } else {
-    onStep(sim, proj);
+    return;
   }
+  onStep(sim, proj);
   if (!proj.done && proj.age % 2 === 0) sim.sample(proj);
 }
 
@@ -382,7 +422,8 @@ function launch(sim: Sim, input: ShotInput, teleport: boolean): void {
   });
 }
 
-function run(sim: Sim): void {
+/** Runs the current run's projectiles until none remain or MAX_SIM_SECONDS passes. */
+export function runSim(sim: Sim): void {
   while (sim.hasWork() && sim.step < MAX_STEPS) {
     sim.step += 1;
     for (const proj of [...sim.projectiles]) if (!proj.done) advance(sim, proj);
@@ -405,7 +446,7 @@ export function simulateShot(ctx: ShotContext, input: ShotInput): ShotOutcome {
   for (let r = 0; r < runs && shooter.alive; r++) {
     if (r > 0) sim.startRun(sim.endT + DOUBLE_GAP_MS);
     launch(sim, input, input.mods.teleport && r === 0);
-    run(sim);
+    runSim(sim);
   }
   return sim.outcome();
 }

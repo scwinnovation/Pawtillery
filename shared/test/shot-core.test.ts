@@ -1,9 +1,11 @@
 import { test, expect } from 'vitest';
 import { Terrain, MAT } from '../src/terrain';
 import { WEAPONS } from '../src/weapons';
-import { SIM_DT } from '../src/physics';
+import { SIM_DT, MAX_SIM_SECONDS } from '../src/physics';
 import { type CatState, type TeamId, catHitbox, settleCat } from '../src/cat';
-import { type ShotContext, type ShotEvent, type ShotInput, Sim, explode, simulateShot } from '../src/shot';
+import {
+  type ShotContext, type ShotEvent, type ShotInput, Sim, explode, findContact, runSim, simulateShot,
+} from '../src/shot';
 
 const W = 2400;
 const H = 1200;
@@ -329,4 +331,86 @@ test('multi spawns count projectiles with even spread and interval delays', () =
   const dots = ofType(out2.events, 'projectile');
   expect(dots.map((p) => [p.t, p.weapon])).toEqual([[0, 'double-dot'], [300, 'double-dot']]);
   expect(dots[1]!.path[1]).toEqual(dots[0]!.path[1]);
+});
+
+// --- Behavior seam (internal API for Task 7) ---
+
+test('seam: a custom mover replaces ballistic flight and can hand back to it', () => {
+  const ctx = makeCtx([makeCat('a', 'A', 300), makeCat('b', 'B', 2000)]);
+  const sim = new Sim(ctx, ctx.cats[0]!, false);
+  const proj = sim.spawn(WEAPONS.cannonball, { x: 1000, y: 500 }, { x: 0, y: 0 });
+  let calls = 0;
+  proj.move = (_sim, p) => {
+    calls++;
+    p.pos.x += 5; // no gravity, no stepBody
+    if (calls === 10) p.move = undefined;
+  };
+  runSim(sim);
+  expect(calls).toBe(10);
+  expect(proj.event.path.slice(0, 6)).toEqual([[1000, 500], [1010, 500], [1020, 500], [1030, 500], [1040, 500], [1050, 500]]);
+  // Back to ballistic: falls from rest straight onto the slab and explodes there.
+  expect(ofType(sim.events, 'explosion')).toEqual([expect.objectContaining({ x: 1050, y: GROUND })]);
+  expect(proj.done).toBe(true);
+});
+
+test('seam: a mover can pass through terrain and cats with findContact options', () => {
+  const ctx = makeCtx([makeCat('a', 'A', 300), makeCat('b', 'B', 1200)]);
+  const sim = new Sim(ctx, ctx.cats[0]!, false);
+  const proj = sim.spawn(WEAPONS.cannonball, { x: 1200, y: 700 }, { x: 0, y: 0 });
+  const passed: string[] = [];
+  const seen = new Set<string>();
+  proj.move = (s, p) => {
+    const from = { ...p.pos };
+    const to = { x: p.pos.x, y: p.pos.y + 20 };
+    for (let hit; (hit = findContact(s, p, from, to, { ignoreTerrain: true, ignoreCatIds: seen }));) {
+      seen.add(hit.catId!);
+      passed.push(hit.catId!);
+    }
+    p.pos = to;
+  };
+  runSim(sim);
+  expect(passed).toEqual(['b']);
+  expect(sim.events.map((e) => e.type)).toEqual(['projectile']); // no explosion, nothing carved
+  expect(proj.done).toBe(true);
+  expect(proj.event.path.at(-1)).toEqual([1200, 1260]); // removed once out of the world (below 1250)
+});
+
+test('seam: a contact reports the touching sample and the last free one', () => {
+  const ctx = makeCtx([makeCat('a', 'A', 300), makeCat('b', 'B', 1200)]);
+  const t = ctx.terrain;
+  const sim = new Sim(ctx, ctx.cats[0]!, false);
+  const proj = sim.spawn(WEAPONS.cannonball, { x: 500, y: 500 }, { x: 0, y: 0 });
+  const solid = (p: { x: number; y: number }) => t.isSolid(Math.round(p.x), Math.round(p.y));
+
+  for (const [from, to] of [[{ x: 500, y: 780 }, { x: 500, y: 830 }], [{ x: 600, y: 770 }, { x: 640, y: 815 }]] as const) {
+    const hit = findContact(sim, proj, from, to)!;
+    expect(hit.kind).toBe('terrain');
+    expect(solid(hit.at)).toBe(true);
+    expect(solid(hit.free)).toBe(false);
+    expect(Math.hypot(hit.at.x - hit.free.x, hit.at.y - hit.free.y)).toBeLessThanOrEqual(1);
+  }
+
+  // Cats are checked before terrain; free is outside the hitbox.
+  const seg = [{ x: 1150, y: 700 }, { x: 1200, y: 850 }] as const;
+  const cat = findContact(sim, proj, ...seg)!;
+  expect(cat).toMatchObject({ kind: 'cat', catId: 'b' });
+  expect(cat.free.x < 1170 || cat.free.y < 750).toBe(true);
+  expect(findContact(sim, proj, ...seg, { ignoreCatIds: new Set(['b']) })!.kind).toBe('terrain');
+  expect(findContact(sim, proj, ...seg, { ignoreCatIds: new Set(['b']), ignoreTerrain: true })).toBeNull();
+
+  // When the very first sample touches, free is the segment start.
+  expect(findContact(sim, proj, { x: 500, y: 799 }, { x: 500, y: 810 })!.free).toEqual({ x: 500, y: 799 });
+  // Probing never moves the projectile.
+  expect(proj.pos).toEqual({ x: 500, y: 500 });
+});
+
+test('runSim stops a projectile that never lands at MAX_SIM_SECONDS', () => {
+  const ctx = makeCtx([makeCat('a', 'A', 300), makeCat('b', 'B', 2000)]);
+  const sim = new Sim(ctx, ctx.cats[0]!, false);
+  const proj = sim.spawn(WEAPONS.cannonball, { x: 1000, y: 300 }, { x: 0, y: 0 }, { gravityFactor: 0, windFactor: 0 });
+  runSim(sim);
+  expect(proj.done).toBe(true);
+  expect(sim.step).toBe(Math.round(MAX_SIM_SECONDS / SIM_DT));
+  expect(proj.event.path).toHaveLength(Math.round(MAX_SIM_SECONDS / SIM_DT) / 2 + 1); // no duplicate final point
+  expect(sim.outcome().durationMs).toBe(MAX_SIM_SECONDS * 1000 + 600);
 });
