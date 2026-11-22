@@ -259,8 +259,13 @@ export class Match {
     return ok(this.endTurn(out.events, out.durationMs, now + out.durationMs));
   }
 
-  /** The turn ran out: the current cat gets +TIMEOUT_DELAY and the next turn starts now. */
-  timeout(now: number): TurnEnd {
+  /**
+   * The turn ran out (or is skipped): the current cat gets +TIMEOUT_DELAY and the next turn
+   * starts now. A no-op (null) before the turn has started, so a stale timer can't cut into the
+   * previous turn's animation; from `startsAt` on it works even before the deadline.
+   */
+  timeout(now: number): TurnEnd | null {
+    if (this.turn && now < this.turn.startsAt) return null;
     const cat = this.current();
     if (!cat) return { events: [], durationMs: 0, next: null, result: structuredClone(this.result) };
     cat.delay += TIMEOUT_DELAY;
@@ -284,7 +289,7 @@ export class Match {
     const w = checkWinner(this.cats);
     if (!w.over) return null;
     this.finish(w.winner);
-    return { events, durationMs: 0, next: null, result: structuredClone(this.result) };
+    return { events: structuredClone(events), durationMs: 0, next: null, result: structuredClone(this.result) };
   }
 
   /** Only flips the flag; the server decides what a disconnect means for timing. */
@@ -306,8 +311,12 @@ export class Match {
     return ok(cat);
   }
 
-  /** Ends the current turn: the match result, or the next turn starting at `startsAt`. */
-  private endTurn(events: ShotEvent[], durationMs: number, startsAt: number): TurnEnd {
+  /**
+   * Ends the current turn: the match result, or the next turn starting at `startsAt`. The events
+   * are cloned so callers can't alias the engine's terrainChanges history.
+   */
+  private endTurn(shotEvents: ShotEvent[], durationMs: number, startsAt: number): TurnEnd {
+    const events = structuredClone(shotEvents);
     const w = checkWinner(this.cats);
     if (w.over) {
       this.finish(w.winner);

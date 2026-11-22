@@ -82,15 +82,18 @@ export interface ClientToServer {
 // Server -> client payloads
 export interface WelcomeMessage { token: string; you: PlayerProfile; resume: 'lobby' | 'room' | 'match' }
 export interface LobbyStateMessage { rooms: RoomSummary[]; online: number }
-export interface MatchStartMessage { snapshot: MatchSnapshot }
-export interface MatchSnapshotMessage { snapshot: MatchSnapshot }
+// `serverNow` is the server clock when the message was sent: turn startsAt/deadline are
+// server-absolute ms, so clients compute remaining time from the offset.
+export interface MatchStartMessage { snapshot: MatchSnapshot; serverNow: number }
+export interface MatchSnapshotMessage { snapshot: MatchSnapshot; serverNow: number }
+export type MatchTurnMessage = TurnInfo & { serverNow: number };
 export interface MatchWalkMessage { catId: string; x: number; y: number; facing: -1 | 1; moveLeft: number }
 export interface MatchAngleMessage { catId: string; deg: number }
 export interface MatchSelectShotMessage { catId: string; slot: ShotSlot }
 export interface MatchItemMessage { catId: string; item: ItemId; events: ShotEvent[] }
 export interface MatchShotMessage {
   catId: string; slot: ShotSlot; angle: number; power: number;
-  events: ShotEvent[]; durationMs: number; next: TurnInfo | null;
+  events: ShotEvent[]; durationMs: number; next: TurnInfo | null; serverNow: number;
 }
 export interface MatchEventsMessage { events: ShotEvent[] }
 export type KickedMessage = Record<string, never>;
@@ -102,7 +105,7 @@ export interface ServerToClient {
   'room.state': (payload: RoomState | null) => void;
   'match.start': (payload: MatchStartMessage) => void;
   'match.snapshot': (payload: MatchSnapshotMessage) => void;
-  'match.turn': (payload: TurnInfo) => void;
+  'match.turn': (payload: MatchTurnMessage) => void;
   'match.walk': (payload: MatchWalkMessage) => void;
   'match.angle': (payload: MatchAngleMessage) => void;
   'match.selectShot': (payload: MatchSelectShotMessage) => void;

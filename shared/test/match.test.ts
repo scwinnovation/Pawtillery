@@ -363,14 +363,49 @@ describe('Match', () => {
     expect(cat(m, p).delay).toBe(before + TIMEOUT_DELAY);
     expect(cat(m, p).lastTurnIndex).toBe(1);
     expect(end).toEqual({ events: [], durationMs: 0, next: m.snapshot().turn, result: null });
-    expect(end.next).toMatchObject({ catId: q, turnNumber: 2, startsAt: 20_000, deadline: 20_000 + TURN_MS });
+    expect(end!.next).toMatchObject({ catId: q, turnNumber: 2, startsAt: 20_000, deadline: 20_000 + TURN_MS });
     expect(m.snapshot()).toMatchObject({ moveLeft: MOVE_GAUGE, selectedSlot: 's1', itemUsedThisTurn: null });
     // A new wind is rolled from the match RNG every turn.
     const rng = createRng(1);
     randInt(rng, 0, START_DELAY_MAX);
     randInt(rng, 0, START_DELAY_MAX);
     rollWind(rng);
-    expect(end.next!.wind).toEqual(rollWind(rng));
+    expect(end!.next!.wind).toEqual(rollWind(rng));
+  });
+
+  test('timeout before the turn starts is a no-op; from startsAt it works even before the deadline', () => {
+    const m = new Match(cfg, 0);
+    const r = m.fire(current(m), 60, 0);
+    if (!r.ok) throw new Error(r.error);
+    const next = r.value.next!;
+    expect(next.startsAt).toBeGreaterThan(0);
+    const before = m.snapshot();
+    // A stale timer firing during the shot animation.
+    expect(m.timeout(next.startsAt - 1)).toBeNull();
+    expect(m.snapshot()).toEqual(before);
+    // At startsAt (well before the deadline) the turn can be skipped.
+    const end = m.timeout(next.startsAt);
+    expect(end).toMatchObject({ events: [], durationMs: 0, result: null });
+    expect(end!.next).toMatchObject({ turnNumber: next.turnNumber + 1, startsAt: next.startsAt });
+    expect(cat(m, next.catId).delay).toBe(before.cats.find((c) => c.id === next.catId)!.delay + TIMEOUT_DELAY);
+  });
+
+  test('TurnEnd events are copies: mutating them does not touch the terrain history', () => {
+    const m = new Match(cfg4, 0);
+    const r = m.fire(current(m), 60, 0);
+    if (!r.ok) throw new Error(r.error);
+    const terrainEvents = r.value.events.filter((e) => e.type === 'terrain');
+    expect(terrainEvents.length).toBeGreaterThan(0);
+    const history = m.snapshot().terrainChanges;
+    for (const e of terrainEvents) Object.assign(e.change, { x: -999 });
+    expect(m.snapshot().terrainChanges).toEqual(history);
+
+    // Off-turn forfeit that ends the match returns its own copy too.
+    const solo = new Match(cfg, 0);
+    const end = solo.forfeit(other(solo), 0)!;
+    end.events.push({ t: 0, type: 'death', catId: 'x', cause: 'void' });
+    end.result!.players.length = 0;
+    expect(solo.snapshot().result!.players).toHaveLength(2);
   });
 
   test('walk deducts the move gauge and can only turn when it is empty', () => {
