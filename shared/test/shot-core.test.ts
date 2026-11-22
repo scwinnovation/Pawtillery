@@ -2,7 +2,7 @@ import { test, expect } from 'vitest';
 import { MAT } from '../src/terrain';
 import { WEAPONS } from '../src/weapons';
 import { SIM_DT, MAX_SIM_SECONDS } from '../src/physics';
-import { type CatState, catHitbox, settleCat } from '../src/cat';
+import { type CatState, CAT_COLLISION_HEIGHT, catCollisionBox, catHitbox, settleCat } from '../src/cat';
 import { Sim, explode, findContact, runSim, simulateShot } from '../src/shot';
 import { GROUND, SLAB, input, makeCat, makeCtx, ofType, scanPower } from './shot-helpers';
 
@@ -20,6 +20,23 @@ test('cat hitbox is 60 × 50 with feet at bottom center; settleCat drops to the 
   off.y = 500;
   expect(settleCat(off, t)).toEqual({ fromY: 500, toY: null });
   expect(off.y).toBe(500);
+});
+
+test('projectiles collide with the taller collision box, so shells hit the head', () => {
+  const c = makeCat('b', 'B', 1000);
+  const ctx = makeCtx([makeCat('a', 'A', 200), c]); // settles both onto the ground
+  expect(c.y).toBe(GROUND);
+  expect(CAT_COLLISION_HEIGHT).toBe(105);
+  expect(catCollisionBox(c)).toEqual({ x0: 970, y0: GROUND - 105, x1: 1030, y1: GROUND });
+  // Hull hitbox unchanged (walking, settling and the damage centre use it).
+  expect(catHitbox(c)).toEqual({ x0: 970, y0: GROUND - 50, x1: 1030, y1: GROUND });
+
+  // A flat shot at head height (above the 50-tall hull, inside the 105-tall box) hits the cat.
+  const sim = new Sim(ctx, ctx.cats[0]!, false);
+  const head = findContact(sim, { x: 900, y: GROUND - 80 }, { x: 1100, y: GROUND - 80 });
+  expect(head).toMatchObject({ kind: 'cat', catId: 'b', at: { x: 970, y: GROUND - 80 } });
+  // Just over the box it flies past.
+  expect(findContact(sim, { x: 900, y: GROUND - 106 }, { x: 1100, y: GROUND - 106 })).toBeNull();
 });
 
 test('cannonball direct hit deals 300 and carves a crater', () => {

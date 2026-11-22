@@ -40,6 +40,21 @@ export function catHitbox(cat: Pick<CatState, 'x' | 'y'>): { x0: number; y0: num
 }
 
 /**
+ * How far above the feet projectiles can hit a cat. The drawn unit's head reaches about 107 world
+ * units up (ear tips about 118), so shells stop at the head instead of passing through it.
+ */
+export const CAT_COLLISION_HEIGHT = 105;
+
+/**
+ * The box projectiles collide with (contact, drill pass, zap column): the hull hitbox's width,
+ * extended up to cover the cat's head. Walking, settling and the damage-distance centre keep
+ * using `catHitbox` (60×50).
+ */
+export function catCollisionBox(cat: Pick<CatState, 'x' | 'y'>): { x0: number; y0: number; x1: number; y1: number } {
+  return { x0: cat.x - CAT_WIDTH / 2, y0: cat.y - CAT_COLLISION_HEIGHT, x1: cat.x + CAT_WIDTH / 2, y1: cat.y };
+}
+
+/**
  * Drops the cat onto the first surface at or below the top of its hitbox.
  * `toY === null` means nothing is below (the void): y is left unchanged and the caller kills the cat.
  */

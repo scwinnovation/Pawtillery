@@ -2,7 +2,7 @@ import { test, expect } from 'vitest';
 import { MAT, type Terrain } from '../src/terrain';
 import { WEAPONS, type WeaponDef } from '../src/weapons';
 import type { Vec2 } from '../src/math';
-import { type CatState } from '../src/cat';
+import { type CatState, CAT_COLLISION_HEIGHT } from '../src/cat';
 import { type ShotContext, Sim, runSim, simulateShot } from '../src/shot';
 import { GROUND, SLAB, input, makeCat, makeCtx, ofType } from './shot-helpers';
 
@@ -279,7 +279,11 @@ test('drill stops at hard terrain', () => {
   expect(lx!.y).toBeLessThanOrEqual(630);
 });
 
-/** Cat b stands at x 1000 at the bottom of a narrow pit (feet 880); dirt fills its hitbox sides. */
+/**
+ * Cat b stands at x 1000 at the bottom of a narrow pit (feet 880); dirt fills its hitbox sides.
+ * Its collision box (x 970–1030) reaches above the ground, so drills run down at x 968, just
+ * outside it, and only their tunnel circles (r 14) reach into it underground.
+ */
 function pitCtx(): ShotContext {
   const t = slabWith(rect(995, GROUND, 1005, 880, MAT.Empty));
   return makeCtx([far(), makeCat('b', 'B', 1000)], t);
@@ -289,11 +293,11 @@ test('deep drill damages cats it passes', () => {
   const ctx = pitCtx();
   const b = ctx.cats[1]!;
   expect(b.y).toBe(880);
-  // Straight down at x 980: dirt from 800, through b's hitbox (830–880), to 940.
-  const sim = fire(ctx, WEAPONS['deep-drill'], { x: 980, y: 790 }, { x: 0, y: 400 });
+  // Straight down at x 968: dirt from 800, beside b's hitbox (830–880), to 940.
+  const sim = fire(ctx, WEAPONS['deep-drill'], { x: 968, y: 790 }, { x: 0, y: 400 });
   const blasts = ofType(sim.events, 'explosion');
   expect(blasts).toHaveLength(1);
-  expect(blasts[0]!.x).toBe(980);
+  expect(blasts[0]!.x).toBe(968);
   expect(blasts[0]!.y).toBeGreaterThanOrEqual(938);
   expect(blasts[0]!.y).toBeLessThanOrEqual(941);
   // passDamage once (not once per unit inside the hitbox), not direct; the end blast is out of reach.
@@ -304,11 +308,11 @@ test('deep drill damages cats it passes', () => {
   expect(sim.dealtToEnemies).toBe(120);
 
   // Power claw scales the pass damage.
-  const claw = fire(pitCtx(), WEAPONS['deep-drill'], { x: 980, y: 790 }, { x: 0, y: 400 }, { powerClaw: true });
+  const claw = fire(pitCtx(), WEAPONS['deep-drill'], { x: 968, y: 790 }, { x: 0, y: 400 }, { powerClaw: true });
   expect(ofType(claw.events, 'damage').map((d) => d.amount)).toEqual([150]);
 
-  // drill-bit has no pass damage: the same path (60 units, ends at 860 inside the hitbox) only splashes.
-  const bit = fire(pitCtx(), WEAPONS['drill-bit'], { x: 980, y: 790 }, { x: 0, y: 400 });
+  // drill-bit has no pass damage: the same path (60 units, ends at 860 beside the hitbox) only splashes.
+  const bit = fire(pitCtx(), WEAPONS['drill-bit'], { x: 968, y: 790 }, { x: 0, y: 400 });
   expect(ofType(bit.events, 'damage')).toEqual([expect.objectContaining({ catId: 'b', direct: false })]);
   expect(ofType(bit.events, 'explosion')).toHaveLength(1);
 });
@@ -345,7 +349,7 @@ test('a drill that never touches terrain explodes on its first cat', () => {
   const sim = fire(ctx, WEAPONS['drill-bit'], { x: 1500, y: 650 }, { x: 0, y: 100 });
   const [ex] = ofType(sim.events, 'explosion');
   expect(ofType(sim.events, 'explosion')).toHaveLength(1);
-  expect([GROUND - 50, GROUND - 49]).toContain(ex!.y); // the hitbox top
+  expect([GROUND - CAT_COLLISION_HEIGHT, GROUND - CAT_COLLISION_HEIGHT + 1]).toContain(ex!.y); // the collision box top
   expect(ofType(sim.events, 'damage')).toEqual([expect.objectContaining({ catId: 'b', amount: 276, direct: true })]); // 230 × 1.2
   expect(sim.terrainChanges).toEqual([{ kind: 'circle', x: 1500, y: ex!.y, r: 36 }]);
 });
@@ -353,22 +357,24 @@ test('a drill that never touches terrain explodes on its first cat', () => {
 // --- zap --------------------------------------------------------------------
 
 /**
- * Under x 1000: dirt from 800, cave 1 (830–860, b stands on its dirt floor), cave 2 (870–900,
- * c stands on hard at 900–920), then dirt, cave 3 (950–1000, d stands on its dirt floor).
- * The hard floor is 100 below the surface, inside the 120-unit shaft depth.
+ * Under x 1000: dirt from 800, then a cave (815–910) deep enough that the cats' collision boxes
+ * (105 tall) stay underground. b stands on its dirt floor at 910; c, a step further right, stands
+ * on the hard layer at 920–940, so its box top is 10 lower than b's. Below the hard layer, dirt,
+ * then cave 3 (960–1080, d stands on its dirt floor). The hard layer is 120 below the surface,
+ * the full shaft depth.
  */
 function zapWorld(): { ctx: ShotContext; t: Terrain; b: CatState; c: CatState; d: CatState } {
   const t = slabWith(
-    rect(940, 830, 1060, 860, MAT.Empty),
-    rect(940, 870, 1060, 900, MAT.Empty),
-    rect(900, 900, 1100, 920, MAT.Hard),
-    rect(940, 950, 1060, 1000, MAT.Empty),
+    rect(940, 815, 1060, 910, MAT.Empty),
+    rect(1005, 910, 1060, 920, MAT.Empty),
+    rect(900, 920, 1100, 940, MAT.Hard),
+    rect(940, 960, 1060, 1080, MAT.Empty),
   );
   const b = makeCat('b', 'B', 1000);
   const c = makeCat('c', 'B', 1010);
   const d = makeCat('d', 'B', 995);
   const ctx = makeCtx([far(), b, c, d], t);
-  b.y = 860; c.y = 900; d.y = 1000; // place them in their caves (settle drops from the hitbox top)
+  b.y = 910; c.y = 920; d.y = 1080; // place them in their caves (settle drops from the hitbox top)
   return { ctx, t, b, c, d };
 }
 
@@ -378,22 +384,23 @@ test('zap carves a shaft that stops at hard and strikes the first cat below', ()
   const kinds = sim.events.map((e) => e.type);
   expect(kinds).toEqual(['projectile', 'strike', 'terrain', 'damage', 'fall']);
   const [strike] = ofType(sim.events, 'strike');
-  expect(strike).toMatchObject({ x: 1000, fromY: GROUND, toY: 900 });
-  expect(sim.terrainChanges).toEqual([{ kind: 'column', x: 1000, halfWidth: 12, fromY: GROUND, toY: 900 }]);
+  expect(strike).toMatchObject({ x: 1000, fromY: GROUND, toY: 920 });
+  expect(sim.terrainChanges).toEqual([{ kind: 'column', x: 1000, halfWidth: 12, fromY: GROUND, toY: 920 }]);
   // The shaft is open down to the hard floor, which is untouched.
-  for (let y = GROUND; y < 900; y++) {
+  for (let y = GROUND; y < 920; y++) {
     expect(t.get(988, y)).toBe(MAT.Empty);
     expect(t.get(1012, y)).toBe(MAT.Empty);
   }
-  expect(t.get(1000, 900)).toBe(MAT.Hard);
-  expect(t.get(987, 865)).toBe(MAT.Dirt); // narrow: only halfWidth 12 either side
+  expect(t.get(1000, 920)).toBe(MAT.Hard);
+  expect(t.get(987, 805)).toBe(MAT.Dirt); // narrow: only halfWidth 12 either side
+  expect(t.get(987, 915)).toBe(MAT.Dirt);
   // b is the nearest cat below the impact; c (farther) and d (under the hard layer) are not hit.
   expect(ofType(sim.events, 'damage')).toEqual([expect.objectContaining({ catId: 'b', amount: 450, hpAfter: 550, direct: false })]);
   expect(c.hp).toBe(1000);
   expect(d.hp).toBe(1000);
   // b's floor was in the shaft: it falls to the hard floor.
-  expect(ofType(sim.events, 'fall')).toEqual([expect.objectContaining({ catId: 'b', fromY: 860, toY: 900 })]);
-  expect([b.hp, b.y]).toEqual([550, 900]);
+  expect(ofType(sim.events, 'fall')).toEqual([expect.objectContaining({ catId: 'b', fromY: 910, toY: 920 })]);
+  expect([b.hp, b.y]).toEqual([550, 920]);
   expect(ofType(sim.events, 'explosion')).toEqual([]);
 
   // A cat under the hard layer is out of the strike's reach even when it is the only one.
@@ -401,7 +408,7 @@ test('zap carves a shaft that stops at hard and strikes the first cat below', ()
   below.b.alive = false;
   below.c.alive = false;
   const miss = fire(below.ctx, WEAPONS.zap, { x: 1000, y: 790 }, { x: 0, y: 100 });
-  expect(ofType(miss.events, 'strike')).toEqual([expect.objectContaining({ toY: 900 })]);
+  expect(ofType(miss.events, 'strike')).toEqual([expect.objectContaining({ toY: 920 })]);
   expect(ofType(miss.events, 'damage')).toEqual([]);
   expect(below.d.hp).toBe(1000);
 
@@ -425,9 +432,9 @@ test('zap on a cat drops it into a pit, not the void', () => {
   // The slab is 300 thick, more than the 120 shaft.
   const ctx = makeCtx([far(), makeCat('e', 'B', 1500)]);
   const e = ctx.cats[1]!;
-  const hit = fire(ctx, WEAPONS.zap, { x: 1500, y: 700 }, { x: 0, y: 100 });
+  const hit = fire(ctx, WEAPONS.zap, { x: 1500, y: 650 }, { x: 0, y: 100 }); // from above the collision box
   const [s] = ofType(hit.events, 'strike');
-  expect([GROUND - 50, GROUND - 49]).toContain(s!.fromY); // landed on the hitbox top
+  expect([GROUND - CAT_COLLISION_HEIGHT, GROUND - CAT_COLLISION_HEIGHT + 1]).toContain(s!.fromY); // landed on the collision box top
   expect(s).toMatchObject({ x: 1500, toY: s!.fromY + 120 });
   // Struck directly (no direct-hit bonus), then it drops to the bottom of the shaft, alive.
   expect(ofType(hit.events, 'damage')).toEqual([expect.objectContaining({ catId: 'e', amount: 450, hpAfter: 550, direct: true })]);
@@ -468,10 +475,11 @@ test('teleport with a split weapon teleports to the first child landing; the oth
 });
 
 test('shooter grace counts from the run launch, so split children can hit the shooter', () => {
-  // The parent starts inside the shooter's hitbox (grace lets it out), peaks at 0.3 s just above
-  // the hitbox, and its children fall back into the shooter 0.2 s after they spawn.
+  // The parent starts inside the shooter's collision box, 15 below its top (grace lets it out:
+  // it rises 17.5 by 0.25 s), peaks at 0.3 s just above the box, and its children fall back into
+  // the shooter 0.2 s after they spawn.
   const ctx = makeCtx([makeCat('a', 'A', 1000), makeCat('b', 'B', 2200)]);
-  const sim = fire(ctx, WEAPONS.hairball, { x: 1000, y: 758 }, { x: 0, y: -120 });
+  const sim = fire(ctx, WEAPONS.hairball, { x: 1000, y: GROUND - CAT_COLLISION_HEIGHT + 15 }, { x: 0, y: -120 });
   const kids = ofType(sim.events, 'projectile').slice(1);
   expect(kids).toHaveLength(3);
   expect(kids[0]!.t).toBeGreaterThanOrEqual(290);

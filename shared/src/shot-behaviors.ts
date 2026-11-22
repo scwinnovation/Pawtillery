@@ -4,7 +4,7 @@ import type { Vec2 } from './math';
 import { MAT, type Material, type Terrain } from './terrain';
 import type { WeaponBehavior, WeaponDef } from './weapons';
 import { SIM_DT } from './physics';
-import { type CatState, CAT_HEIGHT, catHitbox } from './cat';
+import { type CatState, CAT_COLLISION_HEIGHT, catCollisionBox } from './cat';
 import {
   type Contact, type ContactResult, type Projectile, type Sim,
   applyDamage, explode, findContact,
@@ -182,9 +182,9 @@ function materialAt(terrain: Terrain, p: Vec2): Material {
   return terrain.get(Math.round(p.x), Math.round(p.y));
 }
 
-/** True when the circle (c, r) overlaps the cat's hitbox. */
+/** True when the circle (c, r) overlaps the cat's collision box. */
 function circleTouchesCat(c: Vec2, r: number, cat: CatState): boolean {
-  const h = catHitbox(cat);
+  const h = catCollisionBox(cat);
   const dx = c.x - Math.max(h.x0, Math.min(c.x, h.x1));
   const dy = c.y - Math.max(h.y0, Math.min(c.y, h.y1));
   return dx * dx + dy * dy <= r * r;
@@ -194,7 +194,7 @@ function circleTouchesCat(c: Vec2, r: number, cat: CatState): boolean {
  * On the first terrain contact, tunnels straight on at the contact speed, carving a circle every
  * DRILL_CARVE_EVERY units, until `length` units of dirt are drilled, a Hard cell is next, or it
  * exits into air after DRILL_MIN_BEFORE_EXIT units; then explodes. A cat counts as passed when
- * one of the tunnel circles overlaps its hitbox (checked as the tip reaches each circle's
+ * one of the tunnel circles overlaps its collision box (checked as the tip reaches each circle's
  * center); each passed cat takes passDamage once. A cat contact before any terrain explodes as usual.
  */
 export function drill(sim: Sim, proj: Projectile, hit: Contact, b: Behavior<'drill'>): ContactResult {
@@ -270,15 +270,16 @@ export function zap(sim: Sim, proj: Projectile, hit: Contact, b: Behavior<'zap'>
 }
 
 /**
- * The nearest (highest) alive cat whose hitbox spans x, with its top at or below y − CAT_HEIGHT
- * (so a cat the zap landed on counts) and no lower than toY (the strike stops at Hard).
+ * The nearest (highest) alive cat whose collision box spans x, with its top at or below
+ * y − CAT_COLLISION_HEIGHT (so a cat the zap landed on counts) and no lower than toY (the strike
+ * stops at Hard).
  */
 function struckCat(sim: Sim, x: number, y: number, toY: number): CatState | undefined {
   let best: { cat: CatState; top: number } | undefined;
   for (const cat of sim.ctx.cats) {
     if (!cat.alive) continue;
-    const h = catHitbox(cat);
-    if (x < h.x0 || x > h.x1 || h.y0 < y - CAT_HEIGHT || h.y0 > toY) continue;
+    const h = catCollisionBox(cat);
+    if (x < h.x0 || x > h.x1 || h.y0 < y - CAT_COLLISION_HEIGHT || h.y0 > toY) continue;
     if (!best || h.y0 < best.top) best = { cat, top: h.y0 };
   }
   return best?.cat;

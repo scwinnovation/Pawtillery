@@ -6,7 +6,7 @@ import {
   SIM_DT, MAX_SIM_SECONDS, type Wind,
   barrelTip, isOutOfWorld, launchVelocity, stepBody,
 } from './physics';
-import { type CatState, CAT_HEIGHT, catHitbox, settleCat } from './cat';
+import { type CatState, CAT_HEIGHT, catCollisionBox, settleCat } from './cat';
 import { bounce, drill, explodeOnContact, rainAtApex, roll, splitAtApex, zap } from './shot-behaviors';
 
 export type ShotEvent =
@@ -365,7 +365,7 @@ function onContact(sim: Sim, proj: Projectile, hit: Contact): ContactResult {
 
 /**
  * Walks the segment from → to in ≤ 1-unit samples (from itself is not tested) and returns the
- * first contact, or null. A sample touches an alive cat inside its hitbox (checked first), or
+ * first contact, or null. A sample touches an alive cat inside its collision box (checked first), or
  * terrain solid at the rounded point. The shooter is skipped during the run's launch grace.
  */
 export function findContact(sim: Sim, from: Vec2, to: Vec2, opts: ContactOptions = {}): Contact | null {
@@ -377,7 +377,7 @@ export function findContact(sim: Sim, from: Vec2, to: Vec2, opts: ContactOptions
     const at = { x: from.x + ((to.x - from.x) * i) / n, y: from.y + ((to.y - from.y) * i) / n };
     for (const cat of cats) {
       if (!cat.alive || (shooterGrace && cat === sim.shooter) || opts.ignoreCatIds?.has(cat.id)) continue;
-      const b = catHitbox(cat);
+      const b = catCollisionBox(cat);
       if (at.x >= b.x0 && at.x <= b.x1 && at.y >= b.y0 && at.y <= b.y1) {
         return { kind: 'cat', catId: cat.id, at, free };
       }
