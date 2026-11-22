@@ -304,6 +304,7 @@ describe('rooms', () => {
     const ctx = server.game.ctx;
     const removed: Array<[string, string, boolean]> = [];
     const closed: string[] = [];
+    const baseHooks = ctx.onRoomMemberRemoved.length;
     ctx.onRoomMemberRemoved.push(() => {
       throw new Error('boom');
     });
@@ -330,7 +331,7 @@ describe('rooms', () => {
     expect(closed).toEqual([]);
     await a.emit('room.leave', {});
     expect(closed).toEqual([id]);
-    expect(server.game.ctx.onRoomMemberRemoved.length).toBe(2);
+    expect(server.game.ctx.onRoomMemberRemoved.length).toBe(baseHooks + 2);
     errSpy.mockRestore();
   });
 

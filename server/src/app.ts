@@ -14,6 +14,7 @@ import { PlayerRegistry, type Resume } from './players';
 import { createLobby, type Lobby } from './lobby';
 import { createStaticHandler } from './static';
 import type { Room } from './room';
+import { createMatches, type Matches } from './matches';
 
 export interface Timing { turnMs: number; graceMs: number; walkTickMs: number; resultsMs: number }
 export const DEFAULT_TIMING: Timing = { turnMs: 20000, graceMs: 60000, walkTickMs: 50, resultsMs: 8000 };
@@ -53,6 +54,8 @@ export interface Ctx {
   onRoomClosed: Array<(room: Room) => void>;
   /** The lobby/rooms module (set once createLobby runs). */
   lobby?: Lobby;
+  /** The match runners (set once createMatches runs). */
+  matches?: Matches;
   /**
    * Register a client event that needs a session. Guards a missing ack, resolves the player,
    * applies the intent limiter and never lets a handler throw.
@@ -101,7 +104,8 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
     io,
     registry,
     timing,
-    seed: opts.seed ?? Math.random,
+    // A match seed: a uint32 (the engine's RNG truncates to one).
+    seed: opts.seed ?? (() => Math.floor(Math.random() * 0x1_0000_0000)),
     now,
     chatLimiter: new RateLimiter(3, 1),
     intentLimiter: new RateLimiter(20, 10),
@@ -132,6 +136,8 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
 
   const lobby = createLobby(ctx);
   ctx.lobby = lobby;
+  const matches = createMatches(ctx);
+  ctx.matches = matches;
 
   io.on('connection', (socket) => {
     (socket as unknown as Socket).on('hello', (payload: unknown, ack: unknown) => {
@@ -165,6 +171,7 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
     });
 
     lobby.register(socket);
+    matches.register(socket);
 
     socket.on('disconnect', () => {
       const player = registry.onDisconnect(socket.id, now());
@@ -207,6 +214,7 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
     ctx,
     async close() {
       clearInterval(sweep);
+      matches.close();
       lobby.close();
       await new Promise<void>((res) => void io.close(() => res()));
     },

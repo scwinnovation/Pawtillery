@@ -3,6 +3,9 @@ import type { AckResult, LobbyStateMessage, PlayerProfile, WelcomeMessage } from
 import { closeAllClients, connectClient, connectRaw, startTestServer, type TestServer } from './helpers';
 import type { GameSocket } from '../src/app';
 
+/** A session event no module registers, so these tests own its handler. */
+const TEST_EVENT = 'test.event' as never;
+
 let server: TestServer | null = null;
 
 afterEach(async () => {
@@ -30,39 +33,39 @@ describe('handler guards', () => {
   test('a throwing handler gets bad-request and the server keeps going', async () => {
     server = await startTestServer();
     server.game.ctx.io.on('connection', (socket) =>
-      server!.game.ctx.handle(socket, 'match.move', () => {
+      server!.game.ctx.handle(socket, TEST_EVENT, () => {
         throw new Error('boom');
       }),
     );
     const a = await connectClient(server.url, 'Alice');
-    expect(await a.emit('match.move', { dir: 1 })).toEqual({ ok: false, error: 'bad-request' });
+    expect(await a.emit(TEST_EVENT, { dir: 1 })).toEqual({ ok: false, error: 'bad-request' });
     expect((await a.emit('lobby.chat', { text: 'fine' })).ok).toBe(true);
   });
 
   test('intent limiter rate-limits the 21st rapid intent, per player', async () => {
     server = await startTestServer();
     server.game.ctx.io.on('connection', (socket) =>
-      server!.game.ctx.handle(socket, 'match.move', (_p, _payload, ack) => ack({ ok: true }), { intent: true }),
+      server!.game.ctx.handle(socket, TEST_EVENT, (_p, _payload, ack) => ack({ ok: true }), { intent: true }),
     );
     const a = await connectClient(server.url, 'Alice');
     const b = await connectClient(server.url, 'Bobby');
-    const results: AckResult[] = await Promise.all(Array.from({ length: 21 }, () => a.emit('match.move', { dir: 1 })));
+    const results: AckResult[] = await Promise.all(Array.from({ length: 21 }, () => a.emit(TEST_EVENT, { dir: 1 })));
     expect(results.slice(0, 20).every((r) => r.ok)).toBe(true);
     expect(results[20]).toEqual({ ok: false, error: 'rate-limited' });
-    expect((await b.emit('match.move', { dir: 1 })).ok).toBe(true);
+    expect((await b.emit(TEST_EVENT, { dir: 1 })).ok).toBe(true);
   });
 
   test('handle passes the socket to the callback', async () => {
     server = await startTestServer();
     let seen: GameSocket | null = null;
     server.game.ctx.io.on('connection', (socket) =>
-      server!.game.ctx.handle(socket, 'match.move', (_p, _x, ack, s) => {
+      server!.game.ctx.handle(socket, TEST_EVENT, (_p, _x, ack, s) => {
         seen = s;
         ack({ ok: true });
       }),
     );
     const a = await connectClient(server.url, 'Alice');
-    await a.emit('match.move', {});
+    await a.emit(TEST_EVENT, {});
     expect((seen as GameSocket | null)?.id).toBeTruthy();
   });
 });
