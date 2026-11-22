@@ -13,6 +13,7 @@ import {
 import { PlayerRegistry, type Resume } from './players';
 import { createLobby } from './lobby';
 import { createStaticHandler } from './static';
+import type { Room } from './room';
 
 export interface Timing { turnMs: number; graceMs: number; walkTickMs: number; resultsMs: number }
 export const DEFAULT_TIMING: Timing = { turnMs: 20000, graceMs: 60000, walkTickMs: 50, resultsMs: 8000 };
@@ -44,6 +45,8 @@ export interface Ctx {
   onDisconnect: Array<(socket: GameSocket, player: PlayerProfile) => void>;
   /** Decides where a hello'd player lands. Only 'lobby' joins the lobby room. Later tasks replace this. */
   resolveResume: (player: PlayerProfile) => Resume;
+  /** Set by the match runner (Task 14): called by room.start before the room flips to 'playing'. */
+  startMatch?: (room: Room) => void;
   /**
    * Register a client event that needs a session. Guards a missing ack, resolves the player,
    * applies the intent limiter and never lets a handler throw.
