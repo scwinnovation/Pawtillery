@@ -15,8 +15,10 @@ import {
 } from '@paw/shared';
 import { catPortrait } from '../cat-portrait';
 import { h, openModal, replaceChildren, toast } from '../dom';
+import { ITEM_ICON } from '../items-ui';
 import { errorText, listen, request, type RequestResult } from '../net';
 import type { AppContext, Screen } from '../router';
+import { scope } from '../scope';
 import { createChatBox } from './chat-box';
 import { TEAM_SIZES, mapName, roomForm, settingsPayload, sizeLabel } from './room-form';
 
@@ -28,14 +30,6 @@ export const VEHICLE_BLURB: Record<VehicleId, string> = {
   'laser-pointer': 'Straight shots that ignore wind',
   'hairball-mortar': 'Splits into a cluster',
   'scratch-drill': 'Tunnels through ground',
-};
-
-const ITEM_ICON: Record<ItemId, string> = {
-  'double-shot': '✌️',
-  'teleport': '✨',
-  'catnip-heal': '🌿',
-  'team-heal': '💚',
-  'power-claw': '🐾',
 };
 
 const TEAMS: TeamId[] = ['A', 'B'];
@@ -53,10 +47,7 @@ export function removeItem(items: ItemId[], id: ItemId): ItemId[] {
 }
 
 export function roomScreen(): Screen {
-  const offs: Array<() => void> = [];
-  const closers: Array<() => void> = [];
-  const timers: Array<ReturnType<typeof setTimeout>> = [];
-  let alive = true;
+  const s = scope();
 
   return {
     mount(root, ctx: AppContext) {
@@ -67,7 +58,7 @@ export function roomScreen(): Screen {
 
       const act = async (p: Promise<RequestResult>) => {
         const res = await p;
-        if (!res.ok && alive) toast(errorText(res.error), 'error');
+        if (!res.ok && s.alive) toast(errorText(res.error), 'error');
         return res.ok;
       };
       const update = (patch: RoomUpdatePayload) => act(request(ctx.socket, 'room.update', patch));
@@ -96,7 +87,7 @@ export function roomScreen(): Screen {
         title: 'Room chat',
         onSend: async (_ch, text) => {
           const res = await request(ctx.socket, 'room.chat', { text });
-          if (!res.ok && alive) chat.notice(errorText(res.error));
+          if (!res.ok && s.alive) chat.notice(errorText(res.error));
         },
       });
 
@@ -130,9 +121,9 @@ export function roomScreen(): Screen {
         if (kickArmed !== playerId) {
           kickArmed = playerId;
           render();
-          timers.push(setTimeout(() => {
+          s.timeout(() => {
             if (kickArmed === playerId) { kickArmed = null; render(); }
-          }, KICK_CONFIRM_MS));
+          }, KICK_CONFIRM_MS);
           return;
         }
         kickArmed = null;
@@ -157,7 +148,7 @@ export function roomScreen(): Screen {
           },
           onCancel: () => close(),
         }));
-        closers.push(close);
+        s.add(close);
       };
 
       const renderLoadout = (me: RoomMember) => {
@@ -201,7 +192,7 @@ export function roomScreen(): Screen {
           void update({ items: next }).then((ok) => {
             // Rejected (rate-limited, timeout, match started): no room.state follows, so fall back
             // to the server's loadout. A newer click owns `myItems` and settles itself.
-            if (!ok && alive && myItems === next) {
+            if (!ok && s.alive && myItems === next) {
               myItems = null;
               render();
             }
@@ -287,14 +278,12 @@ export function roomScreen(): Screen {
         renderActions(room, me);
       };
 
-      offs.push(
-        listen(ctx.socket, 'room.state', (s) => {
-          if (!s) return; // app.ts routes away
-          myItems = null;
-          render();
-        }),
-        listen(ctx.socket, 'chat.message', (m) => { if (m.channel === 'room') chat.add(m); }),
-      );
+      s.add(listen(ctx.socket, 'room.state', (state) => {
+        if (!state) return; // app.ts routes away
+        myItems = null;
+        render();
+      }));
+      s.add(listen(ctx.socket, 'chat.message', (m) => { if (m.channel === 'room') chat.add(m); }));
 
       root.appendChild(h('main', { class: 'screen room-screen' },
         h('header', { class: 'topbar' },
@@ -315,10 +304,7 @@ export function roomScreen(): Screen {
       render();
     },
     unmount() {
-      alive = false;
-      for (const off of offs) off();
-      for (const close of closers) close();
-      for (const t of timers) clearTimeout(t);
+      s.dispose();
     },
   };
 }

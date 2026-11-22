@@ -1,38 +1,64 @@
 import { h, toast } from '../dom';
-import { errorText, request } from '../net';
+import { errorText, listen, request } from '../net';
 import type { AppContext, Screen } from '../router';
+import { scope } from '../scope';
+import { BattleScene } from '../battle/scene';
 
 /**
- * Placeholder until the battle scene lands: says a match is running and offers Leave
- * (which forfeits). app.ts routes back when the room goes away or returns to waiting.
+ * The battle screen: runs a `BattleScene` on the latest match snapshot and feeds it the match
+ * messages. app.ts remounts it whenever a snapshot arrives; while resuming, before the snapshot,
+ * it says "Joining battle…".
  */
 export function battleScreen(): Screen {
-  let alive = true;
+  const s = scope();
+
   return {
     mount(root, ctx: AppContext) {
-      const leave = h('button', {
-        type: 'button',
-        class: 'btn btn-red',
-        on: {
-          click: async () => {
-            leave.disabled = true;
-            const res = await request(ctx.socket, 'room.leave', {});
-            if (!alive) return;
-            leave.disabled = false;
-            if (!res.ok) toast(errorText(res.error), 'error');
-          },
-        },
-      }, 'Leave match');
-
-      root.appendChild(h('main', { class: 'screen battle-screen' },
-        h('section', { class: 'panel battle-placeholder' },
-          h('h1', { class: 'logo small' }, 'Battle in progress…'),
-          h('p', null, ctx.room ? `Room “${ctx.room.name}”` : ''),
-          h('p', { class: 'muted' }, 'Leaving now forfeits your cat.'),
-          leave)));
+      const m = ctx.match;
+      if (!m) {
+        root.appendChild(joining(ctx, s));
+        return;
+      }
+      const scene = new BattleScene(root, ctx, m.snapshot, m.serverNow);
+      s.add(() => scene.dispose());
+      // Handlers run only while mounted (the scope removes them on unmount).
+      const on = <A extends unknown[]>(fn: (...args: A) => void) => (...args: A) => {
+        if (s.alive) fn(...args);
+      };
+      s.add(listen(ctx.socket, 'match.turn', on((p) => scene.onTurn(p))));
+      s.add(listen(ctx.socket, 'match.shot', on((p) => scene.onShot(p))));
+      s.add(listen(ctx.socket, 'match.walk', on((p) => scene.onWalk(p))));
+      s.add(listen(ctx.socket, 'match.angle', on((p) => scene.onAngle(p))));
+      s.add(listen(ctx.socket, 'match.selectShot', on((p) => scene.onSelectShot(p))));
+      s.add(listen(ctx.socket, 'match.item', on((p) => scene.onItem(p))));
+      s.add(listen(ctx.socket, 'match.events', on((p) => scene.onEvents(p))));
+      s.add(listen(ctx.socket, 'match.end', on((p) => scene.onEnd(p))));
+      s.add(listen(ctx.socket, 'room.state', on((p) => { if (p) scene.onRoomState(p); })));
+      if (ctx.room) scene.onRoomState(ctx.room);
     },
     unmount() {
-      alive = false;
+      s.dispose();
     },
   };
+}
+
+function joining(ctx: AppContext, s: ReturnType<typeof scope>): HTMLElement {
+  const leave = h('button', {
+    type: 'button',
+    class: 'btn btn-red',
+    on: {
+      click: async () => {
+        leave.disabled = true;
+        const res = await request(ctx.socket, 'room.leave', {});
+        if (!s.alive) return;
+        leave.disabled = false;
+        if (!res.ok) toast(errorText(res.error), 'error');
+      },
+    },
+  }, 'Leave match');
+  return h('main', { class: 'screen battle-joining' },
+    h('section', { class: 'panel battle-joining-card' },
+      h('h1', { class: 'logo small' }, 'Joining battle…'),
+      h('p', { class: 'muted' }, 'Getting the latest from the battlefield.'),
+      leave));
 }

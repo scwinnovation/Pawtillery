@@ -89,6 +89,49 @@ describe('createApp routing', () => {
     expect(current()).toBe('battle');
   });
 
+  test('resuming into a match shows the battle screen joining, then remounts it with the snapshot', () => {
+    const { sock, ctx, current, mounts } = setup();
+    ctx.match = { snapshot: {} as never, serverNow: 1 }; // stale, from an earlier match
+    sock.fire('welcome', welcome('match'));
+    expect(current()).toBe('battle');
+    expect(ctx.match).toBeNull(); // the battle screen shows "Joining battle…"
+    const snap = { snapshot: {} as never, serverNow: 9 };
+    sock.fire('match.snapshot', snap);
+    expect(ctx.match).toBe(snap);
+    expect(mounts.filter((m) => m.name === 'battle')).toHaveLength(2);
+    // A later snapshot (resume after a dropped connection) remounts with the fresh state.
+    sock.fire('match.snapshot', { snapshot: {} as never, serverNow: 12 });
+    expect(mounts.filter((m) => m.name === 'battle')).toHaveLength(3);
+  });
+
+  test('session boundaries reset the room and match', () => {
+    const { sock, ctx } = setup();
+    sock.fire('welcome', welcome('room'));
+    sock.fire('room.state', room('playing'));
+    sock.fire('match.start', { snapshot: {} as never, serverNow: 1 });
+    sock.fire('welcome', welcome('room'));
+    expect(ctx.match).toBeNull();
+    expect(ctx.room).not.toBeNull(); // room.state follows and replaces it
+    sock.fire('match.start', { snapshot: {} as never, serverNow: 1 });
+    sock.fire('welcome', welcome('lobby'));
+    expect(ctx.room).toBeNull();
+    expect(ctx.match).toBeNull();
+  });
+
+  test('the match is forgotten when the room goes back to waiting or away', () => {
+    const { sock, ctx } = setup();
+    sock.fire('welcome', welcome('room'));
+    sock.fire('room.state', room('playing'));
+    sock.fire('match.start', { snapshot: {} as never, serverNow: 1 });
+    sock.fire('room.state', room('playing'));
+    expect(ctx.match).not.toBeNull();
+    sock.fire('room.state', room('waiting'));
+    expect(ctx.match).toBeNull();
+    sock.fire('match.start', { snapshot: {} as never, serverNow: 1 });
+    sock.fire('room.state', null);
+    expect(ctx.match).toBeNull();
+  });
+
   test('a reconnect re-sends hello with the token; a failed resume goes back to nickname', async () => {
     const { sock, ctx, current, mounts } = setup();
     sock.fire('connect'); // first connection: nothing to resume

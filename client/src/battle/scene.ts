@@ -1,0 +1,764 @@
+/**
+ * The battle scene: a full-viewport canvas (map, terrain, cats, shots, effects) under a DOM HUD.
+ *
+ * Two copies of the match are kept. The mirror (`MatchMirror`) is the best-known truth, updated
+ * the moment a message arrives. The views (`UnitView`) are what is on screen: they lag behind
+ * while a shot plays back, take each event as it fires, and snap to the mirror when the playback
+ * ends.
+ */
+import {
+  MAPS, MOVE_GAUGE, VEHICLES, WEAPONS,
+  type CatState, type MapDef, type MatchAngleMessage, type MatchEventsMessage, type MatchItemMessage,
+  type MatchResult, type MatchSelectShotMessage, type MatchShotMessage, type MatchSnapshot, type MatchTurnMessage,
+  type MatchWalkMessage, type RoomState, type ShotEvent, type ShotSlot, type TeamId, type WeaponId,
+} from '@paw/shared';
+import { art, isBlinking, OUTLINE, UNIT_VISUAL_TOP, type Cam, type UnitPose } from '../art';
+import { h, toast } from '../dom';
+import { errorText, request } from '../net';
+import type { AppContext } from '../router';
+import { scope } from '../scope';
+import { clampCamera, fitWorldZoom, follow, MAX_ZOOM, MIN_ZOOM, worldToScreen, type Camera } from './camera';
+import { ServerClock, secondsLeft } from './clock';
+import { Hud, type HudState } from './hud';
+import { MatchMirror } from './mirror';
+import { Playback, type PlaybackFrame } from './playback';
+import { TerrainLayer } from './terrain-layer';
+
+/** Name plate outlines (and other team accents) on the canvas. */
+export const TEAM_COLOR: Record<TeamId, string> = { A: '#3ea8ff', B: '#ff4d5e' };
+
+const FONT = 'ui-rounded, "Nunito", "Segoe UI Rounded", system-ui, sans-serif';
+const DPR_CAP = 2;
+const WALK_LERP_MS = 120;
+const FALL_MS = 300;
+const VOID_FALL_MS = 900;
+const DEATH_FADE_MS = 900;
+const HURT_MS = 700;
+const RECOIL_MS = 260;
+const NUMBER_MS = 1000;
+const HUD_EVERY_MS = 100;
+/** Extra time to let item and forfeit events (all at t = 0) finish animating. */
+const EVENTS_TAIL_MS = 900;
+/** Where the camera looks on a cat: about the middle of the drawn unit. */
+const CAT_FOCUS_DY = -60;
+const LEAVE_CONFIRM_MS = 3000;
+
+interface UnitView {
+  cat: CatState;
+  seed: number;
+  x: number;
+  y: number;
+  hp: number;
+  alive: boolean;
+  angle: number;
+  angleTarget: number;
+  facing: 1 | -1;
+  // Motion tween (walk, fall, void fall); moveDur 0 = still.
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  moveStart: number;
+  moveDur: number;
+  easeIn: boolean;
+  deathAt: number;
+  hurtUntil: number;
+  recoilAt: number;
+  plateW: number;
+}
+
+type Effect =
+  | { kind: 'boom'; x: number; y: number; r: number; start: number; dur: number }
+  | { kind: 'dust'; x: number; y: number; start: number; dur: number }
+  | { kind: 'strike'; x: number; fromY: number; toY: number; start: number; dur: number }
+  | { kind: 'number'; x: number; y: number; text: string; color: string; size: number; start: number; dur: number };
+
+interface Running { pb: Playback; start: number }
+
+const hashSeed = (s: string): number => {
+  let x = 7;
+  for (let i = 0; i < s.length; i++) x = (Math.imul(x, 31) + s.charCodeAt(i)) | 0;
+  return Math.abs(x % 1000) + 1;
+};
+
+const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+/** A comfortable zoom for the viewport: a cat about a sixth of the height on phones. */
+export function defaultZoom(viewW: number, viewH: number): number {
+  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.min(viewW / 1300, viewH / 720)));
+}
+
+type DevHooks = '__fire' | '__angle' | '__move' | '__slot' | '__item';
+
+export class BattleScene {
+  private readonly s = scope();
+  private readonly map: MapDef;
+  private readonly mirror: MatchMirror;
+  private readonly terrain: TerrainLayer;
+  private readonly hud: Hud;
+  private readonly el: HTMLElement;
+  private readonly canvas: HTMLCanvasElement;
+  private readonly g: CanvasRenderingContext2D | null;
+  private readonly clock = new ServerClock();
+  private readonly meId: string | null;
+  private readonly units: UnitView[];
+  private readonly byId = new Map<string, UnitView>();
+  private readonly effects: Effect[] = [];
+
+  private viewW = 1;
+  private viewH = 1;
+  private dpr = 1;
+  private cam: Camera;
+  private zoomTarget: number;
+  private shake = 0;
+
+  private shot: Running | null = null;
+  private shotFrame: PlaybackFrame | null = null;
+  private shotMs = 0;
+  private shooterId: string | null = null;
+  private extras: Running[] = [];
+
+  private lastNow = 0;
+  private hudAt = -Infinity;
+  private announced = 0;
+  private lastPower: number | null = null;
+  /** Charge power (Task 18 drives it); 0 until then. */
+  private power = 0;
+  private resultShown = false;
+
+  // Reused every frame.
+  private readonly pose: UnitPose = { x: 0, y: 0, facing: 1, angle: 0, recoil: 0, t: 0, blink: false, hurt: false };
+  private readonly renderCam: Camera = { x: 0, y: 0, zoom: 1 };
+  private readonly bgCam: Cam = { x: 0, y: 0, zoom: 1 };
+  private readonly target = { x: 0, y: 0 };
+
+  constructor(root: HTMLElement, private readonly ctx: AppContext, snapshot: MatchSnapshot, serverNow = Date.now()) {
+    this.clock.sync(serverNow);
+    this.meId = ctx.me?.id ?? null;
+    this.map = MAPS[snapshot.mapId];
+    this.mirror = new MatchMirror(snapshot);
+    // The resume snapshot is taken before the server marks us back: we are here, so connected.
+    const mine = this.meId ? this.mirror.cat(this.meId) : undefined;
+    if (mine) mine.connected = true;
+
+    this.terrain = new TerrainLayer(this.map, art);
+    for (const change of snapshot.terrainChanges) this.terrain.apply(change);
+
+    this.units = this.mirror.cats.map((cat) => {
+      const u: UnitView = {
+        cat, seed: hashSeed(cat.id), x: cat.x, y: cat.y, hp: cat.hp, alive: cat.alive,
+        angle: cat.angle, angleTarget: cat.angle, facing: cat.facing,
+        fromX: cat.x, fromY: cat.y, toX: cat.x, toY: cat.y, moveStart: 0, moveDur: 0, easeIn: false,
+        deathAt: cat.alive ? -1 : -Infinity, hurtUntil: 0, recoilAt: -Infinity, plateW: 0,
+      };
+      this.byId.set(cat.id, u);
+      return u;
+    });
+
+    this.canvas = h('canvas', { class: 'battle-canvas', 'aria-label': 'Battlefield' });
+    this.g = this.canvas.getContext('2d');
+    this.el = h('main', { class: 'battle', dataset: { theme: this.map.theme } }, this.canvas);
+    root.appendChild(this.el);
+    this.hud = new Hud(this.el, this.map.width);
+    this.hud.menuSlot.appendChild(this.leaveButton());
+
+    this.resize();
+    this.s.on(window, 'resize', () => this.resize());
+    // Start wide on the whole map, then settle on the first cat.
+    this.cam = clampCamera(
+      { x: this.map.width / 2, y: this.map.height / 2, zoom: fitWorldZoom(this.viewW, this.viewH, this.map.width, this.map.height) },
+      this.viewW, this.viewH, this.map.width, this.map.height,
+    );
+    this.zoomTarget = defaultZoom(this.viewW, this.viewH);
+
+    if (snapshot.result) this.onEnd(snapshot.result);
+    this.installDevHooks();
+    this.s.frame(this.loop);
+  }
+
+  // ---- server messages ------------------------------------------------------------------------
+
+  onTurn(msg: MatchTurnMessage): void {
+    this.clock.sync(msg.serverNow);
+    const { serverNow: _, ...turn } = msg;
+    // The turn has already started: whatever is still animating is old news.
+    if (turn.startsAt <= this.clock.now()) this.fastForward(performance.now());
+    this.mirror.onTurn(turn);
+  }
+
+  onShot(msg: MatchShotMessage): void {
+    this.clock.sync(msg.serverNow);
+    const now = performance.now();
+    this.fastForward(now);
+    this.mirror.onShot(msg);
+    if (msg.catId === this.meId) this.lastPower = msg.power;
+    const u = this.byId.get(msg.catId);
+    if (u) {
+      u.angle = u.angleTarget = msg.angle;
+      u.recoilAt = now;
+    }
+    // Synced to the server clock, so every window shows the same moment of the shot.
+    const elapsed = Math.max(0, this.clock.now() - msg.serverNow);
+    this.shot = { pb: new Playback(msg.events, msg.durationMs), start: now - elapsed };
+    this.shooterId = msg.catId;
+    this.shotFrame = null;
+  }
+
+  onWalk(msg: MatchWalkMessage): void {
+    this.mirror.onWalk(msg);
+    const u = this.byId.get(msg.catId);
+    if (!u) return;
+    // Server updates come every ~100 ms: glide between them.
+    this.moveTo(u, msg.x, msg.y, WALK_LERP_MS, false, performance.now());
+    u.facing = msg.facing;
+  }
+
+  onAngle(msg: MatchAngleMessage): void {
+    this.mirror.onAngle(msg);
+    const u = this.byId.get(msg.catId);
+    if (u) u.angleTarget = msg.deg;
+  }
+
+  onSelectShot(msg: MatchSelectShotMessage): void {
+    this.mirror.onSelectShot(msg);
+  }
+
+  onItem(msg: MatchItemMessage): void {
+    this.mirror.onItem(msg);
+    this.runEvents(msg.events);
+  }
+
+  onEvents(msg: MatchEventsMessage): void {
+    this.mirror.onEvents(msg);
+    this.runEvents(msg.events);
+  }
+
+  onEnd(result: MatchResult): void {
+    this.mirror.onEnd(result);
+  }
+
+  /** Live connection flags (the snapshot's go stale); we ourselves are always here. */
+  onRoomState(room: RoomState): void {
+    for (const m of room.members) {
+      const cat = this.mirror.cat(m.playerId);
+      if (cat) cat.connected = m.playerId === this.meId || m.connected;
+    }
+  }
+
+  dispose(): void {
+    this.s.dispose();
+    this.el.remove();
+  }
+
+  /** Advances the playback, camera and effects to `now` (performance.now() ms) and draws a frame. */
+  tick(now: number): void {
+    const dt = this.lastNow ? Math.min(0.1, Math.max(0, now - this.lastNow) / 1000) : 0;
+    this.lastNow = now;
+    this.advance(now);
+    this.updateUnits(now, dt);
+    this.updateCamera(dt);
+    this.draw(now);
+    if (now - this.hudAt >= HUD_EVERY_MS) {
+      this.hudAt = now;
+      this.updateHud();
+    }
+  }
+
+  private loop = (now: number): void => {
+    this.tick(now);
+    this.s.frame(this.loop);
+  };
+
+  // ---- playback ---------------------------------------------------------------------------------
+
+  private runEvents(events: ShotEvent[]): void {
+    if (!events.length) return;
+    const end = events.reduce((m, e) => Math.max(m, e.t), 0) + EVENTS_TAIL_MS;
+    this.extras.push({ pb: new Playback(events, end), start: performance.now() });
+  }
+
+  private advance(now: number): void {
+    if (this.shot) {
+      const ms = now - this.shot.start;
+      const f = this.shot.pb.at(ms);
+      for (const e of f.newlyFired) this.play(e, now);
+      this.shotFrame = f;
+      this.shotMs = ms;
+      if (this.shot.pb.done(ms)) this.endShot(now);
+    }
+    for (let i = this.extras.length - 1; i >= 0; i--) {
+      const r = this.extras[i]!;
+      const ms = now - r.start;
+      for (const e of r.pb.at(ms).newlyFired) this.play(e, now);
+      if (r.pb.done(ms)) this.extras.splice(i, 1);
+    }
+  }
+
+  /** Fires every event still pending and snaps to the mirror (a newer shot or turn is here). */
+  private fastForward(now: number): void {
+    if (this.shot) {
+      for (const e of this.shot.pb.at(Infinity).newlyFired) this.play(e, now);
+      this.endShot(now);
+    }
+    for (const r of this.extras) for (const e of r.pb.at(Infinity).newlyFired) this.play(e, now);
+    this.extras.length = 0;
+  }
+
+  private endShot(now: number): void {
+    this.shot = null;
+    this.shotFrame = null;
+    this.shooterId = null;
+    this.snap(now);
+  }
+
+  /** The views take the mirror's values (anything the events didn't say is settled here). */
+  private snap(now: number): void {
+    for (const u of this.units) {
+      const c = u.cat;
+      u.hp = c.hp;
+      u.facing = c.facing;
+      u.angleTarget = c.angle;
+      if (!c.alive) {
+        if (u.alive) this.kill(u, now, false);
+        continue;
+      }
+      if (u.moveDur > 0) {
+        u.toX = c.x;
+        u.toY = c.y;
+      } else {
+        u.x = c.x;
+        u.y = c.y;
+      }
+    }
+  }
+
+  /** One event, as it happens on screen. */
+  private play(e: ShotEvent, now: number): void {
+    switch (e.type) {
+      case 'projectile':
+        break;
+      case 'explosion':
+        this.effects.push({ kind: 'boom', x: e.x, y: e.y, r: e.radius, start: now, dur: 700 });
+        this.shake = Math.max(this.shake, 3 + e.radius / 7);
+        break;
+      case 'terrain':
+        this.terrain.apply(e.change);
+        if (e.change.kind === 'column') this.effects.push({ kind: 'dust', x: e.change.x, y: e.change.fromY, start: now, dur: 600 });
+        break;
+      case 'damage': {
+        const u = this.byId.get(e.catId);
+        if (!u) break;
+        u.hp = e.hpAfter;
+        u.hurtUntil = now + HURT_MS;
+        this.number(u, `-${e.amount}`, e.direct ? '#ffcf3a' : '#ff5a64', e.direct ? 30 : 24, now);
+        break;
+      }
+      case 'heal': {
+        const u = this.byId.get(e.catId);
+        if (!u) break;
+        u.hp = e.hpAfter;
+        this.number(u, `+${e.amount}`, '#6ee36e', 24, now);
+        break;
+      }
+      case 'fall': {
+        const u = this.byId.get(e.catId);
+        if (!u) break;
+        if (e.toY === null) this.moveTo(u, u.x, this.map.height + 320, VOID_FALL_MS, true, now);
+        else this.moveTo(u, u.x, e.toY, FALL_MS, true, now);
+        break;
+      }
+      case 'death': {
+        const u = this.byId.get(e.catId);
+        if (u) this.kill(u, now, e.cause === 'void');
+        break;
+      }
+      case 'teleport': {
+        const u = this.byId.get(e.catId);
+        if (!u) break;
+        this.effects.push({ kind: 'dust', x: u.x, y: u.y, start: now, dur: 600 });
+        u.moveDur = 0;
+        u.x = e.x;
+        u.y = e.y;
+        this.effects.push({ kind: 'dust', x: e.x, y: e.y, start: now, dur: 600 });
+        break;
+      }
+      case 'bounce':
+        this.effects.push({ kind: 'dust', x: e.x, y: e.y, start: now, dur: 600 });
+        break;
+      case 'strike':
+        this.effects.push({ kind: 'strike', x: e.x, fromY: e.fromY, toY: e.toY, start: now, dur: 500 });
+        this.shake = Math.max(this.shake, 6);
+        break;
+    }
+  }
+
+  private kill(u: UnitView, now: number, voidFall: boolean): void {
+    u.alive = false;
+    u.deathAt = now;
+    u.hurtUntil = now + DEATH_FADE_MS;
+    const falling = u.moveDur > 0 && u.toY > this.map.height;
+    if (voidFall && !falling) this.moveTo(u, u.x, this.map.height + 320, VOID_FALL_MS, true, now);
+  }
+
+  private moveTo(u: UnitView, x: number, y: number, dur: number, easeIn: boolean, now: number): void {
+    u.fromX = u.x;
+    u.fromY = u.y;
+    u.toX = x;
+    u.toY = y;
+    u.moveStart = now;
+    u.moveDur = dur;
+    u.easeIn = easeIn;
+  }
+
+  private number(u: UnitView, text: string, color: string, size: number, now: number): void {
+    this.effects.push({ kind: 'number', x: u.x, y: u.y + UNIT_VISUAL_TOP, text, color, size, start: now, dur: NUMBER_MS });
+  }
+
+  // ---- per frame ------------------------------------------------------------------------------
+
+  private updateUnits(now: number, dt: number): void {
+    const k = 1 - Math.exp(-14 * dt);
+    for (const u of this.units) {
+      if (u.moveDur > 0) {
+        const p = clamp01((now - u.moveStart) / u.moveDur);
+        const e = u.easeIn ? p * p : p;
+        u.x = u.fromX + (u.toX - u.fromX) * e;
+        u.y = u.fromY + (u.toY - u.fromY) * e;
+        if (p >= 1) u.moveDur = 0;
+      }
+      u.angle += (u.angleTarget - u.angle) * k;
+    }
+    for (let i = this.effects.length - 1; i >= 0; i--) {
+      const fx = this.effects[i]!;
+      if (now - fx.start >= fx.dur) this.effects.splice(i, 1);
+    }
+    this.shake = this.shake > 0.25 ? this.shake * Math.exp(-7 * dt) : 0;
+  }
+
+  private updateCamera(dt: number): void {
+    let has = false;
+    let stiffness = 5;
+    if (this.shot) {
+      const f = this.shotFrame?.focus;
+      const shooter = this.shooterId ? this.byId.get(this.shooterId) : undefined;
+      if (f) {
+        this.target.x = f.x;
+        this.target.y = f.y;
+        has = true;
+        stiffness = 7;
+      } else if (shooter) {
+        this.target.x = shooter.x;
+        this.target.y = shooter.y + CAT_FOCUS_DY;
+        has = true;
+      }
+    } else {
+      const cur = this.mirror.current();
+      const u = cur ? this.byId.get(cur.id) : undefined;
+      if (u && u.alive) {
+        this.target.x = u.x;
+        this.target.y = u.y + CAT_FOCUS_DY;
+        has = true;
+      }
+    }
+    let cam = has ? follow(this.cam, this.target, dt, stiffness) : this.cam;
+    const zoom = cam.zoom + (this.zoomTarget - cam.zoom) * (1 - Math.exp(-3 * dt));
+    cam = clampCamera({ x: cam.x, y: cam.y, zoom }, this.viewW, this.viewH, this.map.width, this.map.height);
+    this.cam = cam;
+  }
+
+  private draw(now: number): void {
+    const g = this.g;
+    if (!g) return;
+    const w = this.viewW;
+    const hgt = this.viewH;
+    const dpr = this.dpr;
+    const t = now / 1000;
+    const z = this.cam.zoom;
+
+    // Screen shake, in screen px.
+    const amp = this.shake;
+    const rc = this.renderCam;
+    rc.zoom = z;
+    rc.x = this.cam.x + (amp ? Math.sin(now * 0.09) * amp : 0) / z;
+    rc.y = this.cam.y + (amp ? Math.cos(now * 0.113) * amp : 0) / z;
+
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const bg = this.bgCam;
+    bg.x = rc.x - w / 2 / z;
+    bg.y = rc.y - hgt / 2 / z;
+    bg.zoom = z;
+    art.drawBackground(g, this.map.theme, bg, w, hgt, t);
+    this.terrain.draw(g, rc, w, hgt);
+
+    // World space.
+    g.setTransform(dpr * z, 0, 0, dpr * z, dpr * (w / 2 - rc.x * z), dpr * (hgt / 2 - rc.y * z));
+    const left = bg.x;
+    const top = bg.y;
+    const right = left + w / z;
+    const bottom = top + hgt / z;
+
+    const pose = this.pose;
+    for (const u of this.units) {
+      const alpha = this.unitAlpha(u, now);
+      if (alpha <= 0) continue;
+      if (u.x + 70 < left || u.x - 70 > right || u.y + 10 < top || u.y + UNIT_VISUAL_TOP > bottom) continue;
+      pose.x = u.x;
+      pose.y = u.y;
+      pose.facing = u.facing;
+      pose.angle = u.angle;
+      pose.recoil = clamp01(1 - (now - u.recoilAt) / RECOIL_MS);
+      pose.t = t + u.seed;
+      pose.blink = isBlinking(t, u.seed);
+      pose.hurt = now < u.hurtUntil;
+      g.globalAlpha = alpha;
+      art.drawUnit(g, u.cat.vehicle, u.cat.look, pose);
+    }
+    g.globalAlpha = 1;
+
+    const f = this.shotFrame;
+    if (f) {
+      const st = this.shotMs / 1000;
+      for (const p of f.projectiles) {
+        if (p.x < left - 40 || p.x > right + 40 || p.y < top - 40 || p.y > bottom + 40) continue;
+        art.drawProjectile(g, p.weapon, p.x, p.y, p.vx, p.vy, st);
+      }
+    }
+
+    for (const fx of this.effects) {
+      const p = (now - fx.start) / fx.dur;
+      if (fx.kind === 'boom') {
+        if (fx.x + fx.r * 2 < left || fx.x - fx.r * 2 > right || fx.y + fx.r * 2 < top || fx.y - fx.r * 2 > bottom) continue;
+        art.drawExplosion(g, fx.x, fx.y, fx.r, p);
+      } else if (fx.kind === 'dust') {
+        if (fx.x + 60 < left || fx.x - 60 > right) continue;
+        art.drawDust(g, fx.x, fx.y, p);
+      } else if (fx.kind === 'strike') {
+        if (fx.x + 40 < left || fx.x - 40 > right) continue;
+        art.drawStrike(g, fx.x, fx.fromY, fx.toY, p);
+      }
+    }
+
+    // Screen space: name plates, numbers, markers (a fixed size at any zoom).
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.drawPlates(g, now, rc);
+    this.drawNumbers(g, now, rc);
+    if (f) this.drawOffscreenShots(g, f, rc);
+  }
+
+  private unitAlpha(u: UnitView, now: number): number {
+    if (u.alive) return 1;
+    return 1 - clamp01((now - u.deathAt) / DEATH_FADE_MS);
+  }
+
+  private drawPlates(g: CanvasRenderingContext2D, now: number, cam: Camera): void {
+    const w = this.viewW;
+    const hgt = this.viewH;
+    const current = this.shot ? null : this.mirror.turn?.catId;
+    g.font = `800 12px ${FONT}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.lineJoin = 'round';
+    for (const u of this.units) {
+      const alpha = this.unitAlpha(u, now);
+      if (alpha <= 0) continue;
+      const s = worldToScreen(cam, w, hgt, { x: u.x, y: u.y + UNIT_VISUAL_TOP });
+      const cy = s.y - 16;
+      if (s.x < -60 || s.x > w + 60 || cy < -30 || cy > hgt + 30) continue;
+      const c = u.cat;
+      const away = !c.connected && c.id !== this.meId;
+      const label = away ? `${c.nickname} 💤` : c.nickname;
+      if (!u.plateW) u.plateW = Math.max(64, g.measureText(`${c.nickname} 💤`).width + 18);
+      const pw = u.plateW;
+      const x0 = s.x - pw / 2;
+      g.globalAlpha = alpha * (away ? 0.7 : 1);
+      // Plate: dark pill, team-coloured outline (thicker for me), name and HP bar.
+      g.beginPath();
+      g.roundRect(x0, cy - 12, pw, 26, 12);
+      g.fillStyle = 'rgba(29, 26, 46, 0.82)';
+      g.fill();
+      g.lineWidth = c.id === this.meId ? 3 : 2;
+      g.strokeStyle = TEAM_COLOR[c.team];
+      g.stroke();
+      g.fillStyle = '#ffffff';
+      g.fillText(label, s.x, cy - 3);
+      const bw = pw - 20;
+      const frac = clamp01(u.hp / c.maxHp);
+      g.beginPath();
+      g.roundRect(s.x - bw / 2, cy + 5, bw, 5, 2.5);
+      g.fillStyle = '#3a3448';
+      g.fill();
+      if (frac > 0) {
+        g.beginPath();
+        g.roundRect(s.x - bw / 2, cy + 5, Math.max(3, bw * frac), 5, 2.5);
+        g.fillStyle = frac > 0.5 ? '#6ee36e' : frac > 0.25 ? '#ffb03a' : '#ff5a64';
+        g.fill();
+      }
+      // The cat whose turn it is: a bobbing arrow.
+      if (u.alive && c.id === current) {
+        const ay = cy - 22 + Math.sin(now / 160) * 3;
+        g.beginPath();
+        g.moveTo(s.x - 9, ay - 9);
+        g.lineTo(s.x + 9, ay - 9);
+        g.lineTo(s.x, ay + 2);
+        g.closePath();
+        g.fillStyle = '#ffcf3a';
+        g.fill();
+        g.lineWidth = 2.5;
+        g.strokeStyle = OUTLINE;
+        g.stroke();
+      }
+    }
+    g.globalAlpha = 1;
+  }
+
+  private drawNumbers(g: CanvasRenderingContext2D, now: number, cam: Camera): void {
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.lineJoin = 'round';
+    for (const fx of this.effects) {
+      if (fx.kind !== 'number') continue;
+      const p = clamp01((now - fx.start) / fx.dur);
+      const s = worldToScreen(cam, this.viewW, this.viewH, fx);
+      const y = s.y - 40 - 50 * (1 - (1 - p) * (1 - p));
+      const pop = p < 0.12 ? 0.6 + (p / 0.12) * 0.4 : 1;
+      g.globalAlpha = p > 0.7 ? (1 - p) / 0.3 : 1;
+      g.font = `900 ${Math.round(fx.size * pop)}px ${FONT}`;
+      g.lineWidth = 5;
+      g.strokeStyle = OUTLINE;
+      g.strokeText(fx.text, s.x, y);
+      g.fillStyle = fx.color;
+      g.fillText(fx.text, s.x, y);
+    }
+    g.globalAlpha = 1;
+  }
+
+  /** A shot above the top of the screen: a small arrow at the edge where it will come down. */
+  private drawOffscreenShots(g: CanvasRenderingContext2D, f: PlaybackFrame, cam: Camera): void {
+    for (const p of f.projectiles) {
+      const s = worldToScreen(cam, this.viewW, this.viewH, p);
+      if (s.y >= 0 || s.x < 0 || s.x > this.viewW) continue;
+      g.beginPath();
+      g.moveTo(s.x, 4);
+      g.lineTo(s.x - 8, 16);
+      g.lineTo(s.x + 8, 16);
+      g.closePath();
+      g.fillStyle = '#ffcf3a';
+      g.fill();
+      g.lineWidth = 2;
+      g.strokeStyle = OUTLINE;
+      g.stroke();
+    }
+  }
+
+  // ---- HUD and DOM ------------------------------------------------------------------------------
+
+  private updateHud(): void {
+    const m = this.mirror;
+    const turn = m.turn;
+    const serverNow = this.clock.now();
+    const mine = this.meId ? m.cat(this.meId) : undefined;
+    const started = !!turn && turn.startsAt <= serverNow;
+    const myTurn = started && turn!.catId === this.meId && !this.shot;
+    const vehicle = mine ? VEHICLES[mine.vehicle] : null;
+    const state: HudState = {
+      wind: turn?.wind ?? { angleDeg: 0, strength: 0 },
+      secondsLeft: turn ? secondsLeft(turn, serverNow) : 0,
+      angle: mine ? (this.byId.get(mine.id)?.angleTarget ?? mine.angle) : 0,
+      power: this.power,
+      lastPower: this.lastPower,
+      moveLeft: myTurn ? m.moveLeft : MOVE_GAUGE,
+      ss: mine?.ss ?? 0,
+      slot: myTurn ? m.selectedSlot : 's1',
+      items: mine?.items ?? [],
+      itemUsed: myTurn ? m.itemUsed : null,
+      myTurn,
+      suddenDeath: turn?.suddenDeath ?? false,
+      order: m.order().map((c) => ({ catId: c.id, nickname: c.nickname, team: c.team, delay: c.delay })),
+      minimap: this.units.map((u) => ({ x: u.x, team: u.cat.team, alive: u.alive })),
+      shotNames: vehicle ? slotNames(vehicle.shots) : undefined,
+    };
+    this.hud.update(state);
+
+    // Announce each turn once it starts (after the previous shot has played out).
+    if (turn && started && !this.shot && turn.turnNumber !== this.announced) {
+      this.announced = turn.turnNumber;
+      const cat = m.cat(turn.catId);
+      if (turn.catId === this.meId) this.hud.callout('Your turn!', 'mine');
+      else if (cat) this.hud.callout(`${cat.nickname}'s turn`, 'turn');
+    }
+    if (m.result && !this.shot && !this.resultShown) {
+      this.resultShown = true;
+      const winner = m.result.winner;
+      const text = winner === 'draw' ? 'Draw!' : mine ? (winner === mine.team ? 'You win!' : 'You lose…') : `Team ${winner} wins!`;
+      this.hud.callout(text, 'end', true);
+    }
+  }
+
+  private resize(): void {
+    const w = Math.max(1, this.el.clientWidth || window.innerWidth);
+    const hgt = Math.max(1, this.el.clientHeight || window.innerHeight);
+    const dpr = Math.min(DPR_CAP, window.devicePixelRatio || 1);
+    this.viewW = w;
+    this.viewH = hgt;
+    this.dpr = dpr;
+    this.canvas.width = Math.round(w * dpr);
+    this.canvas.height = Math.round(hgt * dpr);
+    if (this.cam) this.zoomTarget = defaultZoom(w, hgt);
+  }
+
+  private leaveButton(): HTMLButtonElement {
+    let armed = false;
+    const btn = h('button', {
+      type: 'button',
+      class: 'btn btn-small btn-plain hud-leave',
+      'aria-label': 'Leave match',
+      title: 'Leave match',
+      on: {
+        click: async () => {
+          if (!armed) {
+            armed = true;
+            btn.textContent = 'Forfeit?';
+            btn.classList.replace('btn-plain', 'btn-red');
+            this.s.timeout(() => {
+              armed = false;
+              btn.textContent = '✕';
+              btn.classList.replace('btn-red', 'btn-plain');
+            }, LEAVE_CONFIRM_MS);
+            return;
+          }
+          btn.disabled = true;
+          const res = await request(this.ctx.socket, 'room.leave', {});
+          if (!this.s.alive) return;
+          btn.disabled = false;
+          if (!res.ok) toast(errorText(res.error), 'error');
+        },
+      },
+    }, '✕');
+    return btn;
+  }
+
+  /**
+   * Temporary console controls until keyboard and touch input land (Task 18 removes them):
+   * `__fire(power)`, `__angle(deg)`, `__move(-1 | 0 | 1)`, `__slot('s1' | 's2' | 'ss')`, `__item(id)`.
+   */
+  private installDevHooks(): void {
+    if (!import.meta.env.DEV) return;
+    const sock = this.ctx.socket;
+    const hooks: Record<DevHooks, (v: never) => unknown> = {
+      __fire: (power: number) => request(sock, 'match.fire', { power }),
+      __angle: (deg: number) => request(sock, 'match.angle', { deg }),
+      __move: (dir: -1 | 0 | 1) => request(sock, 'match.move', { dir }),
+      __slot: (slot: ShotSlot) => request(sock, 'match.selectShot', { slot }),
+      __item: (item: MatchItemMessage['item']) => request(sock, 'match.useItem', { item }),
+    };
+    const w = window as unknown as Record<string, unknown>;
+    Object.assign(w, hooks);
+    this.s.add(() => {
+      for (const k of Object.keys(hooks)) delete w[k];
+    });
+  }
+}
+
+function slotNames(shots: Record<ShotSlot, WeaponId>): Record<ShotSlot, string> {
+  return { s1: WEAPONS[shots.s1].name, s2: WEAPONS[shots.s2].name, ss: WEAPONS[shots.ss].name };
+}

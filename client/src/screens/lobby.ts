@@ -3,6 +3,7 @@ import { catPortrait } from '../cat-portrait';
 import { h, openModal, replaceChildren, toast } from '../dom';
 import { errorText, listen, request } from '../net';
 import type { AppContext, Screen } from '../router';
+import { scope } from '../scope';
 import { createChatBox } from './chat-box';
 import { createPayload, mapName, roomForm, sizeLabel } from './room-form';
 
@@ -12,9 +13,7 @@ export interface LobbyData {
 }
 
 export function lobbyScreen(): Screen {
-  const offs: Array<() => void> = [];
-  const closers: Array<() => void> = [];
-  let alive = true;
+  const s = scope();
 
   return {
     mount(root, ctx: AppContext, data?: unknown) {
@@ -32,7 +31,7 @@ export function lobbyScreen(): Screen {
         busy = true;
         const res = await run();
         busy = false;
-        if (!alive) return null;
+        if (!s.alive) return null;
         return res.ok ? null : errorText(res.error);
       };
 
@@ -65,7 +64,7 @@ export function lobbyScreen(): Screen {
         h('div', { class: 'form-actions' },
           h('button', { type: 'button', class: 'btn btn-plain', on: { click: () => close() } }, 'Cancel'),
           h('button', { type: 'submit', class: 'btn btn-yellow' }, 'Join'))));
-        closers.push(close);
+        s.add(close);
       };
 
       const openCreate = () => {
@@ -80,7 +79,7 @@ export function lobbyScreen(): Screen {
           },
           onCancel: () => close(),
         }));
-        closers.push(close);
+        s.add(close);
       };
 
       const quickJoin = async () => {
@@ -119,14 +118,12 @@ export function lobbyScreen(): Screen {
         title: 'Lobby chat',
         onSend: async (_ch, text) => {
           const res = await request(ctx.socket, 'lobby.chat', { text });
-          if (!res.ok && alive) chat.notice(errorText(res.error));
+          if (!res.ok && s.alive) chat.notice(errorText(res.error));
         },
       });
 
-      offs.push(
-        listen(ctx.socket, 'lobby.state', () => render()),
-        listen(ctx.socket, 'chat.message', (m) => { if (m.channel === 'lobby') chat.add(m); }),
-      );
+      s.add(listen(ctx.socket, 'lobby.state', () => render()));
+      s.add(listen(ctx.socket, 'chat.message', (m) => { if (m.channel === 'lobby') chat.add(m); }));
 
       root.appendChild(h('main', { class: 'screen lobby-screen' },
         h('header', { class: 'topbar' },
@@ -154,9 +151,7 @@ export function lobbyScreen(): Screen {
       if (notice) toast(notice);
     },
     unmount() {
-      alive = false;
-      for (const off of offs) off();
-      for (const close of closers) close();
+      s.dispose();
     },
   };
 }

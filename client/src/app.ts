@@ -32,6 +32,11 @@ export function createApp(
     ctx.me = w.you;
     saveToken(w.token);
     saveProfile({ nickname: w.you.nickname, look: w.you.look });
+    // A session boundary: what we knew of the match is stale (a resume sends a fresh snapshot),
+    // and so is the room unless we're still in one (room.state follows).
+    ctx.match = null;
+    if (w.resume === 'lobby') ctx.room = null;
+    // Resuming into a match, the battle screen says "Joining battle…" until match.snapshot remounts it.
     const target = RESUME_SCREEN[w.resume];
     if (router.current !== target) router.show(target);
   });
@@ -42,6 +47,7 @@ export function createApp(
 
   listen(socket, 'room.state', (s) => {
     ctx.room = s;
+    if (!s || s.status === 'waiting') ctx.match = null;
     if (!ctx.me) return;
     const cur = router.current;
     if (!s) {
@@ -59,6 +65,8 @@ export function createApp(
     router.show('lobby', { notice: 'The host removed you from the room.' } satisfies LobbyData);
   });
 
+  // Both carry the whole match: (re)mount the battle screen on it, so it never starts from a
+  // missing or stale snapshot.
   listen(socket, 'match.start', (m) => {
     ctx.match = m;
     router.show('battle');
@@ -66,7 +74,7 @@ export function createApp(
 
   listen(socket, 'match.snapshot', (m) => {
     ctx.match = m;
-    if (router.current !== 'battle') router.show('battle');
+    router.show('battle');
   });
 
   // Connection banner and automatic session resume after a dropped connection.

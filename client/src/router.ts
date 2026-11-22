@@ -12,7 +12,7 @@ export interface AppContext {
   room: RoomState | null;
   /** Latest pushed `lobby.state`. */
   lobby: LobbyStateMessage | null;
-  /** Latest `match.start` or `match.snapshot` (for the battle screen). */
+  /** Latest `match.start` or `match.snapshot`; null outside a match and while resuming, before the snapshot. */
   match: MatchSnapshotMessage | null;
 }
 
