@@ -12,6 +12,7 @@ import {
   type ItemId,
   type MapId,
   type MatchConfig,
+  type MatchResult,
   type MatchWalkMessage,
   type RateLimiter,
   type ShotEvent,
@@ -38,6 +39,11 @@ export interface RunnerHooks {
   socketOf(playerId: string): GameSocket | undefined;
   /** Results delay is over (or a timer failed): the owner returns the room to waiting. Not called after dispose(). */
   onFinish(): void;
+  /**
+   * The match ended with a result: called once, right after `match.end` is broadcast, with the
+   * players who forfeited. Never called without a result, nor after dispose(). A throw is logged.
+   */
+  onResult?(result: MatchResult, forfeited: Set<string>): void;
 }
 
 interface Seat { nickname: string; team: TeamId; forfeited: boolean }
@@ -75,6 +81,8 @@ export function buildConfig(room: Room, seed: number): MatchConfig {
  */
 export class MatchRunner {
   readonly match: Match;
+  /** The map played (a 'random' room's draw). */
+  readonly mapId: MapId;
   private readonly seats = new Map<string, Seat>();
   private readonly vehicles = new Map<string, VehicleId>();
   private turn: TurnInfo | null;
@@ -95,6 +103,7 @@ export class MatchRunner {
   ) {
     const config = buildConfig(room, seed);
     this.match = new Match(config, now(), { turnMs: timing.turnMs });
+    this.mapId = config.mapId;
     for (const p of config.players) {
       this.seats.set(p.playerId, { nickname: p.nickname, team: p.team, forfeited: false });
       this.vehicles.set(p.playerId, p.vehicle);
@@ -335,11 +344,26 @@ export class MatchRunner {
     this.clearTurnTimer();
     if (this.walkTimer) clearInterval(this.walkTimer);
     this.walkTimer = null;
-    this.toRoom().emit('match.end', end.result!);
+    const result = end.result!;
+    this.toRoom().emit('match.end', result);
+    if (this.disposed) return; // the room is gone: no rewards, no results screen
+    try {
+      this.hooks.onResult?.(result, this.forfeited());
+    } catch (err) {
+      console.error('match result hook failed', err);
+    }
     this.endTimer = setTimeout(() => {
       this.endTimer = null;
       this.handBack();
     }, this.timing.resultsMs);
+  }
+
+  /** Seats that forfeited (left, were kicked or expired) and cats the engine counts as forfeited. */
+  private forfeited(): Set<string> {
+    const out = new Set<string>();
+    for (const [pid, seat] of this.seats) if (seat.forfeited) out.add(pid);
+    for (const c of this.match.snapshot().cats) if (c.forfeited) out.add(c.playerId);
+    return out;
   }
 
   // --- walking -----------------------------------------------------------------------------------

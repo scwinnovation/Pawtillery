@@ -206,6 +206,23 @@ export interface MatchShotMessage {
 }
 export interface MatchEventsMessage { events: ShotEvent[] }
 export type KickedMessage = Record<string, never>;
+/** One signed-in player's rewards, as everyone in the room sees them: gold and rank tiers, never a rating. */
+export interface MatchRewardsEntry {
+  playerId: string;
+  gold: number;
+  /** Ranked matches only. */
+  rankBefore?: RankBadge;
+  rankAfter?: RankBadge;
+}
+/**
+ * After `match.end`, once the match's rewards are saved. Each socket gets its own copy: `perPlayer`
+ * lists every signed-in player (guests are omitted) and `mine` is the receiver's own exact rating,
+ * in a ranked match only (equal before and after when the pair window skipped the change).
+ */
+export interface MatchRewardsMessage {
+  perPlayer: MatchRewardsEntry[];
+  mine?: { ratingBefore: number; ratingAfter: number };
+}
 
 export interface ServerToClient {
   'welcome': (payload: WelcomeMessage) => void;
@@ -222,6 +239,7 @@ export interface ServerToClient {
   'match.shot': (payload: MatchShotMessage) => void;
   'match.events': (payload: MatchEventsMessage) => void;
   'match.end': (payload: MatchResult) => void;
+  'match.rewards': (payload: MatchRewardsMessage) => void;
   'chat.message': (payload: ChatMessage) => void;
   'kicked': (payload: KickedMessage) => void;
   /** Your own account, after a signed-in hello and after every change to it. */
