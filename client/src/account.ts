@@ -74,7 +74,21 @@ export function startSignIn(provider: string, guestToken?: string | null, user?:
   if (guestToken) field('guest', guestToken);
   if (user !== undefined) field('user', user);
   document.body.appendChild(form);
+  // The submission (and its form data) is fixed at submit(): the form isn't needed after it.
   form.submit();
+  form.remove();
+}
+
+/**
+ * Disables the button that started a sign-in until the page leaves, so a second press can't send
+ * a second POST. A page restored from the back/forward cache (`pageshow` with `persisted`) gets
+ * it back.
+ */
+export function holdUntilPageLeaves(button: HTMLButtonElement): void {
+  button.disabled = true;
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) button.disabled = false;
+  }, { once: true });
 }
 
 /** Ends the browser's signed-in session (the cookie). False when the server couldn't be reached. */
@@ -110,6 +124,9 @@ export function authErrorNotice(params: URLSearchParams): AuthNotice | null {
 
 /** The `?saved=1` notice. */
 export const savedNotice = (nickname: string): string => `Progress saved! You're signed in as ${nickname}.`;
+
+/** The query parameters the sign-in redirects add (`/?saved=1`, `/?auth_error=…`, `/?signup=1`). */
+export const AUTH_PARAMS = ['saved', 'auth_error', 'signup'] as const;
 
 /** A dev provider user id, as the server accepts it. */
 export const DEV_USER = /^[A-Za-z0-9_-]{1,40}$/;

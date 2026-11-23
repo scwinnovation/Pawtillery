@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { AccountSummary, PlayerProfile, WelcomeMessage } from '@paw/shared';
+import { E2E_MAP, type AccountSummary, type PlayerProfile, type WelcomeMessage } from '@paw/shared';
 import { createApp } from '../src/app';
 import { enabledProviders, fetchMe, startSignIn } from '../src/account';
+import { mapChoices } from '../src/screens/room-form';
 import { loadToken, saveProfile, saveToken } from '../src/net';
 import { account, flush, pending, signedIn, signedOut, stubAuthFetch } from './auth-fetch';
 import { FakeSocket } from './fake-socket';
@@ -73,6 +74,7 @@ describe('account.ts', () => {
     expect(form.getAttribute('action')).toBe('/auth/google/start');
     expect(formFields(form)).toEqual({ guest: 'guest-tok' });
     expect(form.hidden).toBe(true);
+    expect(form.isConnected).toBe(false); // removed right after submit()
 
     startSignIn('dev', null, 'alice');
     expect(submitted[1]!.getAttribute('action')).toBe('/auth/dev/start');
@@ -148,6 +150,27 @@ describe('boot', () => {
     expect(document.getElementById('toast')!.className).toMatch(/error/);
   });
 
+  test('unrelated params like ?e2e survive boot; only the sign-in ones go', async () => {
+    for (const [url, me, left] of [
+      ['/?e2e&auth_error=cancelled', signedOut(), '?e2e'],
+      ['/?saved=1&e2e', signedIn(account()), '?e2e'],
+      ['/?e2e', signedOut(), '?e2e'],
+      ['/?signup=1&e2e&x=1#top', pending(), '?e2e&x=1'],
+    ] as const) {
+      document.body.textContent = '';
+      history.replaceState(null, '', url);
+      stubAuthFetch([me]);
+      await setup();
+      expect(location.search).toBe(left);
+    }
+    expect(location.hash).toBe('#top');
+    // The Create Room form reads ?e2e later: the e2e map is still offered.
+    history.replaceState(null, '', '/?e2e&auth_error=state');
+    stubAuthFetch([signedOut()]);
+    await setup();
+    expect(mapChoices()).toContain(E2E_MAP.id);
+  });
+
   test('saved=1 says who you are signed in as, and the query goes', async () => {
     history.replaceState(null, '', '/?saved=1');
     stubAuthFetch([signedIn(account({ nickname: 'Bobcat' }))]);
@@ -185,10 +208,27 @@ describe('nickname screen sign-in', () => {
     const { sock } = await setup();
     sock.sent[0]!.ack(null, { ok: false, error: 'rate-limited' }); // stay on the form
     await flush();
-    document.querySelector<HTMLButtonElement>('.google-btn')!.click();
+    const google = document.querySelector<HTMLButtonElement>('.google-btn')!;
+    google.click();
     expect(submitted).toHaveLength(1);
     expect(submitted[0]!.getAttribute('action')).toBe('/auth/google/start');
     expect(formFields(submitted[0]!)).toEqual({ guest: 'guest-tok' });
+
+    // No second POST while the page is leaving; back from the bfcache, it works again.
+    expect(google.disabled).toBe(true);
+    google.click();
+    expect(submitted).toHaveLength(1);
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    expect(google.disabled).toBe(false);
+  });
+
+  test('a pageshow that is not a bfcache restore leaves the button disabled', async () => {
+    stubAuthFetch([signedOut(['google'])]);
+    await setup();
+    const google = document.querySelector<HTMLButtonElement>('.google-btn')!;
+    google.click();
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: false }));
+    expect(google.disabled).toBe(true);
   });
 
   test('the dev sign-in takes a user id from its inline field', async () => {
@@ -209,6 +249,11 @@ describe('nickname screen sign-in', () => {
     expect(submitted).toHaveLength(1);
     expect(submitted[0]!.getAttribute('action')).toBe('/auth/dev/start');
     expect(formFields(submitted[0]!)).toEqual({ user: 'alice' });
+    // Pressed once: neither Enter nor the button sends another.
+    expect(go.disabled).toBe(true);
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true, bubbles: true }));
+    go.click();
+    expect(submitted).toHaveLength(1);
   });
 });
 
@@ -259,10 +304,14 @@ describe('lobby header', () => {
     stubAuthFetch([signedOut(['google'])]);
     const { sock } = await setup();
     sock.fire('welcome', welcome(guest));
-    button('Save progress ⭐')!.click();
+    const save = button('Save progress ⭐')!;
+    save.click();
     expect(submitted).toHaveLength(1);
     expect(submitted[0]!.getAttribute('action')).toBe('/auth/google/start');
     expect(formFields(submitted[0]!)).toEqual({ guest: 'tok-1' });
+    expect(save.disabled).toBe(true);
+    save.click();
+    expect(submitted).toHaveLength(1);
   });
 
   test('Save progress with dev enabled too offers both, each carrying the guest token', async () => {
@@ -385,6 +434,36 @@ describe('sign out', () => {
     expect(field.value).toBe('Bobcat');
     expect(document.querySelector('#nickname-error')!.textContent).toBe('That name belongs to a saved cat — try another!');
     expect(document.activeElement).toBe(field);
+  });
+
+  test('a server drop while the logout request is out is ours: no takeover overlay', async () => {
+    const a = account();
+    let answer!: (s: number) => void;
+    stubAuthFetch([signedIn(a)], () => new Promise((r) => { answer = r; }));
+    const { sock, root } = await setup();
+    sock.fire('welcome', welcome(member(a)));
+    sock.sent.length = 0;
+    button('Sign out', '.lobby-screen header')!.click();
+    await flush();
+    // The cookie session is gone server-side, which drops the socket before the 204 arrives.
+    sock.fire('disconnect', 'io server disconnect');
+    expect(document.querySelector<HTMLElement>('.takeover')!.hidden).toBe(true);
+    expect(root.hasAttribute('inert')).toBe(false);
+    expect(sock.connectCalls).toBe(1);
+    answer(204);
+    await flush();
+    expect(sock.sent[0]).toMatchObject({ event: 'session.end' });
+  });
+
+  test('after a failed logout request a server drop is a takeover again', async () => {
+    const a = account();
+    stubAuthFetch([signedIn(a)], 'network-error');
+    const { sock } = await setup();
+    sock.fire('welcome', welcome(member(a)));
+    button('Sign out', '.lobby-screen header')!.click();
+    await flush();
+    sock.fire('disconnect', 'io server disconnect');
+    expect(document.querySelector<HTMLElement>('.takeover')!.hidden).toBe(false);
   });
 
   test('a failed logout request keeps you signed in and says so', async () => {

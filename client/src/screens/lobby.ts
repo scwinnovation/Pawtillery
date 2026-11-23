@@ -1,5 +1,5 @@
 import type { AccountSummary, CatLook, RoomSummary } from '@paw/shared';
-import { enabledProviders, startSignIn } from '../account';
+import { enabledProviders, holdUntilPageLeaves, startSignIn } from '../account';
 import { muteButton } from '../audio/mute-button';
 import { catPortrait } from '../cat-portrait';
 import { h, openModal, replaceChildren, toast } from '../dom';
@@ -133,9 +133,12 @@ export function lobbyScreen(): Screen {
       };
 
       /** Sign in, carrying this guest so the new account starts from it (same seat, same name). */
-      const saveProgress = () => {
+      const saveProgress = (button: HTMLButtonElement) => {
         const providers = enabledProviders();
-        if (providers.length === 1 && providers[0] === 'google') return startSignIn('google', loadToken());
+        if (providers.length === 1 && providers[0] === 'google') {
+          holdUntilPageLeaves(button);
+          return startSignIn('google', loadToken());
+        }
         const close = openModal('Save your progress', h('div', { class: 'save-progress' },
           h('p', { class: 'save-progress-note' }, 'Sign in to keep your cat, its name, gold and rank.'),
           signInButtons(providers, loadToken),
@@ -156,8 +159,10 @@ export function lobbyScreen(): Screen {
       const meArea = h('div', { class: 'topbar-me' });
       const renderMe = () => {
         const a = ctx.account;
-        const small = (label: string, onClick: () => void, cls = 'btn-plain') =>
-          h('button', { type: 'button', class: `btn ${cls} btn-small`, on: { click: onClick } }, label);
+        const small = (label: string, onClick: (button: HTMLButtonElement) => void, cls = 'btn-plain') => {
+          const button = h('button', { type: 'button', class: `btn ${cls} btn-small`, on: { click: () => onClick(button) } }, label);
+          return button;
+        };
         replaceChildren(meArea,
           h('div', { class: 'me-badge' },
             h('span', { class: 'portrait-frame tiny' }, catPortrait(a?.look ?? me.look)),

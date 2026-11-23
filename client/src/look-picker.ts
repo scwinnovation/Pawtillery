@@ -2,6 +2,9 @@ import { COATS, SCARVES, type CatLook } from '@paw/shared';
 import { COAT_LABELS, SCARF_COLORS, catPortrait } from './cat-portrait';
 import { h, replaceChildren } from './dom';
 
+/** The look a new player starts from, when nothing is saved. */
+export const DEFAULT_LOOK: CatLook = { coat: 'orange', scarf: 'red' };
+
 export interface LookPicker {
   /** The big portrait of the current look. */
   preview: HTMLElement;

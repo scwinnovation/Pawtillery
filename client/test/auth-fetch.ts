@@ -27,11 +27,13 @@ export const account = (over: Partial<AccountSummary> = {}): AccountSummary => (
   ...over,
 });
 
+type LogoutReply = number | 'network-error';
+
 /**
  * Stubs the global `fetch` for the auth routes. `/auth/me` answers from `replies` in order (the last
- * one repeats); `/auth/logout` answers `logoutStatus`. Every call is recorded.
+ * one repeats); `/auth/logout` answers `logout` (a function to hold the answer back). Every call is recorded.
  */
-export function stubAuthFetch(replies: MeReply[], logoutStatus: number | 'network-error' = 204) {
+export function stubAuthFetch(replies: MeReply[], logout: LogoutReply | (() => Promise<LogoutReply>) = 204) {
   const calls: Array<{ url: string; init?: RequestInit }> = [];
   let i = 0;
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -43,6 +45,7 @@ export function stubAuthFetch(replies: MeReply[], logoutStatus: number | 'networ
       return new Response(JSON.stringify(r.body), { status: r.status, headers: { 'Content-Type': 'application/json' } });
     }
     if (url === '/auth/logout') {
+      const logoutStatus = typeof logout === 'function' ? await logout() : logout;
       if (logoutStatus === 'network-error') throw new TypeError('Failed to fetch');
       return new Response(null, { status: logoutStatus });
     }

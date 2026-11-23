@@ -1,5 +1,5 @@
 import type { AccountSummary, ErrorCode } from '@paw/shared';
-import { authErrorNotice, fetchMe, savedNotice, signOut } from './account';
+import { AUTH_PARAMS, authErrorNotice, fetchMe, savedNotice, signOut } from './account';
 import type { SoundBoard } from './audio/sfx';
 import { h, toast } from './dom';
 import { errorText, listen, loadProfile, loadToken, request, saveProfile, saveToken, type GameSocket } from './net';
@@ -87,8 +87,32 @@ export async function createApp(
     return res;
   };
 
+  /** After a signup the browser's cookie still has the pending hour, though the session now lasts 30 days. */
+  let cookieStale = false;
+  let renewing: Promise<void> | null = null;
+  /**
+   * `/auth/me` hands the browser the 30-day cookie: up to `attempts` tries while the server can't
+   * be reached (after signup: twice; then once more on each reconnect, until it answers). One
+   * renewal at a time.
+   */
+  const renewCookie = (attempts: number): Promise<void> => {
+    cookieStale = true;
+    renewing ??= (async () => {
+      for (let attempt = 0; attempt < attempts && cookieStale; attempt++) {
+        const me = await fetchMe();
+        if (me === null) continue; // unreachable: try again
+        cookieStale = false; // answered: renewed, or there is nothing left to renew
+        if (me.account) setAccount(me.account);
+      }
+    })().finally(() => { renewing = null; });
+    return renewing;
+  };
+
   ctx.signOut = async () => {
+    // From here a server-side drop is ours (the cookie session ends first), never a takeover.
+    ending = true;
     if (!(await signOut())) {
+      ending = false;
       toast("Couldn't sign out. Check your connection and try again.", 'error');
       return;
     }
@@ -117,9 +141,7 @@ export async function createApp(
     const res = await request(socket, 'account.finishSignup', { nickname, look });
     if (!res.ok) return res;
     setAccount(res.value as AccountSummary);
-    // The session lasts 30 days now, but the browser's cookie still has the pending hour: renew it.
-    const me = await fetchMe();
-    if (me?.account) setAccount(me.account);
+    await renewCookie(2);
     if (router.current === 'signup') router.show(ctx.room ? 'room' : 'lobby');
     return res;
   };
@@ -229,7 +251,8 @@ export async function createApp(
         return;
       }
       showTakeover(true);
-    } else {
+    } else if (reason !== 'io client disconnect') {
+      // (A client disconnect is our own `reconnect()`, back in a moment.)
       banner.hidden = false;
     }
   });
@@ -237,6 +260,7 @@ export async function createApp(
   socket.on('connect', () => {
     banner.hidden = true;
     showTakeover(false);
+    if (cookieStale && ctx.account) void renewCookie(1);
     const me = ctx.me;
     if (!me) return; // first connection: the nickname screen says hello
     const signedIn = ctx.account !== null;
@@ -254,9 +278,15 @@ export async function createApp(
   };
 
   root.replaceChildren(h('p', { class: 'boot-splash', role: 'status' }, 'Loading…'));
-  // The sign-in redirects leave notices in the query string: read them, then tidy the address bar.
+  // The sign-in redirects leave notices in the query string: read them, then take them (only them)
+  // out of the address bar. Other parameters (`?e2e`) stay for whoever reads them later.
   const params = new URLSearchParams(location.search);
-  if (location.search) history.replaceState(history.state, '', `${location.pathname}${location.hash}`);
+  if (AUTH_PARAMS.some((k) => params.has(k))) {
+    // Untouched parameters keep their exact text (`?e2e` stays `?e2e`, not `?e2e=`).
+    const isOurs = (part: string) => (AUTH_PARAMS as readonly string[]).includes(new URLSearchParams(part).keys().next().value ?? '');
+    const query = location.search.slice(1).split('&').filter((part) => part !== '' && !isOurs(part)).join('&');
+    history.replaceState(history.state, '', `${location.pathname}${query ? `?${query}` : ''}${location.hash}`);
+  }
   const me = await fetchMe();
   if (me?.account) {
     setAccount(me.account);

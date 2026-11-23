@@ -1,4 +1,4 @@
-import { DEV_USER, startSignIn } from './account';
+import { DEV_USER, holdUntilPageLeaves, startSignIn } from './account';
 import { h } from './dom';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -25,11 +25,24 @@ function googleMark(): SVGSVGElement {
   return svg;
 }
 
-/** "Sign in with Google" in Google's own button style: white, thin grey outline, the "G" mark. */
-export function googleButton(onClick: () => void): HTMLButtonElement {
-  return h('button', { type: 'button', class: 'google-btn', on: { click: onClick } },
-    h('span', { class: 'google-btn-mark' }, googleMark()),
-    h('span', { class: 'google-btn-text' }, 'Sign in with Google'));
+/**
+ * "Sign in with Google" in Google's own button style: white, thin grey outline, the "G" mark.
+ * Pressed, it starts the sign-in and stays disabled until the page leaves.
+ */
+export function googleButton(guestToken: () => string | null): HTMLButtonElement {
+  const btn = h('button', {
+    type: 'button',
+    class: 'google-btn',
+    on: {
+      click: () => {
+        holdUntilPageLeaves(btn);
+        startSignIn('google', guestToken());
+      },
+    },
+  },
+  h('span', { class: 'google-btn-mark' }, googleMark()),
+  h('span', { class: 'google-btn-text' }, 'Sign in with Google'));
+  return btn;
 }
 
 /**
@@ -50,7 +63,9 @@ export function devSignIn(guestToken: () => string | null): HTMLElement {
     'aria-describedby': 'dev-user-error',
   });
   const error = h('p', { id: 'dev-user-error', class: 'form-error', role: 'alert' });
+  const button = h('button', { type: 'button', class: 'btn btn-plain btn-small', on: { click: () => go() } }, 'Dev sign-in');
   const go = () => {
+    if (button.disabled) return;
     const user = input.value.trim();
     if (!DEV_USER.test(user)) {
       error.textContent = 'User ids are 1–40 letters, digits, _ or -.';
@@ -58,6 +73,7 @@ export function devSignIn(guestToken: () => string | null): HTMLElement {
       return;
     }
     error.textContent = '';
+    holdUntilPageLeaves(button);
     startSignIn('dev', guestToken(), user);
   };
   input.addEventListener('keydown', (e) => {
@@ -68,7 +84,7 @@ export function devSignIn(guestToken: () => string | null): HTMLElement {
   return h('div', { class: 'dev-signin' },
     h('div', { class: 'dev-signin-row' },
       input,
-      h('button', { type: 'button', class: 'btn btn-plain btn-small', on: { click: go } }, 'Dev sign-in')),
+      button),
     error);
 }
 
@@ -81,6 +97,6 @@ export function signInButtons(providers: readonly string[], guestToken: () => st
   const dev = providers.includes('dev');
   if (!google && !dev) return null;
   return h('div', { class: 'sign-in-buttons' },
-    google ? googleButton(() => startSignIn('google', guestToken())) : null,
+    google ? googleButton(guestToken) : null,
     dev ? devSignIn(guestToken) : null);
 }

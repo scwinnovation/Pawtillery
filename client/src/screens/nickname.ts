@@ -1,7 +1,7 @@
 import { validateNickname, type CatLook } from '@paw/shared';
 import { enabledProviders } from '../account';
 import { h } from '../dom';
-import { lookPicker } from '../look-picker';
+import { DEFAULT_LOOK, lookPicker } from '../look-picker';
 import { errorText, loadProfile, loadToken, request, saveToken } from '../net';
 import type { AppContext, Screen } from '../router';
 import { signInButtons } from '../sign-in-buttons';
@@ -12,8 +12,6 @@ export interface NicknameData {
   /** Skip the automatic token resume (we just came back from a failed one). */
   noResume?: boolean;
 }
-
-export const DEFAULT_LOOK: CatLook = { coat: 'orange', scarf: 'red' };
 
 /**
  * Nickname, coat and scarf, prefilled from the saved profile, with the enabled providers' sign-in

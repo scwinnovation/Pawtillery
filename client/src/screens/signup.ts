@@ -1,9 +1,8 @@
 import { validateNickname, type CatLook } from '@paw/shared';
 import { h } from '../dom';
-import { lookPicker } from '../look-picker';
+import { DEFAULT_LOOK, lookPicker } from '../look-picker';
 import { errorText, loadProfile } from '../net';
 import type { AppContext, Screen } from '../router';
-import { DEFAULT_LOOK } from './nickname';
 
 export interface SignupData {
   /** The provider that vouched for this browser (`google`, `dev`), when known. */

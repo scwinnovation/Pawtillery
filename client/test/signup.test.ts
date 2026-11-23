@@ -77,6 +77,47 @@ describe('signup step', () => {
     expect(document.querySelector('.lobby-screen .gold')!.textContent).toBe('🪙 0');
   });
 
+  test('the cookie renewal after signup is retried once, then on each reconnect until it answers', async () => {
+    const made = account({ nickname: 'Bobcat' });
+    const { calls } = stubAuthFetch([pending('google'), 'network-error', 'network-error', 'network-error', signedIn(made)]);
+    const { sock, ctx } = await setup();
+    const meCalls = () => calls.filter((c) => c.url === '/auth/me').length;
+    nameInput().value = 'Bobcat';
+    submit();
+    sock.fire('welcome', welcome(guest('Bobcat')));
+    sock.sent[0]!.ack(null, { ok: true });
+    await flush();
+    sock.sent[1]!.ack(null, { ok: true, value: made });
+    await flush();
+    expect(meCalls()).toBe(3); // boot, then the renewal and its one retry
+    expect(ctx.router.current).toBe('lobby'); // signed in regardless
+
+    sock.fire('connect'); // still unreachable
+    await flush();
+    expect(meCalls()).toBe(4);
+    sock.fire('connect'); // answers: renewed
+    await flush();
+    expect(meCalls()).toBe(5);
+    sock.fire('connect'); // nothing left to renew
+    await flush();
+    expect(meCalls()).toBe(5);
+  });
+
+  test('a renewal that answers first time is not repeated on reconnect', async () => {
+    const made = account({ nickname: 'Bobcat' });
+    const { calls } = stubAuthFetch([pending('google'), signedIn(made)]);
+    const { sock } = await setup();
+    nameInput().value = 'Bobcat';
+    submit();
+    sock.sent[0]!.ack(null, { ok: true });
+    await flush();
+    sock.sent[1]!.ack(null, { ok: true, value: made });
+    await flush();
+    sock.fire('connect');
+    await flush();
+    expect(calls.filter((c) => c.url === '/auth/me')).toHaveLength(2);
+  });
+
   test('a saved guest token resumes that guest first; a refused name stays on the step, and a retry skips hello', async () => {
     saveProfile({ nickname: 'Tabby', look: guestLook });
     saveToken('tok-old');

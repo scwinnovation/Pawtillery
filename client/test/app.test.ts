@@ -204,6 +204,14 @@ describe('createApp routing', () => {
     expect(sock.sent[0]).toMatchObject({ event: 'hello', payload: { token: 'tok-1' } });
   });
 
+  test('our own client-side disconnect (a deliberate reconnect) shows no banner', async () => {
+    const { sock } = await setup();
+    sock.fire('welcome', welcome('lobby'));
+    sock.fire('disconnect', 'io client disconnect');
+    expect(document.querySelector<HTMLElement>('.net-banner')!.hidden).toBe(true);
+    expect(document.querySelector<HTMLElement>('.takeover')!.hidden).toBe(true);
+  });
+
   test('an ordinary connection drop shows the reconnect banner, not the takeover overlay', async () => {
     const { sock, root } = await setup();
     sock.fire('welcome', welcome('lobby'));
