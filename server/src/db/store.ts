@@ -1,21 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { Database, Statement } from 'better-sqlite3';
-import { VEHICLE_IDS, type CatLook, type MapId, type TeamId, type VehicleId } from '@paw/shared';
+import {
+  VEHICLE_IDS, type AccountStats, type CatLook, type HistoryRow, type MapId, type TeamId, type VehicleId,
+} from '@paw/shared';
 
-export interface AccountStats {
-  matches: number;
-  wins: number;
-  losses: number;
-  draws: number;
-  rankedMatches: number;
-  rankedWins: number;
-  rankedLosses: number;
-  rankedDraws: number;
-  kills: number;
-  damage: number;
-  shots: number;
-  vehicles: Record<VehicleId, number>;
-}
+export type { AccountStats, HistoryRow };
 
 export interface AccountRow {
   id: string;
@@ -30,19 +19,6 @@ export interface AccountRow {
   createdAt: number;
   lastSeenAt: number;
   stats: AccountStats;
-}
-
-export interface HistoryRow {
-  at: number;
-  mapId: MapId;
-  ranked: boolean;
-  team: TeamId;
-  result: 'win' | 'loss' | 'draw';
-  ratingDelta: number | null;
-  gold: number;
-  damage: number;
-  kills: number;
-  vehicle: VehicleId;
 }
 
 export interface LeaderboardRow {
@@ -183,8 +159,15 @@ export class Store {
     this.stmt('UPDATE accounts SET coat = ?, scarf = ? WHERE id = ?').run(look.coat, look.scarf, id);
   }
 
+  /** Records that the account was just seen (a signed-in hello). */
+  touchAccount(id: string, now: number): void {
+    this.stmt('UPDATE accounts SET last_seen_at = ? WHERE id = ?').run(now, id);
+  }
+
+  /** Deletes the account and all its data: identities, sessions, history and ranked pairs. */
   deleteAccount(id: string): void {
     this.transaction(() => {
+      this.stmt('DELETE FROM sessions WHERE account_id = ?').run(id);
       this.stmt('DELETE FROM ranked_pairs WHERE a = ? OR b = ?').run(id, id);
       this.stmt('DELETE FROM accounts WHERE id = ?').run(id);
     });

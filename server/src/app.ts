@@ -19,7 +19,8 @@ import type { Room } from './room';
 import { createMatches, type Matches } from './matches';
 import { openDb } from './db/index';
 import { Store, type AccountRow, type PendingIdentity } from './db/store';
-import { createAuthRouter, hashSessionId, sessionIdFrom } from './auth/router';
+import { createAuthRouter, hashSessionId, requestOrigin, sessionIdFrom } from './auth/router';
+import { accountProfile, createAccounts } from './accounts';
 import type { ProviderConfig } from './auth/providers';
 
 export interface Timing { turnMs: number; graceMs: number; walkTickMs: number; resultsMs: number }
@@ -27,6 +28,9 @@ export const DEFAULT_TIMING: Timing = { turnMs: 20000, graceMs: 60000, walkTickM
 
 /** How often the sweep deletes expired auth sessions. */
 const SESSION_PURGE_MS = 60_000;
+
+/** The Vite dev server's origin: outside production it may also bring a `paw_sid` cookie to a socket. */
+const VITE_DEV_ORIGIN = 'http://localhost:5173';
 
 /** Running matches allowed at once (each holds a full terrain array). */
 export const DEFAULT_MAX_MATCHES = 300;
@@ -77,12 +81,21 @@ export interface Ctx {
   /** Accounts, identities, sessions and history. */
   store: Store;
   /**
-   * The signed-in account of a socket, resolved once at connection from its `paw_sid` cookie
-   * (re-read from the store on each call). Null for guests and pending signups.
+   * The signed-in account of a socket. Its `paw_sid` session is resolved at connection (only from
+   * a trusted Origin) and re-validated on every call: when that session was deleted (logout,
+   * expiry, account deletion) or now points to another account, the socket is disconnected (on the
+   * next tick, so an ack sent now still goes out) and this returns null. Null for guests and
+   * pending signups. Call it for every account-dependent action.
    */
-  accountOfSocket(socket: GameSocket): AccountRow | null;
-  /** The pending signup of a socket's `paw_sid` session (resolved at connection), or null. */
+  sessionAccount(socket: GameSocket): AccountRow | null;
+  /** The pending signup of a socket's `paw_sid` session, or null. Re-validated like `sessionAccount`. */
   pendingOfSocket(socket: GameSocket): PendingIdentity | null;
+  /** The sha256 of the `paw_sid` the socket connected with (Origin-checked), or null for guests. */
+  sessionHashOf(socket: GameSocket): string | null;
+  /** The socket's session was just signed in to `accountId` (a finished signup attached it). */
+  setSocketAccount(socket: GameSocket, accountId: string): void;
+  /** Ends a player's session now, the way a lapsed grace period would (leave or forfeit, free its keys). */
+  endSession(playerId: string): void;
   /** Run when a sign-in turns a live guest into a new account: `(guest player id, account)`. Each runs isolated. */
   onAccountBound: Array<(playerId: string, account: AccountRow) => void>;
   /**
@@ -193,8 +206,29 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
   });
 
   const registry = new PlayerRegistry(timing.graceMs, opts.maxSessions ?? 5000, opts.maxSessionsPerIp ?? 8);
-  /** Each socket's `paw_sid` session as resolved at connection. */
-  const socketSessions = new WeakMap<GameSocket, { accountId: string | null; pending: PendingIdentity | null }>();
+  /** Each socket's `paw_sid` session as resolved at connection: its hash and the account it was for. */
+  const socketSessions = new WeakMap<GameSocket, { idHash: string; accountId: string | null }>();
+  /** Origins whose sockets may bring a `paw_sid` cookie, besides the request's own. */
+  const trustedOrigins = new Set([
+    ...(publicUrl ? [publicUrl] : []),
+    ...(process.env.NODE_ENV !== 'production' ? [VITE_DEV_ORIGIN] : []),
+  ]);
+  /**
+   * The socket's session re-read from the store: null for guests, 'revoked' (and the socket is
+   * dropped) when it was deleted or switched to another account since the socket connected.
+   */
+  const authOf = (socket: GameSocket) => {
+    const s = socketSessions.get(socket);
+    if (!s) return null;
+    const row = store.getSession(s.idHash, now());
+    const account = row?.accountId ? store.getAccount(row.accountId) : null;
+    if (!row || row.accountId !== s.accountId || (row.accountId && !account)) {
+      socketSessions.delete(socket);
+      setImmediate(() => socket.disconnect(true));
+      return 'revoked' as const;
+    }
+    return { account, pending: row.pending };
+  };
   const ctx: Ctx = {
     io,
     registry,
@@ -215,11 +249,24 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
     onRoomClosed: [],
     resolveResume: () => 'lobby',
     store,
-    accountOfSocket(socket) {
-      const accountId = socketSessions.get(socket)?.accountId;
-      return accountId ? store.getAccount(accountId) : null;
+    sessionAccount(socket) {
+      const auth = authOf(socket);
+      return auth && auth !== 'revoked' ? auth.account : null;
     },
-    pendingOfSocket: (socket) => socketSessions.get(socket)?.pending ?? null,
+    pendingOfSocket(socket) {
+      const auth = authOf(socket);
+      return auth && auth !== 'revoked' ? auth.pending : null;
+    },
+    sessionHashOf: (socket) => socketSessions.get(socket)?.idHash ?? null,
+    setSocketAccount(socket, accountId) {
+      const s = socketSessions.get(socket);
+      if (s) s.accountId = accountId;
+    },
+    endSession(playerId) {
+      const ended = registry.end(playerId);
+      if (ended) expireSession(ended);
+      lobby.scheduleState();
+    },
     onAccountBound: [],
     handle(socket, event, fn, hopts = {}) {
       (socket as unknown as Socket).on(event, (payload: unknown, ack: unknown) => {
@@ -243,6 +290,7 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
   ctx.lobby = lobby;
   const matches = createMatches(ctx);
   ctx.matches = matches;
+  const accounts = createAccounts(ctx);
 
   authRouter = createAuthRouter(ctx, {
     publicUrl,
@@ -267,21 +315,42 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
     }
   };
 
+  /** A cookie only counts from this site's own pages: the request's origin, the public one, or Vite's in dev. */
+  const originTrusted = (socket: GameSocket) => {
+    const origin = socket.handshake.headers.origin;
+    return origin !== undefined && (origin === requestOrigin(socket.request, opts.trustProxy ?? false) || trustedOrigins.has(origin));
+  };
+
   io.on('connection', (socket) => {
     const sid = sessionIdFrom(socket.handshake.headers.cookie);
-    const session = sid ? store.getSession(hashSessionId(sid), now()) : null;
-    if (session) socketSessions.set(socket, session);
+    if (sid && originTrusted(socket)) {
+      const idHash = hashSessionId(sid);
+      const session = store.getSession(idHash, now());
+      if (session) socketSessions.set(socket, { idHash, accountId: session.accountId });
+    }
 
     (socket as unknown as Socket).on('hello', (payload: unknown, ack: unknown) => {
       if (typeof ack !== 'function') return;
       const reply = ack as Ack;
       try {
+        const auth = authOf(socket);
+        // Signed out (or switched) since connecting: the socket is being dropped, so it reconnects afresh.
+        if (auth === 'revoked') return reply({ ok: false, error: 'not-signed-in' });
+        const account = auth?.account ?? null;
         const ip = clientIp(socket.handshake.headers, socket.handshake.address);
-        const resuming = registry.hasToken((payload as { token?: unknown } | null)?.token);
+        const resuming = account
+          ? registry.hasAccount(account.id)
+          : registry.hasToken((payload as { token?: unknown } | null)?.token);
         if (!(resuming ? ctx.resumeLimiter : ctx.helloLimiter).take(ip, now())) {
           return reply({ ok: false, error: 'rate-limited' });
         }
-        const r = registry.hello(socket.id, payload, now(), ip);
+        const r = registry.hello(
+          socket.id,
+          payload,
+          now(),
+          ip,
+          account ? { account: accountProfile(account) } : { reserved: (nickname) => store.isNicknameTaken(nickname) },
+        );
         if (!r.ok) return reply(r);
         if (r.replacedSocketId) io.sockets.sockets.get(r.replacedSocketId)?.disconnect(true);
         const resume = ctx.resolveResume(r.profile);
@@ -306,13 +375,13 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
 
     // Ends the session now, the way a lapsed grace period would, then drops the socket.
     ctx.handle(socket, 'session.end', (player, _payload, ack, sock) => {
-      if (registry.end(player.id)) expireSession(player);
-      lobby.scheduleState();
+      ctx.endSession(player.id);
       ack({ ok: true });
       sock.disconnect(true);
     });
     lobby.register(socket);
     matches.register(socket);
+    accounts.register(socket);
 
     socket.on('disconnect', () => {
       const player = registry.onDisconnect(socket.id, now());

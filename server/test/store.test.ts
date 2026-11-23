@@ -172,6 +172,12 @@ describe('store', () => {
     }
   });
 
+  it('touchAccount moves last_seen_at only', () => {
+    const a = store.createAccount({ nickname: 'Mochi', look }, T0);
+    store.touchAccount(a.id, T0 + 5000);
+    expect(store.getAccount(a.id)).toEqual({ ...a, lastSeenAt: T0 + 5000 });
+  });
+
   it('history returns newest first, mapped, limited', () => {
     const a = store.createAccount({ nickname: 'Mochi', look }, T0);
     store.addHistory(histRow(a.id, 1));

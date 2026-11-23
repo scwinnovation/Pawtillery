@@ -399,10 +399,11 @@ describe('google oauth', () => {
   it('guest upgrade with a reserved nickname → pending signup', async () => {
     const idp = fakeIdp();
     const s = await start(idp);
-    s.game.ctx.store.createAccount({ nickname: 'Mochi', look: TEST_LOOK }, Date.now());
     const bound = vi.fn();
     s.game.ctx.onAccountBound.push(bound);
+    // The guest took the name before an account reserved it (guests can't take reserved names).
     const guest = await connectClient(s.url, 'MOCHI');
+    s.game.ctx.store.createAccount({ nickname: 'Mochi', look: TEST_LOOK }, Date.now());
     const jar = cookieJar(s.url);
 
     expect(await googleSignIn(idp, jar, 'sub-1', guest.welcome.token)).toBe('/?signup=1');

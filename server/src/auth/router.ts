@@ -99,6 +99,20 @@ function safeEqual(a: string, b: string): boolean {
 
 const firstHeader = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v)?.split(',')[0]?.trim();
 
+/** The request itself came over HTTPS (TLS here, or a trusted proxy's `X-Forwarded-Proto` said so). */
+export function isHttpsRequest(req: IncomingMessage, trustProxy: boolean): boolean {
+  return (
+    (req.socket as TLSSocket).encrypted === true ||
+    (trustProxy && firstHeader(req.headers['x-forwarded-proto'])?.toLowerCase() === 'https')
+  );
+}
+
+/** The origin the request was sent to (`http(s)://host`, from its Host header), or null without one. */
+export function requestOrigin(req: IncomingMessage, trustProxy: boolean): string | null {
+  const host = req.headers.host;
+  return host ? `${isHttpsRequest(req, trustProxy) ? 'https' : 'http'}://${host.toLowerCase()}` : null;
+}
+
 function respond(res: ServerResponse, status: number, opts: { location?: string; json?: unknown; allow?: string } = {}): void {
   const headers: Record<string, string> = { 'Cache-Control': 'no-store' };
   if (opts.location) headers.Location = opts.location;
@@ -210,10 +224,7 @@ export function createAuthRouter(ctx: Ctx, cfg: AuthConfig): AuthRouter {
   /** Enabled provider ids: dev with devAuth, then the configured OAuth providers. */
   const providers: string[] = [...(cfg.devAuth ? ['dev'] : []), ...oauth.keys()];
 
-  /** The request itself came over HTTPS (TLS here, or a trusted proxy said so). */
-  const requestIsHttps = (req: IncomingMessage) =>
-    (req.socket as TLSSocket).encrypted === true ||
-    (cfg.trustProxy && firstHeader(req.headers['x-forwarded-proto'])?.toLowerCase() === 'https');
+  const requestIsHttps = (req: IncomingMessage) => isHttpsRequest(req, cfg.trustProxy);
 
   const cookie = (req: IncomingMessage, name: string, value: string, maxAgeMs: number) =>
     serializeCookie(name, value, {
@@ -231,8 +242,7 @@ export function createAuthRouter(ctx: Ctx, cfg: AuthConfig): AuthRouter {
   const originAllowed = (req: IncomingMessage, allowAbsent: boolean) => {
     const origin = req.headers.origin;
     if (origin === undefined) return allowAbsent;
-    const own = req.headers.host ? `${requestIsHttps(req) ? 'https' : 'http'}://${req.headers.host.toLowerCase()}` : null;
-    return origin === own || origin === publicOrigin;
+    return origin === requestOrigin(req, cfg.trustProxy) || origin === publicOrigin;
   };
 
   /** Sets the signed state cookie for a sign-in that is starting. */
@@ -265,8 +275,8 @@ export function createAuthRouter(ctx: Ctx, cfg: AuthConfig): AuthRouter {
    * The end of every provider's callback, once the provider vouched for `providerUserId`.
    * Always replaces the browser's current session (its row is deleted):
    * - a linked identity signs in to its account → `/`
-   * - a new identity with a live guest whose nickname no account holds becomes an account
-   *   seeded from that guest, and `onAccountBound` runs → `/?saved=1`
+   * - a new identity with a live guest (not signed in) whose nickname no account holds becomes an
+   *   account seeded from that guest, and `onAccountBound` runs → `/?saved=1`
    * - otherwise a pending signup session → `/?signup=1`
    */
   const completeSignIn = (
@@ -296,7 +306,9 @@ export function createAuthRouter(ctx: Ctx, cfg: AuthConfig): AuthRouter {
     };
     if (signInLinked()) return;
 
-    const guest = guestToken ? ctx.registry.byToken(guestToken) : null;
+    // A signed-in session is no guest: seeding a second account from it would let one token make two.
+    const live = guestToken ? ctx.registry.byToken(guestToken) : null;
+    const guest = live && live.accountId === undefined ? live : null;
     let account: AccountRow | null = null;
     if (guest && !store.isNicknameTaken(guest.nickname)) {
       try {

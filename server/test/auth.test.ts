@@ -144,10 +144,11 @@ describe('auth routes', () => {
 
   it('a guest whose nickname an account holds, or an unknown guest token, gets a pending signup', async () => {
     const s = await start();
-    s.game.ctx.store.createAccount({ nickname: 'Mochi', look: TEST_LOOK }, Date.now());
     const bound = vi.fn();
     s.game.ctx.onAccountBound.push(bound);
+    // The guest took the name before an account reserved it (guests can't take reserved names).
     const guest = await connectClient(s.url, 'mochi');
+    s.game.ctx.store.createAccount({ nickname: 'Mochi', look: TEST_LOOK }, Date.now());
 
     expect(await devSignIn(cookieJar(s.url), 'alice', guest.welcome.token)).toBe('/?signup=1');
     expect(await devSignIn(cookieJar(s.url), 'bob', 'not-a-token')).toBe('/?signup=1');
@@ -417,7 +418,7 @@ describe('auth routes', () => {
     expect((await me(jar)).status).toBe(401);
   });
 
-  it('resolves the account or pending signup of a socket from its paw_sid cookie at connection', async () => {
+  it('resolves the account or pending signup of a socket from its paw_sid cookie (same-origin) at connection', async () => {
     const s = await start();
     const guest = await connectClient(s.url, 'Mochi');
     const signedIn = cookieJar(s.url);
@@ -426,16 +427,16 @@ describe('auth routes', () => {
     await devSignIn(pending, 'bob');
 
     const serverSocket = (id: string) => s.game.ctx.io.sockets.sockets.get(id)!;
-    const a = await connectRaw(s.url, { cookie: signedIn.header() });
-    expect(s.game.ctx.accountOfSocket(serverSocket(a.socket.id!))).toMatchObject({ nickname: 'Mochi' });
+    const a = await connectRaw(s.url, { cookie: signedIn.header(), origin: s.url });
+    expect(s.game.ctx.sessionAccount(serverSocket(a.socket.id!))).toMatchObject({ nickname: 'Mochi' });
     expect(s.game.ctx.pendingOfSocket(serverSocket(a.socket.id!))).toBeNull();
 
-    const b = await connectRaw(s.url, { cookie: pending.header() });
-    expect(s.game.ctx.accountOfSocket(serverSocket(b.socket.id!))).toBeNull();
+    const b = await connectRaw(s.url, { cookie: pending.header(), origin: s.url });
+    expect(s.game.ctx.sessionAccount(serverSocket(b.socket.id!))).toBeNull();
     expect(s.game.ctx.pendingOfSocket(serverSocket(b.socket.id!))).toEqual({ provider: 'dev', userId: 'bob' });
 
-    const c = await connectRaw(s.url, { cookie: 'paw_sid=garbage' });
-    expect(s.game.ctx.accountOfSocket(serverSocket(c.socket.id!))).toBeNull();
+    const c = await connectRaw(s.url, { cookie: 'paw_sid=garbage', origin: s.url });
+    expect(s.game.ctx.sessionAccount(serverSocket(c.socket.id!))).toBeNull();
     expect(s.game.ctx.pendingOfSocket(serverSocket(c.socket.id!))).toBeNull();
   });
 
