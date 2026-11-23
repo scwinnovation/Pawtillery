@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Database, Statement } from 'better-sqlite3';
-import type { CatLook, MapId, VehicleId } from '@paw/shared';
+import { VEHICLE_IDS, type CatLook, type MapId, type TeamId, type VehicleId } from '@paw/shared';
 
 export interface AccountStats {
   matches: number;
@@ -36,7 +36,7 @@ export interface HistoryRow {
   at: number;
   mapId: MapId;
   ranked: boolean;
-  team: string;
+  team: TeamId;
   result: 'win' | 'loss' | 'draw';
   ratingDelta: number | null;
   gold: number;
@@ -65,11 +65,18 @@ export class NicknameTakenError extends Error {
   }
 }
 
+export class IdentityTakenError extends Error {
+  constructor(provider: string) {
+    super(`identity already linked: ${provider}`);
+    this.name = 'IdentityTakenError';
+  }
+}
+
 export function emptyStats(): AccountStats {
   return {
     matches: 0, wins: 0, losses: 0, draws: 0,
     rankedMatches: 0, rankedWins: 0, rankedLosses: 0, rankedDraws: 0,
-    kills: 0, damage: 0, shots: 0, vehicles: {} as Record<VehicleId, number>,
+    kills: 0, damage: 0, shots: 0, vehicles: Object.fromEntries(VEHICLE_IDS.map((v) => [v, 0])) as Record<VehicleId, number>,
   };
 }
 
@@ -77,11 +84,13 @@ function parseStats(json: string): AccountStats {
   const base = emptyStats();
   let raw: Partial<AccountStats> = {};
   try {
-    raw = JSON.parse(json) as Partial<AccountStats>;
+    const parsed: unknown = JSON.parse(json);
+    if (typeof parsed === 'object' && parsed !== null) raw = parsed as Partial<AccountStats>;
   } catch {
     // corrupt JSON falls back to zeros
   }
-  return { ...base, ...raw, vehicles: { ...base.vehicles, ...(raw.vehicles ?? {}) } };
+  const v = typeof raw.vehicles === 'object' && raw.vehicles !== null ? raw.vehicles : {};
+  return { ...base, ...raw, vehicles: { ...base.vehicles, ...v } };
 }
 
 interface AccountDbRow {
@@ -109,6 +118,11 @@ function toAccount(r: AccountDbRow): AccountRow {
 
 function isUniqueViolation(e: unknown): boolean {
   return (e as { code?: string })?.code === 'SQLITE_CONSTRAINT_UNIQUE';
+}
+
+function isPrimaryKeyViolation(e: unknown): boolean {
+  const code = (e as { code?: string })?.code;
+  return code === 'SQLITE_CONSTRAINT_PRIMARYKEY' || code === 'SQLITE_CONSTRAINT_UNIQUE';
 }
 
 const key = (nickname: string) => nickname.toLowerCase();
@@ -170,7 +184,10 @@ export class Store {
   }
 
   deleteAccount(id: string): void {
-    this.stmt('DELETE FROM accounts WHERE id = ?').run(id);
+    this.transaction(() => {
+      this.stmt('DELETE FROM ranked_pairs WHERE a = ? OR b = ?').run(id, id);
+      this.stmt('DELETE FROM accounts WHERE id = ?').run(id);
+    });
   }
 
   // identities
@@ -183,7 +200,12 @@ export class Store {
   }
 
   linkIdentity(provider: string, userId: string, accountId: string): void {
-    this.stmt('INSERT INTO identities (provider, provider_user_id, account_id) VALUES (?, ?, ?)').run(provider, userId, accountId);
+    try {
+      this.stmt('INSERT INTO identities (provider, provider_user_id, account_id) VALUES (?, ?, ?)').run(provider, userId, accountId);
+    } catch (e) {
+      if (isPrimaryKeyViolation(e)) throw new IdentityTakenError(provider);
+      throw e;
+    }
   }
 
   /** Provider names linked to the account. */
@@ -216,16 +238,19 @@ export class Store {
   }
 
   touchSession(idHash: string, now: number, ttlMs: number): void {
-    this.stmt('UPDATE sessions SET expires_at = ? WHERE id_hash = ?').run(now + ttlMs, idHash);
+    this.stmt('UPDATE sessions SET expires_at = ? WHERE id_hash = ? AND expires_at > ?').run(now + ttlMs, idHash, now);
   }
 
   deleteSession(idHash: string): void {
     this.stmt('DELETE FROM sessions WHERE id_hash = ?').run(idHash);
   }
 
-  /** Turns a pending signup session into a signed-in one. */
-  attachSession(idHash: string, accountId: string): void {
-    this.stmt('UPDATE sessions SET account_id = ?, pending_provider = NULL, pending_user_id = NULL WHERE id_hash = ?').run(accountId, idHash);
+  /** Turns a pending, unexpired signup session into a signed-in one. Returns whether it attached. */
+  attachSession(idHash: string, accountId: string, now: number): boolean {
+    const r = this.stmt(
+      'UPDATE sessions SET account_id = ?, pending_provider = NULL, pending_user_id = NULL WHERE id_hash = ? AND account_id IS NULL AND expires_at > ?',
+    ).run(accountId, idHash, now);
+    return r.changes === 1;
   }
 
   // match results
@@ -249,7 +274,7 @@ export class Store {
 
   history(id: string, limit = 20): HistoryRow[] {
     const rows = this.stmt('SELECT * FROM match_history WHERE account_id = ? ORDER BY at DESC, id DESC LIMIT ?').all(id, limit) as {
-      at: number; map_id: MapId; ranked: number; team: string; result: HistoryRow['result'];
+      at: number; map_id: MapId; ranked: number; team: TeamId; result: HistoryRow['result'];
       rating_delta: number | null; gold: number; damage: number; kills: number; vehicle: VehicleId;
     }[];
     return rows.map((r) => ({
@@ -263,7 +288,7 @@ export class Store {
   leaderboard(limit = 100, minRanked = 5): LeaderboardRow[] {
     const rows = this.stmt(
       `SELECT id, nickname, coat, scarf, rating, ranked_played FROM accounts WHERE ranked_played >= ?
-       ORDER BY rating DESC, ranked_played DESC, created_at ASC LIMIT ?`,
+       ORDER BY rating DESC, ranked_played DESC, created_at ASC, id ASC LIMIT ?`,
     ).all(minRanked, limit) as Pick<AccountDbRow, 'id' | 'nickname' | 'coat' | 'scarf' | 'rating' | 'ranked_played'>[];
     return rows.map((r) => ({
       id: r.id, nickname: r.nickname, look: { coat: r.coat, scarf: r.scarf } as CatLook, rating: r.rating, rankedPlayed: r.ranked_played,
@@ -272,14 +297,14 @@ export class Store {
 
   /** 1-based ladder position, or null when the account is unranked. */
   positionOf(id: string, minRanked = 5): number | null {
-    const me = this.stmt('SELECT rating, ranked_played, created_at FROM accounts WHERE id = ?').get(id) as
-      | { rating: number; ranked_played: number; created_at: number }
+    const me = this.stmt('SELECT rating, ranked_played, created_at, id FROM accounts WHERE id = ?').get(id) as
+      | { rating: number; ranked_played: number; created_at: number; id: string }
       | undefined;
     if (!me || me.ranked_played < minRanked) return null;
     const ahead = this.stmt(
       `SELECT COUNT(*) AS c FROM accounts WHERE ranked_played >= ? AND (
-         rating > ? OR (rating = ? AND (ranked_played > ? OR (ranked_played = ? AND created_at < ?))))`,
-    ).get(minRanked, me.rating, me.rating, me.ranked_played, me.ranked_played, me.created_at) as { c: number };
+         rating > ? OR (rating = ? AND (ranked_played > ? OR (ranked_played = ? AND (created_at < ? OR (created_at = ? AND id < ?))))))`,
+    ).get(minRanked, me.rating, me.rating, me.ranked_played, me.ranked_played, me.created_at, me.created_at, me.id) as { c: number };
     return ahead.c + 1;
   }
 

@@ -1,5 +1,6 @@
 import type { Database } from 'better-sqlite3';
 
+/** Append-only: an entry's index + 1 is its version. Never edit or reorder applied entries. */
 export const MIGRATIONS: string[] = [
   `
   CREATE TABLE accounts (
@@ -58,16 +59,30 @@ export const MIGRATIONS: string[] = [
   `,
 ];
 
-/** Applies any migrations not yet recorded, each in its own transaction. */
+/**
+ * Applies any migrations not yet recorded, each in its own transaction. Foreign keys are off while
+ * migrating (so DROP/RENAME table rebuilds don't cascade-delete children) and checked per migration.
+ */
 export function runMigrations(db: Database): void {
   db.exec('CREATE TABLE IF NOT EXISTS migrations (version INTEGER PRIMARY KEY, applied_at INTEGER)');
   const row = db.prepare('SELECT MAX(version) AS v FROM migrations').get() as { v: number | null };
   const done = row.v ?? 0;
+  if (done > MIGRATIONS.length) {
+    throw new Error(`database schema version ${done} is newer than this server (${MIGRATIONS.length})`);
+  }
+  if (done === MIGRATIONS.length) return;
   const record = db.prepare('INSERT INTO migrations (version, applied_at) VALUES (?, ?)');
-  for (let i = done; i < MIGRATIONS.length; i++) {
-    db.transaction(() => {
-      db.exec(MIGRATIONS[i]!);
-      record.run(i + 1, Date.now());
-    })();
+  db.pragma('foreign_keys = OFF');
+  try {
+    for (let i = done; i < MIGRATIONS.length; i++) {
+      db.transaction(() => {
+        db.exec(MIGRATIONS[i]!);
+        const bad = db.pragma('foreign_key_check') as unknown[];
+        if (bad.length > 0) throw new Error(`migration ${i + 1} left foreign key violations`);
+        record.run(i + 1, Date.now());
+      })();
+    }
+  } finally {
+    db.pragma('foreign_keys = ON');
   }
 }

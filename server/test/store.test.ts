@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import type { Database } from 'better-sqlite3';
+import { VEHICLE_IDS } from '@paw/shared';
 import { openDb } from '../src/db/index.js';
 import { MIGRATIONS, runMigrations } from '../src/db/migrations.js';
-import { Store, NicknameTakenError, type HistoryRow } from '../src/db/store.js';
+import { Store, NicknameTakenError, IdentityTakenError, type HistoryRow } from '../src/db/store.js';
 
 const look = { coat: 'orange', scarf: 'red' } as const;
 const T0 = 1_000_000;
@@ -21,7 +22,7 @@ function ranked(id: string, rating: number, played: number, now: number) {
 }
 
 const histRow = (accountId: string, at: number): HistoryRow & { accountId: string } => ({
-  accountId, at, mapId: 'sunny-isles', ranked: true, team: 'A', result: 'win', ratingDelta: 12, gold: 50, damage: 300, kills: 2, vehicle: 'tank' as never,
+  accountId, at, mapId: 'sunny-isles', ranked: true, team: 'A', result: 'win', ratingDelta: 12, gold: 50, damage: 300, kills: 2, vehicle: 'box-tank',
 });
 
 describe('store', () => {
@@ -30,7 +31,39 @@ describe('store', () => {
     expect(n()).toBe(MIGRATIONS.length);
     runMigrations(db); // running again must not re-apply
     expect(n()).toBe(MIGRATIONS.length);
-    expect(n()).toBe(1);
+  });
+
+  it('rejects a database newer than the code', () => {
+    db.prepare('INSERT INTO migrations (version, applied_at) VALUES (?, 0)').run(MIGRATIONS.length + 1);
+    expect(() => runMigrations(db)).toThrow(/newer/);
+  });
+
+  it('a table-rebuild migration keeps child rows', () => {
+    const a = store.createAccount({ nickname: 'Mochi', look }, T0);
+    store.linkIdentity('google', 'g1', a.id);
+    store.addHistory(histRow(a.id, T0));
+    const orig = [...MIGRATIONS];
+    MIGRATIONS.push(`
+      CREATE TABLE accounts_new (id TEXT PRIMARY KEY, nickname TEXT NOT NULL, nickname_key TEXT NOT NULL UNIQUE,
+        coat TEXT NOT NULL, scarf TEXT NOT NULL, rating INTEGER NOT NULL DEFAULT 1000,
+        ranked_played INTEGER NOT NULL DEFAULT 0, gold INTEGER NOT NULL DEFAULT 0, gold_day TEXT,
+        gold_today INTEGER NOT NULL DEFAULT 0, renamed_at INTEGER, created_at INTEGER NOT NULL,
+        last_seen_at INTEGER NOT NULL, stats TEXT NOT NULL, extra INTEGER NOT NULL DEFAULT 0);
+      INSERT INTO accounts_new (id, nickname, nickname_key, coat, scarf, rating, ranked_played, gold, gold_day,
+        gold_today, renamed_at, created_at, last_seen_at, stats)
+        SELECT id, nickname, nickname_key, coat, scarf, rating, ranked_played, gold, gold_day,
+        gold_today, renamed_at, created_at, last_seen_at, stats FROM accounts;
+      DROP TABLE accounts;
+      ALTER TABLE accounts_new RENAME TO accounts;`);
+    try {
+      runMigrations(db);
+    } finally {
+      MIGRATIONS.length = 0;
+      MIGRATIONS.push(...orig);
+    }
+    expect(store.findIdentity('google', 'g1')).toBe(a.id);
+    expect(store.history(a.id)).toHaveLength(1);
+    expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
   });
 
   it('account create/get round-trips stats JSON', () => {
@@ -38,8 +71,9 @@ describe('store', () => {
     expect(a.rating).toBe(1000);
     expect(a.look).toEqual(look);
     expect(a.stats.matches).toBe(0);
-    expect(a.stats.vehicles).toEqual({});
-    const stats = { ...a.stats, matches: 3, wins: 2, vehicles: { tank: 3 } as never };
+    expect(a.stats.vehicles['box-tank']).toBe(0);
+    expect(Object.keys(a.stats.vehicles)).toHaveLength(VEHICLE_IDS.length);
+    const stats = { ...a.stats, matches: 3, wins: 2, vehicles: { ...a.stats.vehicles, 'box-tank': 3 } };
     store.updateAfterMatch(a.id, { gold: 40, goldDay: '2026-11-23', goldToday: 40, stats, lastSeenAt: T0 + 5 });
     const b = store.getAccount(a.id)!;
     expect(b.stats).toEqual(stats);
@@ -55,7 +89,7 @@ describe('store', () => {
     const s = store.getAccount(a.id)!.stats;
     expect(s.matches).toBe(4);
     expect(s.rankedWins).toBe(0);
-    expect(s.vehicles).toEqual({});
+    expect(s.vehicles['laser-pointer']).toBe(0);
   });
 
   it('nickname uniqueness is case-insensitive', () => {
@@ -81,19 +115,22 @@ describe('store', () => {
     const a = store.createAccount({ nickname: 'Mochi', look }, T0);
     expect(store.findIdentity('google', 'g1')).toBeNull();
     store.linkIdentity('google', 'g1', a.id);
-    store.linkIdentity('discord', 'd1', a.id);
+    store.linkIdentity('dev', 'd1', a.id);
     expect(store.findIdentity('google', 'g1')).toBe(a.id);
-    expect(store.identitiesOf(a.id).sort()).toEqual(['discord', 'google']);
+    expect(() => store.linkIdentity('google', 'g1', a.id)).toThrow(IdentityTakenError);
+    expect(store.identitiesOf(a.id).sort()).toEqual(['dev', 'google']);
   });
 
   it('session pending -> attach', () => {
     store.createSession('h1', null, { provider: 'google', userId: 'g1' }, T0, 1000);
     expect(store.getSession('h1', T0 + 1)).toEqual({ accountId: null, pending: { provider: 'google', userId: 'g1' } });
     const a = store.createAccount({ nickname: 'Mochi', look }, T0);
-    store.attachSession('h1', a.id);
+    expect(store.attachSession('h1', a.id, T0 + 2)).toBe(true);
+    expect(store.attachSession('h1', a.id, T0 + 2)).toBe(false); // no longer pending
     expect(store.getSession('h1', T0 + 2)).toEqual({ accountId: a.id, pending: null });
     store.touchSession('h1', T0 + 900, 1000);
     expect(store.getSession('h1', T0 + 1500)).not.toBeNull();
+    expect(store.touchSession('nope', T0, 1000)).toBeUndefined();
     store.deleteSession('h1');
     expect(store.getSession('h1', T0 + 1)).toBeNull();
   });
@@ -104,13 +141,24 @@ describe('store', () => {
     expect(db.prepare('SELECT COUNT(*) c FROM sessions').get()).toEqual({ c: 0 });
   });
 
+  it('attach and touch ignore expired sessions', () => {
+    const a = store.createAccount({ nickname: 'Mochi', look }, T0);
+    store.createSession('h4', null, { provider: 'google', userId: 'g1' }, T0, 1000);
+    expect(store.attachSession('h4', a.id, T0 + 1000)).toBe(false);
+    store.touchSession('h4', T0 + 1000, 5000);
+    expect(store.getSession('h4', T0 + 1001)).toBeNull();
+  });
+
   it('deleteAccount cascades identities, sessions and history', () => {
     const a = store.createAccount({ nickname: 'Mochi', look }, T0);
     store.linkIdentity('google', 'g1', a.id);
     store.createSession('h3', a.id, null, T0, 1000);
     store.addHistory(histRow(a.id, T0));
+    const b = store.createAccount({ nickname: 'Other', look }, T0);
+    store.recordPair(a.id, b.id, T0);
     store.deleteAccount(a.id);
-    for (const t of ['accounts', 'identities', 'sessions', 'match_history']) {
+    expect(store.pairCountedSince(a.id, b.id, 0)).toBe(false);
+    for (const t of ['identities', 'sessions', 'match_history', 'ranked_pairs']) {
       expect(db.prepare(`SELECT COUNT(*) c FROM ${t}`).get()).toEqual({ c: 0 });
     }
   });
@@ -122,7 +170,7 @@ describe('store', () => {
     store.addHistory(histRow(a.id, 3));
     const h = store.history(a.id, 2);
     expect(h.map((r) => r.at)).toEqual([3, 2]);
-    expect(h[1]).toEqual({ at: 2, mapId: 'sunny-isles', ranked: false, team: 'A', result: 'win', ratingDelta: null, gold: 50, damage: 300, kills: 2, vehicle: 'tank' });
+    expect(h[1]).toEqual({ at: 2, mapId: 'sunny-isles', ranked: false, team: 'A', result: 'win', ratingDelta: null, gold: 50, damage: 300, kills: 2, vehicle: 'box-tank' });
   });
 
   it('leaderboard orders by rating desc, ties by ranked_played desc then created_at asc, excludes < 5 ranked', () => {
@@ -141,6 +189,16 @@ describe('store', () => {
     expect(lb.map((r) => r.id)).toEqual([top, tieMoreGames, tieOlder, tieNewer, low]);
     expect(lb[0]).toEqual({ id: top, nickname: 'Top', look, rating: 1500, rankedPlayed: 5 });
     expect(store.leaderboard(2)).toHaveLength(2);
+  });
+
+  it('ties with equal created_at are ordered by id in both leaderboard and positionOf', () => {
+    for (const n of ['T1', 'T2', 'T3']) {
+      const a = store.createAccount({ nickname: n, look }, 7);
+      ranked(a.id, 1300, 6, 7);
+    }
+    const lb = store.leaderboard();
+    expect(lb.map((r) => r.id)).toEqual(lb.map((r) => r.id).sort());
+    lb.forEach((r, i) => expect(store.positionOf(r.id)).toBe(i + 1));
   });
 
   it('positionOf matches leaderboard order', () => {
