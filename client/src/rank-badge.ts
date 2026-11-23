@@ -1,13 +1,11 @@
-import { RANK_TIERS, type RankBadge } from '@paw/shared';
+import type { RankBadge } from '@paw/shared';
+import { rankBadgeCanvas, rankBadgeTitle } from './art';
 import { h } from './dom';
 
-/**
- * A rank badge for menus. Placeholder until the rank insignia art lands: a text pill with the tier
- * name (or "Unranked" before the placement games). Swap the body of this one function for the art.
- */
+/** A 20 px rank insignia for menus and rows, with the tier name (or how to get ranked) on hover. */
 export function rankBadgeEl(badge: RankBadge): HTMLElement {
-  const name = RANK_TIERS.find((t) => t.id === badge.tier)?.name ?? badge.tier;
-  return badge.unranked
-    ? h('span', { class: 'rank-badge unranked', title: 'Unranked: play 5 ranked matches to get a rank' }, 'Unranked')
-    : h('span', { class: `rank-badge tier-${badge.tier}`, title: `Rank: ${name}` }, name);
+  return h('span', {
+    class: `rank-badge ${badge.unranked ? 'unranked' : `tier-${badge.tier}`}`,
+    title: rankBadgeTitle(badge),
+  }, rankBadgeCanvas(badge, 20));
 }

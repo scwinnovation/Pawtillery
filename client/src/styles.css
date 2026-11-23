@@ -371,29 +371,16 @@ select {
   white-space: nowrap;
 }
 
-/* Placeholder rank badge: a tier-name pill (the insignia art replaces it). */
+/* Rank insignia (drawn by the art kit into a canvas). */
 .rank-badge {
-  display: inline-block;
-  padding: 1px 8px;
-  border: 2px solid var(--ink);
-  border-radius: 8px;
-  background: var(--sun);
-  font-size: 0.72rem;
-  font-weight: 900;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-  white-space: nowrap;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  line-height: 0;
+  vertical-align: middle;
 }
 
-.rank-badge.unranked { background: #d9d2c8; color: var(--ink-soft); }
-.rank-badge.tier-kitten { background: #ffe0ef; }
-.rank-badge.tier-alley-cat { background: #e7dccb; }
-.rank-badge.tier-house-cat { background: #cdeffd; }
-.rank-badge.tier-tomcat { background: #c9f2c0; }
-.rank-badge.tier-prowler { background: #ddd2ff; }
-.rank-badge.tier-night-hunter { background: var(--navy); color: var(--sun-light); }
-.rank-badge.tier-big-cat { background: var(--orange); }
-.rank-badge.tier-lion-heart { background: var(--sun); box-shadow: inset 0 0 0 2px #fff2a8; }
+.rank-badge canvas { display: block; }
 
 /* ---------- Nickname ---------- */
 

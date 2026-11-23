@@ -1,10 +1,14 @@
 /**
  * Dev-only gallery for the art kit (client/art.html). Shows every vehicle in every coat, the
- * projectiles, effect frames, the three backgrounds and the menu portraits.
+ * projectiles, effect frames, the three backgrounds, the menu portraits and the rank badges.
  * `?debug` overlays hitboxes and barrel tips; `?t=<seconds>` freezes time.
  */
-import { COATS, VEHICLE_IDS, VEHICLES, WEAPON_IDS, WEAPONS, barrelTip, type CatLook, type MapTheme, type ScarfId } from '@paw/shared';
-import { art, isBlinking, type UnitPose } from './art';
+import {
+  COATS, RANK_TIERS, VEHICLE_IDS, VEHICLES, WEAPON_IDS, WEAPONS, barrelTip,
+  type CatLook, type MapTheme, type RankBadge, type ScarfId,
+} from '@paw/shared';
+import { art, isBlinking, rankBadgeLabel, type UnitPose } from './art';
+import { rankBadgeEl } from './rank-badge';
 
 const params = new URLSearchParams(location.search);
 const DEBUG = params.has('debug');
@@ -268,6 +272,54 @@ addPanels([{
     });
   },
 }]);
+
+// ---- Rank badges ----
+const BADGES: RankBadge[] = [
+  ...RANK_TIERS.map((t): RankBadge => ({ tier: t.id, unranked: false })),
+  { tier: 'kitten', unranked: true },
+];
+const BADGE_COL = 146;
+const BADGE_ROWS = [[128, 78], [64, 196], [32, 254], [20, 292]] as const;
+addPanels([{
+  title: 'Rank badges',
+  note: 'drawRankBadge for every tier, climbing left to right, then unranked; at 128, 64, 32 and 20 px, and 20 px on a dark plate.',
+  w: 1320,
+  h: 370,
+  draw(ctx) {
+    ctx.fillStyle = '#fff9ec';
+    ctx.fillRect(0, 0, 1320, 370);
+    ctx.fillStyle = 'rgba(29,26,46,.72)';
+    ctx.fillRect(0, 316, 1320, 54);
+    BADGES.forEach((badge, i) => {
+      const x = 76 + i * BADGE_COL;
+      for (const [size, y] of BADGE_ROWS) art.drawRankBadge(ctx, badge, x, y, size);
+      art.drawRankBadge(ctx, badge, x, 334, 20);
+      ctx.font = '700 12px ui-rounded, Nunito, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fff';
+      ctx.fillText(rankBadgeLabel(badge), x, 361);
+      ctx.fillStyle = INK;
+      ctx.fillText(rankBadgeLabel(badge), x, 162);
+    });
+  },
+}]);
+
+// The DOM helper as the menus use it: rankBadgeEl (a cached 20 px canvas) beside a name.
+{
+  const strip = document.createElement('div');
+  strip.className = 'row badge-strip';
+  for (const badge of BADGES) {
+    const plate = document.createElement('span');
+    plate.className = 'plate';
+    plate.append(rankBadgeEl(badge), rankBadgeLabel(badge));
+    strip.append(plate);
+  }
+  const title = document.createElement('h2');
+  title.textContent = 'Rank badges in the DOM';
+  const note = document.createElement('p');
+  note.textContent = 'rankBadgeEl(badge): the cached 20 px canvas in a span, tier name on hover.';
+  root.append(title, note, strip);
+}
 
 function frame(ms: number): void {
   const t = FROZEN ?? ms / 1000;
