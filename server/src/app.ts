@@ -183,7 +183,7 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
   // Set once ctx exists (below); requests only arrive after listen.
   let authRouter: ReturnType<typeof createAuthRouter> | null = null;
   const http = createServer((req, res) => {
-    if (authRouter?.(req, res)) return;
+    if (authRouter?.handle(req, res)) return;
     if (staticHandler) return staticHandler(req, res);
     res.writeHead(404).end();
   });
@@ -338,6 +338,7 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
       } catch (err) {
         console.error('session purge failed', err);
       }
+      authRouter?.prune(t);
     }
     for (const player of registry.expire(t)) expireSession(player);
     // Full buckets carry no state: dropping them keeps the per-IP maps from growing forever.

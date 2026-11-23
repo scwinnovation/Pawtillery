@@ -27,6 +27,12 @@ const MAX_GUEST_TOKEN = 128;
 const MAX_FORM_BYTES = 2048;
 /** Authorization codes are short (Google's are ~75 characters); refuse anything absurd. */
 const MAX_CODE = 2048;
+/** Token and userinfo bodies are a few hundred bytes; read at most this much. */
+export const MAX_PROVIDER_BODY = 64 * 1024;
+/** Google's access tokens are a few hundred characters. */
+const MAX_ACCESS_TOKEN = 4096;
+/** An OAuth `?error=` code worth logging (anything else is logged without its value). */
+const OAUTH_ERROR_CODE = /^[a-z_]{1,64}$/;
 
 export interface AuthConfig {
   /** The public origin (`https://host`), if configured. */
@@ -110,6 +116,71 @@ const s256 = (verifier: string) => createHash('sha256').update(verifier).digest(
 /** A provider round trip failed: its message is logged, the browser gets `auth_error=provider`. */
 class ProviderError extends Error {}
 
+/**
+ * States that already reached a callback, kept (as sha256) until their cookie expires anyway, so a
+ * client that ignores the clearing `Set-Cookie` can't replay its cookie and state with fresh codes.
+ */
+export class ConsumedStates {
+  private readonly expiries = new Map<string, number>();
+
+  /** Records `state` as used until `exp`. False when it was already used. */
+  consume(state: string, exp: number): boolean {
+    const key = createHash('sha256').update(state).digest('hex');
+    if (this.expiries.has(key)) return false;
+    this.expiries.set(key, exp);
+    return true;
+  }
+
+  /** Forgets states whose cookie has expired (the expiry check refuses those by itself). */
+  prune(now: number): void {
+    for (const [key, exp] of this.expiries) if (exp <= now) this.expiries.delete(key);
+  }
+
+  get size(): number {
+    return this.expiries.size;
+  }
+}
+
+export interface AuthRouter {
+  /** Handles `/auth` and `/auth/*`. False (having done nothing) for any other path. */
+  handle(req: IncomingMessage, res: ServerResponse): boolean;
+  /** Drops expired single-use state records. Run from the sweep. */
+  prune(now: number): void;
+}
+
+/** A provider's JSON body, reading at most `MAX_PROVIDER_BODY` bytes. */
+async function readCappedJson(r: Response, what: string): Promise<unknown> {
+  if (Number(r.headers.get('content-length')) > MAX_PROVIDER_BODY) {
+    await r.body?.cancel().catch(() => {});
+    throw new ProviderError(`${what} body is over ${MAX_PROVIDER_BODY} bytes`);
+  }
+  const chunks: Uint8Array[] = [];
+  if (r.body) {
+    const reader = r.body.getReader();
+    let size = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > MAX_PROVIDER_BODY) {
+          await reader.cancel().catch(() => {});
+          throw new ProviderError(`${what} body is over ${MAX_PROVIDER_BODY} bytes`);
+        }
+        chunks.push(value);
+      }
+    } catch (err) {
+      if (err instanceof ProviderError) throw err;
+      throw new ProviderError(`${what} body read failed: ${err instanceof Error ? err.name : 'error'}`);
+    }
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    throw new ProviderError(`${what} sent a non-JSON body`);
+  }
+}
+
 /** Reads a small `application/x-www-form-urlencoded` body, or returns the HTTP status to refuse it with. */
 async function readForm(req: IncomingMessage): Promise<URLSearchParams | 413 | 415> {
   const type = req.headers['content-type']?.split(';')[0]?.trim().toLowerCase();
@@ -126,12 +197,14 @@ async function readForm(req: IncomingMessage): Promise<URLSearchParams | 413 | 4
 }
 
 /**
- * The HTTP handler for `/auth` and `/auth/*`. Returns false (and does nothing) for any other path,
- * so the caller can fall through to the static handler.
+ * The HTTP handler for `/auth` and `/auth/*`. Its `handle` returns false (and does nothing) for any
+ * other path, so the caller can fall through to the static handler.
  */
-export function createAuthRouter(ctx: Ctx, cfg: AuthConfig): (req: IncomingMessage, res: ServerResponse) => boolean {
+export function createAuthRouter(ctx: Ctx, cfg: AuthConfig): AuthRouter {
   const { store } = ctx;
   const publicOrigin = cfg.publicUrl ? new URL(cfg.publicUrl).origin : null;
+  if (cfg.providers.length > 0 && !publicOrigin) throw new Error('OAuth providers need publicUrl: it builds their redirect_uri');
+  const consumed = new ConsumedStates();
 
   const oauth = new Map(cfg.providers.map((p) => [p.id, p]));
   /** Enabled provider ids: dev with devAuth, then the configured OAuth providers. */
@@ -293,14 +366,14 @@ export function createAuthRouter(ctx: Ctx, cfg: AuthConfig): (req: IncomingMessa
     respond(res, 303, { location: authorize.href });
   };
 
-  /** Where the provider sends the browser back to. `createGameServer` refuses providers without `publicUrl`. */
+  /** Where the provider sends the browser back to (`publicOrigin` is set whenever a provider is). */
   const redirectUri = (p: ProviderConfig) => `${publicOrigin}/auth/${p.id}/callback`;
 
-  /** `fetchImpl` within the timeout, expecting a 2xx JSON answer. */
+  /** `fetchImpl` within the timeout, no redirects, expecting a 2xx JSON answer of bounded size. */
   const fetchJson = async (what: string, url: string, init: RequestInit): Promise<unknown> => {
     let r: Response;
     try {
-      r = await cfg.fetchImpl(url, { ...init, signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS) });
+      r = await cfg.fetchImpl(url, { ...init, redirect: 'error', signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS) });
     } catch (err) {
       throw new ProviderError(`${what} request failed: ${err instanceof Error ? err.name : 'error'}`);
     }
@@ -308,11 +381,7 @@ export function createAuthRouter(ctx: Ctx, cfg: AuthConfig): (req: IncomingMessa
       await r.body?.cancel().catch(() => {});
       throw new ProviderError(`${what} returned HTTP ${r.status}`);
     }
-    try {
-      return await r.json();
-    } catch {
-      throw new ProviderError(`${what} sent an unreadable or non-JSON body`);
-    }
+    return readCappedJson(r, what);
   };
 
   /** Code → access token (with the PKCE verifier) → userinfo → the provider's user id. */
@@ -329,8 +398,12 @@ export function createAuthRouter(ctx: Ctx, cfg: AuthConfig): (req: IncomingMessa
         code_verifier: verifier,
       }),
     });
-    const accessToken = typeof token === 'object' && token !== null ? (token as { access_token?: unknown }).access_token : undefined;
-    if (typeof accessToken !== 'string' || accessToken === '') throw new ProviderError('token response has no access_token');
+    const t = (typeof token === 'object' && token !== null ? token : {}) as { access_token?: unknown; token_type?: unknown };
+    const accessToken = t.access_token;
+    if (typeof accessToken !== 'string' || accessToken === '' || accessToken.length > MAX_ACCESS_TOKEN) {
+      throw new ProviderError('token response has no usable access_token');
+    }
+    if (typeof t.token_type !== 'string' || t.token_type.toLowerCase() !== 'bearer') throw new ProviderError('token_type is not Bearer');
     const user = await fetchJson('userinfo endpoint', p.userUrl, {
       headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
     });
@@ -348,7 +421,8 @@ export function createAuthRouter(ctx: Ctx, cfg: AuthConfig): (req: IncomingMessa
     // Single use: whatever happens next, the state cookie goes.
     res.appendHeader('Set-Cookie', cookie(req, STATE_COOKIE, '', 0));
     const st = readState(req, provider, url.searchParams.get('state'));
-    if (!st) return redirect(res, '/?auth_error=state');
+    // Single use on the server too: a client may ignore the clearing Set-Cookie.
+    if (!st || !consumed.consume(st.state, st.exp)) return redirect(res, '/?auth_error=state');
     const code = url.searchParams.get('code');
 
     const p = oauth.get(provider as ProviderConfig['id']);
@@ -357,11 +431,19 @@ export function createAuthRouter(ctx: Ctx, cfg: AuthConfig): (req: IncomingMessa
       if (code === null || !DEV_USER.test(code)) return redirect(res, '/?auth_error=provider');
       return completeSignIn(provider, code, req, res, st.guest);
     }
-    // The user said no at the provider (or it refused us): `?error=access_denied` and friends.
-    if (url.searchParams.has('error')) return redirect(res, '/?auth_error=cancelled');
+    // The user said no at the provider (`access_denied`), or it refused us (worth a log line).
+    const error = url.searchParams.get('error');
+    if (error !== null) {
+      if (error !== 'access_denied') {
+        console.warn(`${p.id} sign-in refused by the provider: ${OAUTH_ERROR_CODE.test(error) ? error : '(unprintable error code)'}`);
+      }
+      return redirect(res, '/?auth_error=cancelled');
+    }
     let userId: string;
     try {
       if (!code || code.length > MAX_CODE) throw new ProviderError('callback has no code');
+      // Each callback costs a round trip carrying our client secret: limit it like start.
+      if (!ctx.helloLimiter.take(`auth:${cfg.clientIp(req)}`, ctx.now())) return redirect(res, '/?auth_error=rate');
       userId = await providerUserId(p, code, st.verifier);
     } catch (err) {
       if (!(err instanceof ProviderError)) throw err;
@@ -426,7 +508,7 @@ export function createAuthRouter(ctx: Ctx, cfg: AuthConfig): (req: IncomingMessa
     respond(res, 404);
   };
 
-  return (req, res) => {
+  const handleRequest = (req: IncomingMessage, res: ServerResponse): boolean => {
     let url: URL;
     try {
       url = new URL(req.url ?? '/', 'http://x');
@@ -446,4 +528,6 @@ export function createAuthRouter(ctx: Ctx, cfg: AuthConfig): (req: IncomingMessa
     });
     return true;
   };
+
+  return { handle: handleRequest, prune: (now) => consumed.prune(now) };
 }

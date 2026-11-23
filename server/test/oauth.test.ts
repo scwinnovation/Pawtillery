@@ -8,7 +8,8 @@ import { createGameServer, type GameServerOptions } from '../src/app';
 import type { AccountRow } from '../src/db/store';
 import { sign } from '../src/auth/cookies';
 import { googleProvider, providersFromEnv, type ProviderConfig } from '../src/auth/providers';
-import { PENDING_TTL_MS } from '../src/auth/router';
+import { ConsumedStates, createAuthRouter, MAX_PROVIDER_BODY, PENDING_TTL_MS } from '../src/auth/router';
+import type { Ctx } from '../src/app';
 import { optionsFromEnv } from '../src/index';
 import { closeAllClients, connectClient, cookieJar, devSignIn, startTestServer, TEST_LOOK, type TestServer } from './helpers';
 
@@ -54,6 +55,7 @@ function fakeIdp() {
       const req = new Request(input, init);
       const signal = init?.signal;
       if (!(signal instanceof AbortSignal)) throw new Error('no timeout signal');
+      if (init?.redirect !== 'error') throw new Error('provider fetches must not follow redirects');
       if (req.url === `${IDP}/token`) {
         idp.tokenRequests.push(new URLSearchParams(await req.clone().text()));
         return idp.token ? idp.token(req, signal) : tokenEndpoint(req);
@@ -264,6 +266,68 @@ describe('google oauth', () => {
     expect(idp.tokenRequests).toHaveLength(1);
   });
 
+  it('a replayed state cookie is refused on the server, before any fetch', async () => {
+    const idp = fakeIdp();
+    const s = await start(idp, { devAuth: true });
+    const jar = cookieJar(s.url);
+    const back = idp.consent(await startGoogle(jar), 'sub-1');
+    const stolen = jar.get('paw_oauth')!;
+    expect((await jar.fetch(back)).headers.get('location')).toBe('/?signup=1');
+    expect(idp.tokenRequests).toHaveLength(1);
+
+    // A client that ignores the clearing Set-Cookie re-sends the same cookie and state, with the
+    // same code and with fresh ones, from this browser and from another.
+    const attacker = cookieJar(s.url);
+    for (const [j, path] of [
+      [jar, back],
+      [jar, back.replace(/code=[^&]+/, 'code=fresh-code-1')],
+      [attacker, back.replace(/code=[^&]+/, 'code=fresh-code-2')],
+    ] as const) {
+      j.set('paw_oauth', stolen);
+      await expectAuthError(j, path, 'state');
+    }
+    expect(idp.tokenRequests).toHaveLength(1);
+    expect(idp.fetch).toHaveBeenCalledTimes(2); // the one token exchange and its userinfo
+
+    // The dev callback is single-use the same way.
+    const dev = cookieJar(s.url);
+    const devBack = (await dev.startSignIn('/auth/dev/start', { user: 'alice' })).headers.get('location')!;
+    const devCookie = dev.get('paw_oauth')!;
+    expect((await dev.fetch(devBack)).headers.get('location')).toBe('/?signup=1');
+    dev.set('paw_oauth', devCookie);
+    await expectAuthError(dev, devBack, 'state');
+  });
+
+  it('rate-limits the callback per IP before it calls the provider', async () => {
+    const idp = fakeIdp();
+    const s = await start(idp, { helloLimit: { capacity: 3, refillPerSec: 0.0001 } });
+    const a = cookieJar(s.url);
+    const b = cookieJar(s.url);
+    const backA = idp.consent(await startGoogle(a), 'sub-a'); // token 1
+    const backB = idp.consent(await startGoogle(b), 'sub-b'); // token 2
+    expect((await a.fetch(backA)).headers.get('location')).toBe('/?signup=1'); // token 3
+    await expectAuthError(b, backB, 'rate');
+    expect(idp.tokenRequests).toHaveLength(1);
+  });
+
+  it('consumed states are kept until their expiry and pruned by the sweep', async () => {
+    const states = new ConsumedStates();
+    expect(states.consume('s1', 100)).toBe(true);
+    expect(states.consume('s1', 100)).toBe(false);
+    expect(states.consume('s2', 200)).toBe(true);
+    states.prune(99);
+    expect(states.size).toBe(2);
+    states.prune(100);
+    expect(states.size).toBe(1);
+    expect(states.consume('s1', 300)).toBe(true);
+
+    let clock = 1_000_000_000_000;
+    const prune = vi.spyOn(ConsumedStates.prototype, 'prune');
+    server = await startTestServer({ graceMs: 100 }, { devAuth: true, now: () => clock });
+    clock += 11 * 60_000;
+    await vi.waitFor(() => expect(prune).toHaveBeenCalledWith(clock), { timeout: 2000 });
+  });
+
   it('callback signs in an existing identity', async () => {
     const idp = fakeIdp();
     const s = await start(idp);
@@ -383,6 +447,28 @@ describe('google oauth', () => {
     await expectAuthError(jar, `/auth/google/callback?error=access_denied&state=${'x'.repeat(43)}`, 'state');
   });
 
+  it('a provider error other than access_denied is logged (its code only when it looks like one)', async () => {
+    const idp = fakeIdp();
+    const s = await start(idp);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const refuse = async (error: string) => {
+      const jar = cookieJar(s.url);
+      await startGoogle(jar);
+      const q = new URLSearchParams({ error, state: stateOf(jar).state });
+      await expectAuthError(jar, `/auth/google/callback?${q}`, 'cancelled');
+    };
+
+    await refuse('access_denied');
+    expect(warn).not.toHaveBeenCalled();
+    await refuse('invalid_scope');
+    expect(warn).toHaveBeenLastCalledWith('google sign-in refused by the provider: invalid_scope');
+    for (const odd of ['<script>alert(1)</script>', 'Invalid_Scope', 'x'.repeat(65), 'a\nforged log line']) {
+      await refuse(odd);
+      expect(warn).toHaveBeenLastCalledWith('google sign-in refused by the provider: (unprintable error code)');
+    }
+    expect(idp.fetch).not.toHaveBeenCalled();
+  });
+
   it('token exchange failure → auth_error=provider', async () => {
     const idp = fakeIdp();
     const s = await start(idp);
@@ -410,12 +496,74 @@ describe('google oauth', () => {
     await fail(() => void (idp.token = () => json({ token_type: 'Bearer' })));
     await fail(() => void (idp.token = () => json({ access_token: '' })));
     await fail(() => void (idp.token = () => json(['access_token'])));
+    // A token that isn't a Bearer token, or an absurdly long one (userinfo would accept anything).
+    for (const body of [{ access_token: 'tok' }, { access_token: 'tok', token_type: 'mac' }, { access_token: 'x'.repeat(4097), token_type: 'Bearer' }]) {
+      await fail(() => {
+        idp.token = () => json(body);
+        idp.user = () => json({ sub: 'sub-1' });
+      });
+    }
+    // A redirect from the token endpoint is not followed (fetch is told redirect: 'error').
+    await fail(() => void (idp.token = () => Promise.reject(new TypeError('fetch failed: unexpected redirect'))));
     // No code in the callback.
     const jar = cookieJar(s.url);
     await expectAuthError(jar, idp.consent(await startGoogle(jar), 'sub-1').replace(/code=[^&]+&/, ''), 'provider');
 
     expect(warn).toHaveBeenCalled();
     expect(s.game.ctx.store.purgeExpiredSessions(Number.MAX_SAFE_INTEGER)).toBe(0);
+
+    // token_type is case-insensitive, and 4 KiB of token is fine.
+    idp.token = () => json({ access_token: 'x'.repeat(4096), token_type: 'bearer' });
+    idp.user = () => json({ sub: 'sub-1' });
+    expect(await googleSignIn(idp, cookieJar(s.url), 'sub-1')).toBe('/?signup=1');
+  });
+
+  it('an oversized provider body → auth_error=provider, without reading it all', async () => {
+    const idp = fakeIdp();
+    const s = await start(idp);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    /** An endless body with no Content-Length; records how much was pulled and whether it was cancelled. */
+    const flood = () => {
+      const seen = { bytes: 0, cancelled: false };
+      const chunk = new Uint8Array(16 * 1024).fill(0x20);
+      const body = new ReadableStream<Uint8Array>({
+        pull(c) {
+          seen.bytes += chunk.byteLength;
+          c.enqueue(chunk);
+        },
+        cancel() {
+          seen.cancelled = true;
+        },
+      });
+      return { seen, response: () => new Response(body, { status: 200 }) };
+    };
+
+    for (const endpoint of ['token', 'user'] as const) {
+      const f = flood();
+      idp[endpoint] = f.response;
+      const jar = cookieJar(s.url);
+      await expectAuthError(jar, idp.consent(await startGoogle(jar), 'sub-1'), 'provider');
+      expect(f.seen.cancelled, endpoint).toBe(true);
+      expect(f.seen.bytes, endpoint).toBeLessThan(MAX_PROVIDER_BODY + 4 * 16 * 1024);
+      idp[endpoint] = null;
+    }
+
+    // A declared Content-Length over the cap is refused before reading.
+    const declared = flood();
+    idp.token = () => new Response(declared.response().body, { headers: { 'content-length': String(10 ** 9) } });
+    const jar = cookieJar(s.url);
+    await expectAuthError(jar, idp.consent(await startGoogle(jar), 'sub-1'), 'provider');
+    expect(declared.seen.cancelled).toBe(true);
+    expect(declared.seen.bytes).toBeLessThanOrEqual(2 * 16 * 1024); // at most what the stream buffered by itself
+    idp.token = null;
+
+    // Exactly the cap is fine.
+    const head = JSON.stringify({ sub: 'sub-1', pad: '' });
+    const exact = JSON.stringify({ sub: 'sub-1', pad: ' '.repeat(MAX_PROVIDER_BODY - head.length) });
+    expect(Buffer.byteLength(exact)).toBe(MAX_PROVIDER_BODY);
+    idp.user = () => new Response(exact, { status: 200 });
+    expect(await googleSignIn(idp, cookieJar(s.url), 'sub-1')).toBe('/?signup=1');
   });
 
   it('a malformed or failed userinfo response → auth_error=provider', async () => {
@@ -537,6 +685,11 @@ describe('createGameServer auth options', () => {
       await expect(createGameServer({ port: 0, publicUrl }), publicUrl).rejects.toThrow(/publicUrl/);
     }
     await expect(createGameServer({ port: 0, providers: [{ ...fakeGoogle, id: 'dev' }], publicUrl: PUBLIC_URL })).rejects.toThrow(/dev/);
+    // The router refuses it on its own too.
+    const cfg = { sessionSecret: SECRET, devAuth: false, trustProxy: false, clientIp: () => '', fetchImpl: fetch };
+    const ctx = { store: {} } as unknown as Ctx;
+    expect(() => createAuthRouter(ctx, { ...cfg, providers: [fakeGoogle] })).toThrow(/publicUrl/);
+    expect(() => createAuthRouter(ctx, { ...cfg, providers: [fakeGoogle], publicUrl: PUBLIC_URL })).not.toThrow();
     // A trailing slash is fine.
     server = await startTestServer(undefined, { publicUrl: 'http://localhost:9/', providers: [fakeGoogle] });
     const loc = new URL(await startGoogle(cookieJar(server.url)));
