@@ -261,7 +261,8 @@ describe('auth routes', () => {
   it('cookie is httpOnly and SameSite=Lax; Secure only with trustProxy/https', async () => {
     const plain = await start();
     const jar = cookieJar(plain.url);
-    await devSignIn(jar, 'alice');
+    const guest = await connectClient(plain.url, 'Mochi');
+    expect(await devSignIn(jar, 'alice', guest.welcome.token)).toBe('/?saved=1');
     const sidLine = setCookie(jar.lastSetCookies, 'paw_sid')!;
     expect(sidLine).toMatch(/^paw_sid=[A-Za-z0-9_-]{43}; Max-Age=2592000; Path=\/; HttpOnly; SameSite=Lax$/);
 
@@ -390,8 +391,11 @@ describe('auth routes', () => {
   it('sessions slide: /auth/me refreshes the 30-day expiry and re-sets the cookie', async () => {
     let clock = 1_000_000_000_000;
     const s = await start({ now: () => clock });
+    const account = s.game.ctx.store.createAccount({ nickname: 'Mochi', look: TEST_LOOK }, clock);
+    s.game.ctx.store.linkIdentity('dev', 'alice', account.id);
     const jar = cookieJar(s.url);
-    await devSignIn(jar, 'alice');
+    expect(await devSignIn(jar, 'alice')).toBe('/');
+    expect(setCookie(jar.lastSetCookies, 'paw_sid')).toMatch(/Max-Age=2592000/);
 
     clock += 20 * DAY;
     expect((await me(jar)).status).toBe(200);

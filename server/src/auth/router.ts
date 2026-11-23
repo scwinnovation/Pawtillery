@@ -5,12 +5,17 @@ import { rankBadge, RENAME_COOLDOWN_MS, type AccountSummary } from '@paw/shared'
 import type { Ctx } from '../app';
 import { IdentityTakenError, NicknameTakenError, type AccountRow, type PendingIdentity, type Store } from '../db/store';
 import { parseCookies, serializeCookie, sign, unsign } from './cookies';
+import { MAX_PROVIDER_USER_ID, type ProviderConfig } from './providers';
 
 export const SESSION_COOKIE = 'paw_sid';
 export const STATE_COOKIE = 'paw_oauth';
 /** Sliding: every `/auth/me` pushes the expiry out again. */
 export const SESSION_TTL_MS = 30 * 86_400_000;
+/** A pending signup has this long, from the callback, to pick a nickname. It doesn't slide. */
+export const PENDING_TTL_MS = 60 * 60_000;
 export const STATE_TTL_MS = 10 * 60_000;
+/** Each request to a provider's token or userinfo endpoint gets this long. */
+export const PROVIDER_TIMEOUT_MS = 10_000;
 
 /** A dev provider user id (`?user=`, then the callback's `code`). */
 const DEV_USER = /^[A-Za-z0-9_-]{1,40}$/;
@@ -20,6 +25,8 @@ const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const MAX_GUEST_TOKEN = 128;
 /** A start form holds at most `user` and `guest`. */
 const MAX_FORM_BYTES = 2048;
+/** Authorization codes are short (Google's are ~75 characters); refuse anything absurd. */
+const MAX_CODE = 2048;
 
 export interface AuthConfig {
   /** The public origin (`https://host`), if configured. */
@@ -28,6 +35,10 @@ export interface AuthConfig {
   sessionSecret: string;
   /** Enables the local-only dev provider. */
   devAuth: boolean;
+  /** Real OAuth providers. Needs `publicUrl` (their `redirect_uri`); `createGameServer` checks that. */
+  providers: readonly ProviderConfig[];
+  /** Talks to the providers' token and userinfo endpoints. */
+  fetchImpl: typeof fetch;
   /** Trust `X-Forwarded-Proto` (and `X-Forwarded-For`, via `clientIp`). */
   trustProxy: boolean;
   /** The client's address for the per-IP limits. */
@@ -94,6 +105,11 @@ function respond(res: ServerResponse, status: number, opts: { location?: string;
 
 const redirect = (res: ServerResponse, location: string) => respond(res, 302, { location });
 
+const s256 = (verifier: string) => createHash('sha256').update(verifier).digest('base64url');
+
+/** A provider round trip failed: its message is logged, the browser gets `auth_error=provider`. */
+class ProviderError extends Error {}
+
 /** Reads a small `application/x-www-form-urlencoded` body, or returns the HTTP status to refuse it with. */
 async function readForm(req: IncomingMessage): Promise<URLSearchParams | 413 | 415> {
   const type = req.headers['content-type']?.split(';')[0]?.trim().toLowerCase();
@@ -117,8 +133,9 @@ export function createAuthRouter(ctx: Ctx, cfg: AuthConfig): (req: IncomingMessa
   const { store } = ctx;
   const publicOrigin = cfg.publicUrl ? new URL(cfg.publicUrl).origin : null;
 
-  /** Enabled provider ids. Task 4 adds google when it is configured. */
-  const providers = (): string[] => (cfg.devAuth ? ['dev'] : []);
+  const oauth = new Map(cfg.providers.map((p) => [p.id, p]));
+  /** Enabled provider ids: dev with devAuth, then the configured OAuth providers. */
+  const providers: string[] = [...(cfg.devAuth ? ['dev'] : []), ...oauth.keys()];
 
   /** The request itself came over HTTPS (TLS here, or a trusted proxy said so). */
   const requestIsHttps = (req: IncomingMessage) =>
@@ -191,8 +208,9 @@ export function createAuthRouter(ctx: Ctx, cfg: AuthConfig): (req: IncomingMessa
       const old = sessionIdFrom(req.headers.cookie);
       if (old) store.deleteSession(hashSessionId(old));
       const sid = newSessionId();
-      store.createSession(hashSessionId(sid), accountId, pending, now, SESSION_TTL_MS);
-      res.appendHeader('Set-Cookie', cookie(req, SESSION_COOKIE, sid, SESSION_TTL_MS));
+      const ttl = accountId ? SESSION_TTL_MS : PENDING_TTL_MS;
+      store.createSession(hashSessionId(sid), accountId, pending, now, ttl);
+      res.appendHeader('Set-Cookie', cookie(req, SESSION_COOKIE, sid, ttl));
     };
 
     /** Signs in to the identity's account, if it has one. */
@@ -250,22 +268,107 @@ export function createAuthRouter(ctx: Ctx, cfg: AuthConfig): (req: IncomingMessa
     if (typeof form === 'number') return respond(res, form);
     const guestField = form.get('guest');
     const guest = guestField && guestField.length <= MAX_GUEST_TOKEN ? guestField : null;
-    // provider === 'dev' (Task 4 adds the real providers' authorize redirect).
-    const user = form.get('user');
-    if (user === null || !DEV_USER.test(user)) return respond(res, 400);
+
+    const p = oauth.get(provider as ProviderConfig['id']);
+    if (!p) {
+      // dev: straight back to the callback, with the user id as the code.
+      const user = form.get('user');
+      if (user === null || !DEV_USER.test(user)) return respond(res, 400);
+      const st = beginSignIn(req, res, provider, guest);
+      return respond(res, 303, { location: `/auth/dev/callback?${new URLSearchParams({ code: user, state: st.state })}` });
+    }
     const st = beginSignIn(req, res, provider, guest);
-    respond(res, 303, { location: `/auth/dev/callback?${new URLSearchParams({ code: user, state: st.state })}` });
+    const authorize = new URL(p.authorizeUrl);
+    const params = {
+      response_type: 'code',
+      client_id: p.clientId,
+      redirect_uri: redirectUri(p),
+      scope: p.scope,
+      state: st.state,
+      code_challenge: s256(st.verifier),
+      code_challenge_method: 'S256',
+      prompt: 'select_account',
+    };
+    for (const [k, v] of Object.entries(params)) authorize.searchParams.set(k, v);
+    respond(res, 303, { location: authorize.href });
   };
 
-  const callback = (req: IncomingMessage, res: ServerResponse, url: URL, provider: string) => {
+  /** Where the provider sends the browser back to. `createGameServer` refuses providers without `publicUrl`. */
+  const redirectUri = (p: ProviderConfig) => `${publicOrigin}/auth/${p.id}/callback`;
+
+  /** `fetchImpl` within the timeout, expecting a 2xx JSON answer. */
+  const fetchJson = async (what: string, url: string, init: RequestInit): Promise<unknown> => {
+    let r: Response;
+    try {
+      r = await cfg.fetchImpl(url, { ...init, signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS) });
+    } catch (err) {
+      throw new ProviderError(`${what} request failed: ${err instanceof Error ? err.name : 'error'}`);
+    }
+    if (!r.ok) {
+      await r.body?.cancel().catch(() => {});
+      throw new ProviderError(`${what} returned HTTP ${r.status}`);
+    }
+    try {
+      return await r.json();
+    } catch {
+      throw new ProviderError(`${what} sent an unreadable or non-JSON body`);
+    }
+  };
+
+  /** Code → access token (with the PKCE verifier) → userinfo → the provider's user id. */
+  const providerUserId = async (p: ProviderConfig, code: string, verifier: string): Promise<string> => {
+    const token = await fetchJson('token endpoint', p.tokenUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: redirectUri(p),
+        client_id: p.clientId,
+        client_secret: p.clientSecret,
+        code_verifier: verifier,
+      }),
+    });
+    const accessToken = typeof token === 'object' && token !== null ? (token as { access_token?: unknown }).access_token : undefined;
+    if (typeof accessToken !== 'string' || accessToken === '') throw new ProviderError('token response has no access_token');
+    const user = await fetchJson('userinfo endpoint', p.userUrl, {
+      headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
+    });
+    let id: unknown;
+    try {
+      id = p.userIdFrom(user);
+    } catch {
+      throw new ProviderError('userinfo has no valid user id');
+    }
+    if (typeof id !== 'string' || id === '' || id.length > MAX_PROVIDER_USER_ID) throw new ProviderError('userinfo has no valid user id');
+    return id;
+  };
+
+  const callback = async (req: IncomingMessage, res: ServerResponse, url: URL, provider: string) => {
     // Single use: whatever happens next, the state cookie goes.
     res.appendHeader('Set-Cookie', cookie(req, STATE_COOKIE, '', 0));
     const st = readState(req, provider, url.searchParams.get('state'));
     if (!st) return redirect(res, '/?auth_error=state');
-    // provider === 'dev': the code is the user id.
     const code = url.searchParams.get('code');
-    if (code === null || !DEV_USER.test(code)) return redirect(res, '/?auth_error=provider');
-    completeSignIn(provider, code, req, res, st.guest);
+
+    const p = oauth.get(provider as ProviderConfig['id']);
+    if (!p) {
+      // dev: the code is the user id.
+      if (code === null || !DEV_USER.test(code)) return redirect(res, '/?auth_error=provider');
+      return completeSignIn(provider, code, req, res, st.guest);
+    }
+    // The user said no at the provider (or it refused us): `?error=access_denied` and friends.
+    if (url.searchParams.has('error')) return redirect(res, '/?auth_error=cancelled');
+    let userId: string;
+    try {
+      if (!code || code.length > MAX_CODE) throw new ProviderError('callback has no code');
+      userId = await providerUserId(p, code, st.verifier);
+    } catch (err) {
+      if (!(err instanceof ProviderError)) throw err;
+      console.warn(`${p.id} sign-in failed: ${err.message}`);
+      return redirect(res, '/?auth_error=provider');
+    }
+    completeSignIn(provider, userId, req, res, st.guest);
   };
 
   const me = (req: IncomingMessage, res: ServerResponse) => {
@@ -275,7 +378,7 @@ export function createAuthRouter(ctx: Ctx, cfg: AuthConfig): (req: IncomingMessa
       if (parseCookies(req.headers.cookie)[SESSION_COOKIE] !== undefined) {
         res.appendHeader('Set-Cookie', cookie(req, SESSION_COOKIE, '', 0));
       }
-      respond(res, 401, { json: { providers: providers() } });
+      respond(res, 401, { json: { providers } });
     };
     if (!sid) return unauthorized();
     const hash = hashSessionId(sid);
@@ -285,11 +388,14 @@ export function createAuthRouter(ctx: Ctx, cfg: AuthConfig): (req: IncomingMessa
       if (session) store.deleteSession(hash);
       return unauthorized();
     }
-    store.touchSession(hash, now, SESSION_TTL_MS);
-    res.appendHeader('Set-Cookie', cookie(req, SESSION_COOKIE, sid, SESSION_TTL_MS));
+    if (account) {
+      // Signed-in sessions slide; a pending signup keeps its fixed hour.
+      store.touchSession(hash, now, SESSION_TTL_MS);
+      res.appendHeader('Set-Cookie', cookie(req, SESSION_COOKIE, sid, SESSION_TTL_MS));
+    }
     const body = account
-      ? { account: toAccountSummary(store, account, now), providers: providers() }
-      : { pendingSignup: { provider: session.pending!.provider }, providers: providers() };
+      ? { account: toAccountSummary(store, account, now), providers }
+      : { pendingSignup: { provider: session.pending!.provider }, providers };
     respond(res, 200, { json: body });
   };
 
@@ -308,7 +414,7 @@ export function createAuthRouter(ctx: Ctx, cfg: AuthConfig): (req: IncomingMessa
     if (parts.length === 4 && (parts[3] === 'start' || parts[3] === 'callback')) {
       const provider = parts[2]!;
       // Disabled or unknown providers (dev without devAuth) don't exist, whatever the method.
-      if (!providers().includes(provider)) return respond(res, 404);
+      if (!providers.includes(provider)) return respond(res, 404);
       // Start is a same-origin form POST; providers redirect the browser back to the callback with a GET.
       const allow = parts[3] === 'start' ? 'POST' : 'GET';
       if (method !== allow) return respond(res, 405, { allow });
@@ -328,10 +434,15 @@ export function createAuthRouter(ctx: Ctx, cfg: AuthConfig): (req: IncomingMessa
       return false;
     }
     if (url.pathname !== '/auth' && !url.pathname.startsWith('/auth/')) return false;
+    // Every route, sync or async (the provider round trip), ends here: nothing escapes as a rejection.
     handle(req, res, url).catch((err: unknown) => {
-      console.error('auth route failed', err);
-      if (res.headersSent) res.destroy();
-      else respond(res, 500);
+      try {
+        console.error('auth route failed', err);
+        if (res.headersSent) res.destroy();
+        else respond(res, 500);
+      } catch {
+        res.destroy();
+      }
     });
     return true;
   };

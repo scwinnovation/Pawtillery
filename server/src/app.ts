@@ -20,6 +20,7 @@ import { createMatches, type Matches } from './matches';
 import { openDb } from './db/index';
 import { Store, type AccountRow, type PendingIdentity } from './db/store';
 import { createAuthRouter, hashSessionId, sessionIdFrom } from './auth/router';
+import type { ProviderConfig } from './auth/providers';
 
 export interface Timing { turnMs: number; graceMs: number; walkTickMs: number; resultsMs: number }
 export const DEFAULT_TIMING: Timing = { turnMs: 20000, graceMs: 60000, walkTickMs: 50, resultsMs: 8000 };
@@ -131,12 +132,35 @@ export interface GameServerOptions {
   sessionSecret?: string;
   /** Enables the local-only dev sign-in provider. Never in production. Default false. */
   devAuth?: boolean;
+  /** Real OAuth sign-in providers (Google). They need `publicUrl`. Default none. */
+  providers?: ProviderConfig[];
+  /** Talks to the providers' token and userinfo endpoints (tests stub it). Default the global fetch. */
+  fetchImpl?: typeof fetch;
+}
+
+/** The origin of an http(s) URL that is just an origin (a trailing `/` is fine), else null. */
+export function publicOrigin(value: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  const bare = url.pathname === '/' && !url.search && !url.hash && !url.username && !url.password;
+  return (url.protocol === 'http:' || url.protocol === 'https:') && bare ? url.origin : null;
 }
 
 export async function createGameServer(opts: GameServerOptions = {}): Promise<GameServer> {
   // Defence in depth: optionsFromEnv already refuses PAW_DEV_AUTH in production.
   if (opts.devAuth && process.env.NODE_ENV === 'production') {
     throw new Error('devAuth is not allowed with NODE_ENV=production: the dev provider signs anyone in as anyone');
+  }
+  const publicUrl = opts.publicUrl === undefined ? undefined : publicOrigin(opts.publicUrl);
+  if (publicUrl === null) throw new Error(`publicUrl must be an http(s) origin such as https://paw.example, got ${JSON.stringify(opts.publicUrl)}`);
+  const providers = opts.providers ?? [];
+  if (providers.some((p) => p.id === 'dev')) throw new Error('the dev provider is enabled with devAuth, not providers');
+  if (providers.length > 0 && !publicUrl) {
+    throw new Error(`publicUrl is required for sign-in with ${providers.map((p) => p.id).join(', ')}: it builds the redirect_uri`);
   }
   const timing: Timing = { ...DEFAULT_TIMING, ...opts.timing };
   const now = opts.now ?? Date.now;
@@ -221,9 +245,11 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
   ctx.matches = matches;
 
   authRouter = createAuthRouter(ctx, {
-    publicUrl: opts.publicUrl,
+    publicUrl,
     sessionSecret: opts.sessionSecret ?? randomBytes(32).toString('base64url'),
     devAuth: opts.devAuth ?? false,
+    providers,
+    fetchImpl: opts.fetchImpl ?? fetch,
     trustProxy: opts.trustProxy ?? false,
     clientIp: (req) => clientIp(req.headers, req.socket.remoteAddress ?? ''),
   });

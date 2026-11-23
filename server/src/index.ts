@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createGameServer, type GameServerOptions } from './app';
+import { createGameServer, publicOrigin, type GameServerOptions } from './app';
+import { providersFromEnv } from './auth/providers';
 import { E2E_OPTIONS } from './e2e';
 
 /**
@@ -15,6 +16,7 @@ import { E2E_OPTIONS } from './e2e';
  * - `PUBLIC_URL`: the public origin, e.g. `https://paw.example`.
  * - `SESSION_SECRET`: signs the OAuth state cookie (default: random per process; warns in production).
  * - `PAW_DEV_AUTH=1`: the local-only dev sign-in provider. Refused when `NODE_ENV=production`.
+ * - `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`: Google sign-in, when both are set. Needs `PUBLIC_URL`.
  */
 export function optionsFromEnv(env: NodeJS.ProcessEnv): Omit<GameServerOptions, 'staticDir'> {
   const devAuth = env.PAW_DEV_AUTH === '1';
@@ -24,16 +26,13 @@ export function optionsFromEnv(env: NodeJS.ProcessEnv): Omit<GameServerOptions, 
 
   let publicUrl: string | undefined;
   if (env.PUBLIC_URL) {
-    let url: URL | null = null;
-    try {
-      url = new URL(env.PUBLIC_URL);
-    } catch {
-      // reported below
-    }
-    if (!url || (url.protocol !== 'http:' && url.protocol !== 'https:') || url.pathname !== '/' || url.search || url.hash) {
-      throw new Error(`PUBLIC_URL must be an http(s) origin such as https://paw.example, got ${JSON.stringify(env.PUBLIC_URL)}`);
-    }
-    publicUrl = url.origin;
+    const origin = publicOrigin(env.PUBLIC_URL);
+    if (!origin) throw new Error(`PUBLIC_URL must be an http(s) origin such as https://paw.example, got ${JSON.stringify(env.PUBLIC_URL)}`);
+    publicUrl = origin;
+  }
+
+  if (!env.GOOGLE_CLIENT_ID !== !env.GOOGLE_CLIENT_SECRET) {
+    console.warn('Google sign-in is off: set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET');
   }
 
   if (env.NODE_ENV === 'production' && !env.SESSION_SECRET) {
@@ -50,6 +49,7 @@ export function optionsFromEnv(env: NodeJS.ProcessEnv): Omit<GameServerOptions, 
     publicUrl,
     sessionSecret: env.SESSION_SECRET || undefined,
     devAuth,
+    providers: providersFromEnv(env),
     ...(env.PAW_E2E === '1' ? E2E_OPTIONS : {}),
   };
 }
