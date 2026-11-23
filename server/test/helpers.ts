@@ -81,3 +81,62 @@ export async function connectClient(url: string, nickname: string, token?: strin
   if (!res.ok) throw new Error(`hello failed: ${res.error}`);
   return { ...raw, welcome: res.value as WelcomeMessage };
 }
+
+/**
+ * A tiny cookie jar around `fetch` for the HTTP auth routes. Never follows redirects (read
+ * `location` yourself, or use `follow`). Keeps every cookie regardless of Secure/Path; drops a
+ * cookie the server clears with `Max-Age=0`.
+ */
+export interface CookieJar {
+  fetch(path: string, init?: RequestInit): Promise<Response>;
+  /** Fetches `path`, then each relative `/auth/...` redirect, and returns the last response. */
+  follow(path: string): Promise<Response>;
+  get(name: string): string | undefined;
+  set(name: string, value: string): void;
+  /** The `Cookie` request header for the jar's current cookies ('' when empty). */
+  header(): string;
+  /** The raw `Set-Cookie` lines of the last response. */
+  lastSetCookies: string[];
+}
+
+export function cookieJar(baseUrl: string): CookieJar {
+  const cookies = new Map<string, string>();
+  const jar: CookieJar = {
+    lastSetCookies: [],
+    async fetch(path, init = {}) {
+      const headers = new Headers(init.headers);
+      if (cookies.size && !headers.has('cookie')) headers.set('cookie', jar.header());
+      const res = await fetch(new URL(path, baseUrl), { ...init, headers, redirect: 'manual' });
+      jar.lastSetCookies = res.headers.getSetCookie();
+      for (const line of jar.lastSetCookies) {
+        const [pair = '', ...attrs] = line.split(';');
+        const eq = pair.indexOf('=');
+        const name = pair.slice(0, eq).trim();
+        const cleared = attrs.some((a) => /^\s*max-age=0\s*$/i.test(a));
+        if (cleared) cookies.delete(name);
+        else cookies.set(name, pair.slice(eq + 1).trim());
+      }
+      return res;
+    },
+    async follow(path) {
+      let res = await jar.fetch(path);
+      for (let hops = 0; hops < 5; hops++) {
+        const loc = res.headers.get('location');
+        if (!loc?.startsWith('/auth/')) break;
+        res = await jar.fetch(loc);
+      }
+      return res;
+    },
+    get: (name) => cookies.get(name),
+    set: (name, value) => void cookies.set(name, value),
+    header: () => [...cookies].map(([k, v]) => `${k}=${v}`).join('; '),
+  };
+  return jar;
+}
+
+/** Signs `jar` in through the dev provider. Resolves to the final redirect's location (e.g. '/?signup=1'). */
+export async function devSignIn(jar: CookieJar, user: string, guestToken?: string): Promise<string | null> {
+  const q = new URLSearchParams({ user, ...(guestToken ? { guest: guestToken } : {}) });
+  const res = await jar.follow(`/auth/dev/start?${q}`);
+  return res.headers.get('location');
+}

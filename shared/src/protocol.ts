@@ -5,6 +5,7 @@ import type { ItemId } from './items';
 import type { TeamId } from './cat';
 import type { ShotEvent } from './shot';
 import type { MatchSnapshot, TurnInfo, MatchResult, MatchError } from './match';
+import type { RankBadge } from './progression';
 
 export type ErrorCode =
   | MatchError
@@ -39,6 +40,20 @@ export interface RoomMember {
 export interface RoomState {
   id: string; name: string; teamSize: TeamSize; mapId: MapId | 'random'; hostId: string;
   status: RoomStatus; members: RoomMember[]; mode: 'teamDeathmatch';
+}
+/** A signed-in player's own account, as `/auth/me` (and later `account.state`) sends it. */
+export interface AccountSummary {
+  id: string;
+  nickname: string;
+  look: CatLook;
+  rating: number;
+  rankedPlayed: number;
+  rank: RankBadge;
+  gold: number;
+  /** Provider ids linked to the account. */
+  providers: string[];
+  /** When a rename is next allowed, or null when it is allowed now. */
+  renameAvailableAt: number | null;
 }
 export interface ChatMessage { channel: 'lobby' | 'room' | 'all' | 'team'; from: string; text: string; at: number }
 

@@ -245,6 +245,11 @@ export class Store {
     this.stmt('DELETE FROM sessions WHERE id_hash = ?').run(idHash);
   }
 
+  /** Deletes every expired session. Returns how many it deleted. */
+  purgeExpiredSessions(now: number): number {
+    return this.stmt('DELETE FROM sessions WHERE expires_at <= ?').run(now).changes;
+  }
+
   /** Turns a pending, unexpired signup session into a signed-in one. Returns whether it attached. */
   attachSession(idHash: string, accountId: string, now: number): boolean {
     const r = this.stmt(

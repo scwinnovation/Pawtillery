@@ -23,7 +23,7 @@ interface Session {
 
 export class PlayerRegistry {
   private sessions = new Map<string, Session>(); // by player id
-  private byToken = new Map<string, Session>();
+  private byTokenMap = new Map<string, Session>();
   private bySocketId = new Map<string, Session>();
   /** Live plus in-grace sessions per creating IP. */
   private perIp = new Map<string, number>();
@@ -38,7 +38,7 @@ export class PlayerRegistry {
     if (p.token !== undefined && typeof p.token !== 'string') return { ok: false, error: 'bad-request' };
 
     if (typeof p.token === 'string') {
-      const existing = this.byToken.get(p.token);
+      const existing = this.byTokenMap.get(p.token);
       // Never turn a dead token into a fresh session: the client lets the player pick again.
       if (!existing) return { ok: false, error: 'session-expired' };
       const replacedSocketId = existing.socketId;
@@ -69,7 +69,7 @@ export class PlayerRegistry {
     };
     this.perIp.set(ip, (this.perIp.get(ip) ?? 0) + 1);
     this.sessions.set(session.profile.id, session);
-    this.byToken.set(session.token, session);
+    this.byTokenMap.set(session.token, session);
     this.bySocketId.set(socketId, session);
     return { ok: true, profile: session.profile, token: session.token, resume: 'lobby', resumed: false, replacedSocketId: null };
   }
@@ -106,12 +106,17 @@ export class PlayerRegistry {
 
   /** True if `token` resumes a live or in-grace session. */
   hasToken(token: unknown): boolean {
-    return typeof token === 'string' && this.byToken.has(token);
+    return typeof token === 'string' && this.byTokenMap.has(token);
+  }
+
+  /** The profile of the live or in-grace session `token` resumes, without touching it. */
+  byToken(token: string): PlayerProfile | null {
+    return this.byTokenMap.get(token)?.profile ?? null;
   }
 
   private drop(s: Session): void {
     this.sessions.delete(s.profile.id);
-    this.byToken.delete(s.token);
+    this.byTokenMap.delete(s.token);
     if (s.socketId !== null) this.bySocketId.delete(s.socketId);
     const n = (this.perIp.get(s.ip) ?? 0) - 1;
     if (n > 0) this.perIp.set(s.ip, n);

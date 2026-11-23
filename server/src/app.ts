@@ -1,4 +1,5 @@
-import { createServer } from 'node:http';
+import { createServer, type IncomingMessage } from 'node:http';
+import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { Server, type Socket } from 'socket.io';
@@ -16,9 +17,15 @@ import { createLobby, type Lobby } from './lobby';
 import { createStaticHandler } from './static';
 import type { Room } from './room';
 import { createMatches, type Matches } from './matches';
+import { openDb } from './db/index';
+import { Store, type AccountRow, type PendingIdentity } from './db/store';
+import { createAuthRouter, hashSessionId, sessionIdFrom } from './auth/router';
 
 export interface Timing { turnMs: number; graceMs: number; walkTickMs: number; resultsMs: number }
 export const DEFAULT_TIMING: Timing = { turnMs: 20000, graceMs: 60000, walkTickMs: 50, resultsMs: 8000 };
+
+/** How often the sweep deletes expired auth sessions. */
+const SESSION_PURGE_MS = 60_000;
 
 /** Running matches allowed at once (each holds a full terrain array). */
 export const DEFAULT_MAX_MATCHES = 300;
@@ -66,6 +73,17 @@ export interface Ctx {
   lobby?: Lobby;
   /** The match runners (set once createMatches runs). */
   matches?: Matches;
+  /** Accounts, identities, sessions and history. */
+  store: Store;
+  /**
+   * The signed-in account of a socket, resolved once at connection from its `paw_sid` cookie
+   * (re-read from the store on each call). Null for guests and pending signups.
+   */
+  accountOfSocket(socket: GameSocket): AccountRow | null;
+  /** The pending signup of a socket's `paw_sid` session (resolved at connection), or null. */
+  pendingOfSocket(socket: GameSocket): PendingIdentity | null;
+  /** Run when a sign-in turns a live guest into a new account: `(guest player id, account)`. Each runs isolated. */
+  onAccountBound: Array<(playerId: string, account: AccountRow) => void>;
   /**
    * Register a client event that needs a session. Guards a missing ack, resolves the player,
    * applies the intent limiter and never lets a handler throw.
@@ -105,15 +123,39 @@ export interface GameServerOptions {
   trustProxy?: boolean;
   /** Maps selectable beyond MAP_IDS. Default none. */
   extraMaps?: readonly MapId[];
+  /** The SQLite database file. Default ':memory:'. */
+  dataFile?: string;
+  /** The public origin, e.g. `https://paw.example`. An `https:` URL makes every auth cookie Secure. */
+  publicUrl?: string;
+  /** Signs the OAuth state cookie. Default: random per process. */
+  sessionSecret?: string;
+  /** Enables the local-only dev sign-in provider. Never in production. Default false. */
+  devAuth?: boolean;
 }
 
 export async function createGameServer(opts: GameServerOptions = {}): Promise<GameServer> {
   const timing: Timing = { ...DEFAULT_TIMING, ...opts.timing };
   const now = opts.now ?? Date.now;
 
+  const db = openDb(opts.dataFile ?? ':memory:');
+  const store = new Store(db);
+
+  /** The client's address for the per-IP limits. */
+  const clientIp = (headers: IncomingMessage['headers'], address: string): string => {
+    if (opts.trustProxy) {
+      const xff = headers['x-forwarded-for'];
+      const first = (Array.isArray(xff) ? xff[0] : xff)?.split(',')[0]?.trim();
+      if (first) return first;
+    }
+    return address;
+  };
+
   const staticHandler =
     opts.staticDir && existsSync(join(opts.staticDir, 'index.html')) ? createStaticHandler(opts.staticDir) : null;
+  // Set once ctx exists (below); requests only arrive after listen.
+  let authRouter: ReturnType<typeof createAuthRouter> | null = null;
   const http = createServer((req, res) => {
+    if (authRouter?.(req, res)) return;
     if (staticHandler) return staticHandler(req, res);
     res.writeHead(404).end();
   });
@@ -123,6 +165,8 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
   });
 
   const registry = new PlayerRegistry(timing.graceMs, opts.maxSessions ?? 5000, opts.maxSessionsPerIp ?? 8);
+  /** Each socket's `paw_sid` session as resolved at connection. */
+  const socketSessions = new WeakMap<GameSocket, { accountId: string | null; pending: PendingIdentity | null }>();
   const ctx: Ctx = {
     io,
     registry,
@@ -142,6 +186,13 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
     onRoomMemberRemoved: [],
     onRoomClosed: [],
     resolveResume: () => 'lobby',
+    store,
+    accountOfSocket(socket) {
+      const accountId = socketSessions.get(socket)?.accountId;
+      return accountId ? store.getAccount(accountId) : null;
+    },
+    pendingOfSocket: (socket) => socketSessions.get(socket)?.pending ?? null,
+    onAccountBound: [],
     handle(socket, event, fn, hopts = {}) {
       (socket as unknown as Socket).on(event, (payload: unknown, ack: unknown) => {
         if (typeof ack !== 'function') return;
@@ -165,15 +216,13 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
   const matches = createMatches(ctx);
   ctx.matches = matches;
 
-  /** The client's address for the per-IP limits. */
-  const clientIp = (socket: GameSocket): string => {
-    if (opts.trustProxy) {
-      const xff = socket.handshake.headers['x-forwarded-for'];
-      const first = (Array.isArray(xff) ? xff[0] : xff)?.split(',')[0]?.trim();
-      if (first) return first;
-    }
-    return socket.handshake.address;
-  };
+  authRouter = createAuthRouter(ctx, {
+    publicUrl: opts.publicUrl,
+    sessionSecret: opts.sessionSecret ?? randomBytes(32).toString('base64url'),
+    devAuth: opts.devAuth ?? false,
+    trustProxy: opts.trustProxy ?? false,
+    clientIp: (req) => clientIp(req.headers, req.socket.remoteAddress ?? ''),
+  });
 
   /** A session is gone for good (grace lapsed, or session.end): free its keys and run the cleanup hooks. */
   const expireSession = (player: PlayerProfile) => {
@@ -189,11 +238,15 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
   };
 
   io.on('connection', (socket) => {
+    const sid = sessionIdFrom(socket.handshake.headers.cookie);
+    const session = sid ? store.getSession(hashSessionId(sid), now()) : null;
+    if (session) socketSessions.set(socket, session);
+
     (socket as unknown as Socket).on('hello', (payload: unknown, ack: unknown) => {
       if (typeof ack !== 'function') return;
       const reply = ack as Ack;
       try {
-        const ip = clientIp(socket);
+        const ip = clientIp(socket.handshake.headers, socket.handshake.address);
         const resuming = registry.hasToken((payload as { token?: unknown } | null)?.token);
         if (!(resuming ? ctx.resumeLimiter : ctx.helloLimiter).take(ip, now())) {
           return reply({ ok: false, error: 'rate-limited' });
@@ -245,8 +298,17 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
     });
   });
 
+  let lastPurge = -Infinity;
   const sweep = setInterval(() => {
     const t = now();
+    if (t - lastPurge >= SESSION_PURGE_MS) {
+      lastPurge = t;
+      try {
+        store.purgeExpiredSessions(t);
+      } catch (err) {
+        console.error('session purge failed', err);
+      }
+    }
     for (const player of registry.expire(t)) expireSession(player);
     // Full buckets carry no state: dropping them keeps the per-IP maps from growing forever.
     ctx.helloLimiter.prune(t);
@@ -254,10 +316,16 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
   }, Math.min(1000, timing.graceMs / 2));
   sweep.unref();
 
-  await new Promise<void>((res, rej) => {
-    http.once('error', rej);
-    http.listen(opts.port ?? 3000, () => res());
-  });
+  try {
+    await new Promise<void>((res, rej) => {
+      http.once('error', rej);
+      http.listen(opts.port ?? 3000, () => res());
+    });
+  } catch (err) {
+    clearInterval(sweep);
+    db.close();
+    throw err;
+  }
   const addr = http.address();
   const port = typeof addr === 'object' && addr ? addr.port : (opts.port ?? 3000);
 
@@ -269,6 +337,7 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
       matches.close();
       lobby.close();
       await new Promise<void>((res) => void io.close(() => res()));
+      db.close();
     },
   };
 }

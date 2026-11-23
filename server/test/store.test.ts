@@ -141,6 +141,15 @@ describe('store', () => {
     expect(db.prepare('SELECT COUNT(*) c FROM sessions').get()).toEqual({ c: 0 });
   });
 
+  it('purgeExpiredSessions deletes only expired rows and returns the count', () => {
+    store.createSession('p1', null, null, T0, 1000);
+    store.createSession('p2', null, null, T0, 2000);
+    store.createSession('p3', null, null, T0, 3000);
+    expect(store.purgeExpiredSessions(T0 + 2000)).toBe(2);
+    expect(db.prepare('SELECT id_hash FROM sessions').all()).toEqual([{ id_hash: 'p3' }]);
+    expect(store.purgeExpiredSessions(T0 + 2000)).toBe(0);
+  });
+
   it('attach and touch ignore expired sessions', () => {
     const a = store.createAccount({ nickname: 'Mochi', look }, T0);
     store.createSession('h4', null, { provider: 'google', userId: 'g1' }, T0, 1000);
