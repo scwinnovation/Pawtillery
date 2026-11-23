@@ -43,7 +43,7 @@ export async function createApp(
   const ctx: AppContext = { socket, me: null, account: null, router, room: null, lobby: null, match: null, rewards: null, sound };
   router.attach(ctx);
   // Before the first screen: the lobby reads it as it renders.
-  ctx.openProfile = (accountId) => openProfile(ctx, accountId);
+  ctx.openProfile = (accountId, onClose) => openProfile(ctx, accountId, onClose);
   /** The match on the battle screen is over: its results come before the room. */
   let ended = false;
   /** We asked the server to end our session, so its disconnect is expected (not a takeover). */
@@ -139,6 +139,8 @@ export async function createApp(
     const res = await request(socket, 'account.delete', { confirm: 'DELETE' });
     if (!res.ok) {
       ending = false;
+      // No answer: the account may be gone already, so forget the saved name and look anyway.
+      if (res.error === 'timeout') clearProfile();
       return res;
     }
     // Nothing of the cat stays behind: no token, no saved name or look, no cookie.
@@ -243,6 +245,8 @@ export async function createApp(
 
   listen(socket, 'match.end', () => {
     ended = true;
+    // This match's rewards follow the end; anything kept before it is an older match's.
+    ctx.rewards = null;
   });
 
   // Usually during the battle's end beat: kept for the results screen.

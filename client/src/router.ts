@@ -51,9 +51,10 @@ export interface AppContext {
   deleteAccount?: () => Promise<RequestResult>;
   /**
    * Opens an account's profile in a modal and returns its `close`, for the opener's scope to call
-   * on unmount. Set by createApp before the first screen shows.
+   * on unmount. `onClose` runs once when it closes, however it closes. Set by createApp before the
+   * first screen shows.
    */
-  openProfile?: (accountId: string) => () => void;
+  openProfile?: (accountId: string, onClose?: () => void) => () => void;
 }
 
 export interface Screen {

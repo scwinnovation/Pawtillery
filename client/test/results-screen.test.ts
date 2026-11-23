@@ -222,12 +222,32 @@ describe('results rewards', () => {
     const tofu = rowOf(root, 'Tofu');
     expect(tofu.querySelector('.rank-badge canvas')!.getAttribute('aria-label')).toBe('House Cat');
     tofu.querySelector<HTMLButtonElement>('button.name-link')!.click();
-    expect(openProfile).toHaveBeenCalledWith('acc-2');
+    expect(openProfile).toHaveBeenCalledWith('acc-2', expect.any(Function));
     const pudding = rowOf(root, 'Pudding');
     expect(pudding.querySelector('.rank-badge')).toBeNull();
     expect(pudding.querySelector('button')).toBeNull();
     // Escaped as text.
     expect(rowOf(root, 'Noodle').querySelector('b')).toBeNull();
+  });
+
+  test("buffered rewards from another match are ignored: it says saving… instead", () => {
+    const stale: MatchRewardsMessage = { perPlayer: [{ playerId: 'p9', gold: 99 }] };
+    const { root, q } = mount({ result, looks, accounts }, me, 'playing', { ...signedIn, rewards: stale });
+    expect(q('.reward-saving')).not.toBeNull();
+    expect(root.querySelector('.reward-gold')).toBeNull();
+  });
+
+  test('a profile opened from the results holds the trip back to the room until it closes', () => {
+    let onClosed: (() => void) | undefined;
+    const closeProfile = vi.fn(() => onClosed?.());
+    const openProfile = vi.fn((_id: string, onClose?: () => void) => { onClosed = onClose; return closeProfile; });
+    const { root, shown } = mount({ result, looks, accounts }, me, 'waiting', { openProfile });
+    rowOf(root, 'Tofu').querySelector<HTMLButtonElement>('button.name-link')!.click();
+    expect(openProfile).toHaveBeenCalledWith('acc-2', expect.any(Function));
+    vi.advanceTimersByTime(RESULTS_MIN_MS * 3);
+    expect(shown).toEqual([]);
+    onClosed!(); // closed by Escape, the backdrop or its Close button
+    expect(shown).toEqual(['room']);
   });
 
   test('unmount stops listening for rewards', () => {

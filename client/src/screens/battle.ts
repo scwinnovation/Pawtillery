@@ -22,8 +22,9 @@ export function battleScreen(): Screen {
         return;
       }
       const looks = Object.fromEntries(m.snapshot.cats.map((c) => [c.id, c.look]));
-      // Who plays signed in, with the badge they started with (the results show any change next
-      // to it), noted while they are in the room: a cat that leaves mid-match keeps its badge.
+      // Who plays signed in, with the badge they started with (the name plates show it; the
+      // results show any change next to it), noted while they are in the room: a cat that leaves
+      // mid-match keeps its badge.
       const accounts: NonNullable<ResultsData['accounts']> = {};
       const noteAccounts = () => {
         for (const mem of ctx.room?.members ?? []) {
@@ -31,7 +32,9 @@ export function battleScreen(): Screen {
         }
       };
       noteAccounts();
+      // The same starting badges on the name plates (noted before the scene hears room.state).
       const scene = new BattleScene(root, ctx, m.snapshot, m.serverNow, {
+        accounts,
         onResult: (result) => ctx.router.show('results', { result, looks, accounts } satisfies ResultsData),
       });
       s.add(listen(ctx.socket, 'room.state', s.guard(noteAccounts)));

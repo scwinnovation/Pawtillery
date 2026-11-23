@@ -257,6 +257,46 @@ describe('own profile actions', () => {
     expect(dialog.querySelector('.form-error')!.textContent).toMatch(/didn't answer/);
   });
 
+  test('while the delete is out the dialog stays: no Cancel, Escape or backdrop', async () => {
+    let answer!: (r: { ok: false; error: 'not-signed-in' }) => void;
+    const deleteAccount = vi.fn(() => new Promise<{ ok: false; error: 'not-signed-in' }>((r) => { answer = r; }));
+    await own({ deleteAccount });
+    button(/Delete account/, modal())!.click();
+    const dialog = document.querySelector<HTMLElement>('.delete-modal')!;
+    const input = dialog.querySelector<HTMLInputElement>('#delete-confirm')!;
+    input.value = 'DELETE';
+    input.dispatchEvent(new Event('input'));
+    button('Delete forever', dialog)!.click();
+    await flush();
+    expect(deleteAccount).toHaveBeenCalledOnce();
+    const cancel = button('Cancel', dialog)!;
+    expect(cancel.disabled).toBe(true);
+    expect(button('Delete forever', dialog)!.disabled).toBe(true);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    const backdrop = dialog.parentElement!;
+    backdrop.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(document.querySelector('.delete-modal')).not.toBeNull();
+    expect(document.querySelector('.profile-modal')).not.toBeNull();
+    // Answered: it can be dismissed again.
+    answer({ ok: false, error: 'not-signed-in' });
+    await flush();
+    expect(cancel.disabled).toBe(false);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(document.querySelector('.delete-modal')).toBeNull();
+  });
+
+  test('a profile tells its opener when it closes, however it closes', async () => {
+    const { ctx } = setup();
+    const onClose = vi.fn();
+    openProfile(ctx, 'acc-2', onClose);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(onClose).toHaveBeenCalledOnce();
+    const close = openProfile(ctx, 'acc-2', onClose);
+    close();
+    close();
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
   test('Escape in the delete dialog closes only the dialog', async () => {
     await own({ deleteAccount: vi.fn() });
     button(/Delete account/, modal())!.click();

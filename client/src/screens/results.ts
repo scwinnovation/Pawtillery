@@ -6,7 +6,7 @@ import { errorText, listen, request } from '../net';
 import { rankBadgeEl } from '../rank-badge';
 import type { AppContext, Screen } from '../router';
 import { scope, type Scope } from '../scope';
-import { nameLink, signed } from './profile';
+import { nameLink, signed, type ProfileTracker } from './profile';
 
 /** The results stay up at least this long, even when the room is already waiting. */
 export const RESULTS_MIN_MS = 3000;
@@ -38,7 +38,8 @@ function ranked(result: MatchResult): Row[] {
 /**
  * After a match: "Victory!", "Defeat" or "Draw" for me, the winning team, the top damage dealer's
  * portrait and everyone's numbers. Goes back to the room once the server has reset it (the room
- * is `waiting` again) and the results have been up for `RESULTS_MIN_MS`.
+ * is `waiting` again) and the results have been up for `RESULTS_MIN_MS`, but not while a profile
+ * opened from here is still open.
  */
 export function resultsScreen(): Screen {
   const s = scope();
@@ -55,6 +56,15 @@ export function resultsScreen(): Screen {
       // Rewards are a signed-in thing: guests see none of it.
       const withRewards = ctx.account !== null;
       const rewardCells = new Map<string, HTMLElement>();
+      /** Profiles opened from this screen: while one is up, it doesn't go back to the room under it. */
+      let profilesOpen = 0;
+      const tracker: ProfileTracker = {
+        opened: () => { profilesOpen++; },
+        closed: () => {
+          profilesOpen--;
+          if (s.alive) back();
+        },
+      };
       const myTeam = result.players.find((p) => p.playerId === meId)?.team;
       const win = result.winner !== 'draw' && result.winner === myTeam;
       const title = result.winner === 'draw' ? 'Draw' : !myTeam ? `Team ${result.winner} wins!` : win ? 'Victory!' : 'Defeat';
@@ -107,7 +117,7 @@ export function resultsScreen(): Screen {
                   h('th', { scope: 'col', class: 'num' }, 'Shots'),
                   withRewards ? h('th', { scope: 'col', class: 'col-rewards' }, 'Rewards') : null)),
                 h('tbody', null, rows.map((r) => {
-                  const tr = row(ctx, s, r, r.playerId === meId, result.winner, accounts[r.playerId]);
+                  const tr = row(ctx, s, tracker, r, r.playerId === meId, result.winner, accounts[r.playerId]);
                   if (withRewards) {
                     const cell = h('td', { class: 'col-rewards' });
                     if (accounts[r.playerId]) rewardCells.set(r.playerId, cell);
@@ -122,7 +132,10 @@ export function resultsScreen(): Screen {
       if (withRewards) {
         // "saving…" until the rewards come (they usually came already, during the end beat).
         let settled = false;
+        // Only this match's rewards: every player they name played in it.
+        const ours = (msg: MatchRewardsMessage) => msg.perPlayer.every((p) => result.players.some((r) => r.playerId === p.playerId));
         const show = (msg: MatchRewardsMessage) => {
+          if (!ours(msg)) return;
           settled = true;
           for (const [playerId, cell] of rewardCells) {
             const entry = msg.perPlayer.find((p) => p.playerId === playerId);
@@ -132,7 +145,7 @@ export function resultsScreen(): Screen {
         const saving = () => {
           for (const cell of rewardCells.values()) replaceChildren(cell, h('span', { class: 'reward-saving' }, 'saving…'));
         };
-        if (ctx.rewards) show(ctx.rewards);
+        if (ctx.rewards && ours(ctx.rewards)) show(ctx.rewards);
         else {
           saving();
           s.timeout(() => {
@@ -146,7 +159,7 @@ export function resultsScreen(): Screen {
       let waiting = ctx.room?.status === 'waiting';
       let held = true;
       const back = () => {
-        if (waiting && !held) ctx.router.show('room');
+        if (waiting && !held && profilesOpen === 0) ctx.router.show('room');
       };
       s.timeout(() => {
         held = false;
@@ -192,12 +205,12 @@ function rewardsOf(entry: MatchRewardsMessage['perPlayer'][number], mine?: Match
 }
 
 function row(
-  ctx: AppContext, s: Scope, r: Row, isMe: boolean, winner: TeamId | 'draw', account?: { accountId: string; rank?: RankBadge },
+  ctx: AppContext, s: Scope, track: ProfileTracker, r: Row, isMe: boolean, winner: TeamId | 'draw', account?: { accountId: string; rank?: RankBadge },
 ): HTMLTableRowElement {
   return h('tr', { class: `team-${r.team}${isMe ? ' me' : ''}${r.team === winner ? ' won' : ''}` },
     h('th', { scope: 'row', class: 'results-name' },
       account?.rank ? rankBadgeEl(account.rank) : null,
-      nameLink(ctx, s, r.nickname, account?.accountId),
+      nameLink(ctx, s, r.nickname, account?.accountId, '', track),
       isMe ? h('span', { class: 'you' }, ' (you)') : null),
     h('td', null, h('span', { class: `team-tag team-${r.team}`, 'aria-label': `Team ${r.team}` }, r.team)),
     h('td', { class: 'num' }, r.damageDealt),

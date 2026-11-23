@@ -16,18 +16,28 @@ import { rankBadgeEl } from '../rank-badge';
 import type { AppContext } from '../router';
 import { scope, type Scope } from '../scope';
 
+/** Told when a profile opened from a name link opens and closes (to hold a screen while it's up). */
+export interface ProfileTracker { opened(): void; closed(): void }
+
 /**
  * A player's name. A signed-in player's is a button that opens their profile (its modal closes
  * with `s`); a guest's is plain text. Always a text node, never markup.
  */
-export function nameLink(ctx: AppContext, s: Scope, nickname: string, accountId: string | undefined, cls = ''): HTMLElement {
+export function nameLink(
+  ctx: AppContext, s: Scope, nickname: string, accountId: string | undefined, cls = '', track?: ProfileTracker,
+): HTMLElement {
   const open = ctx.openProfile;
   if (!accountId || !open) return h('span', cls ? { class: cls } : null, nickname);
   return h('button', {
     type: 'button',
     class: `name-link${cls ? ` ${cls}` : ''}`,
     title: 'See profile',
-    on: { click: () => s.add(open(accountId)) },
+    on: {
+      click: () => {
+        track?.opened();
+        s.add(track ? open(accountId, () => track.closed()) : open(accountId));
+      },
+    },
   }, nickname);
 }
 
@@ -97,11 +107,14 @@ function historyTable(rows: HistoryRow[], own: boolean): HTMLElement {
  * An account's profile in a modal: badge, name, portrait, ladder place, stats and the last 20
  * matches. Your own adds your rating and Rename, Sign out and Delete account. Returns `close`.
  */
-export function openProfile(ctx: AppContext, accountId: string): () => void {
+export function openProfile(ctx: AppContext, accountId: string, onClose?: () => void): () => void {
   const s = scope();
   const body = h('div', { class: 'profile' }, h('p', { class: 'modal-loading', role: 'status' }, 'Loading…'));
   const closeBtn = h('button', { type: 'button', class: 'btn btn-plain', on: { click: () => close() } }, 'Close');
-  const close = openModal('Cat profile', [body, h('div', { class: 'form-actions modal-foot' }, closeBtn)], () => s.dispose(), 'profile-modal');
+  const close = openModal('Cat profile', [body, h('div', { class: 'form-actions modal-foot' }, closeBtn)], () => {
+    s.dispose();
+    onClose?.();
+  }, { panelClass: 'profile-modal' });
 
   void request(ctx.socket, 'profile.get', { accountId }).then((res) => {
     if (!s.alive) return;
@@ -179,9 +192,15 @@ export function openProfile(ctx: AppContext, accountId: string): () => void {
       autocapitalize: 'characters', 'aria-describedby': 'delete-note',
     });
     const go = h('button', { type: 'submit', class: 'btn btn-red', disabled: true }, 'Delete forever');
+    const cancel = h('button', { type: 'button', class: 'btn btn-plain', on: { click: () => closeDialog() } }, 'Cancel');
     const error = h('p', { class: 'form-error', role: 'alert' });
+    /** While the delete is out, the dialog stays: no Cancel, Escape or backdrop tap. */
     let busy = false;
-    const sync = () => { go.disabled = busy || input.value !== 'DELETE'; };
+    const sync = () => {
+      go.disabled = busy || input.value !== 'DELETE';
+      cancel.disabled = busy;
+      input.readOnly = busy;
+    };
     input.addEventListener('input', sync);
     const form = h('form', {
       class: 'delete-form',
@@ -210,9 +229,9 @@ export function openProfile(ctx: AppContext, accountId: string): () => void {
     input,
     error,
     h('div', { class: 'form-actions' },
-      h('button', { type: 'button', class: 'btn btn-plain', on: { click: () => closeDialog() } }, 'Cancel'),
+      cancel,
       go));
-    const closeDialog = openModal('Delete your account?', form, undefined, 'delete-modal');
+    const closeDialog = openModal('Delete your account?', form, undefined, { panelClass: 'delete-modal', canDismiss: () => !busy });
     s.add(closeDialog);
   };
 

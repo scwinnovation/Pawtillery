@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
-  Match, type MatchConfig, type MatchResult, type MatchShotMessage, type MatchSnapshot, type PlayerProfile, type RoomState,
+  Match, type MatchConfig, type MatchResult, type MatchShotMessage, type MatchSnapshot, type PlayerProfile, type RankBadge, type RoomState,
   type ShotEvent, type TurnEnd,
 } from '@paw/shared';
 import { drawRankBadge } from '../src/art/rank';
@@ -23,7 +23,7 @@ const config: MatchConfig = {
   ],
 };
 
-// The real badge art, watched: name plates draw it for signed-in cats.
+// The real badge art, watched: name plates must blit its cached bitmap, never redraw it per frame.
 vi.mock('../src/art/rank', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/art/rank')>();
   return { ...actual, drawRankBadge: vi.fn(actual.drawRankBadge) };
@@ -34,6 +34,7 @@ beforeAll(installFakePath2D);
 let raf: { mock: { calls: unknown[] } };
 let cancel: { mock: { calls: unknown[] } };
 let canvasCalls: string[][];
+let canvasImages: unknown[][][];
 
 beforeEach(() => {
   // Frames are driven by hand: freeze the wall clock and performance.now so the scene's playback
@@ -41,9 +42,11 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date', 'performance'] });
   document.body.textContent = '';
   canvasCalls = [];
+  canvasImages = [];
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => {
     const m = mockContext();
     canvasCalls.push(m.calls);
+    canvasImages.push(m.drawImages);
     return m.ctx as never;
   });
   // Frames are driven by hand with scene.tick().
@@ -58,7 +61,7 @@ afterEach(() => {
 
 /** `as: 'current'` plays as whoever has the first turn; `'other'` as the one waiting. */
 function setup(
-  snapshot?: MatchSnapshot, as: 'p1' | 'current' | 'other' = 'p1', opts: SceneOptions & { sound?: SoundBoard; room?: RoomState } = {},
+  snapshot?: MatchSnapshot, as: 'p1' | 'current' | 'other' = 'p1', opts: SceneOptions & { sound?: SoundBoard } = {},
 ) {
   const match = new Match(config, Date.now());
   const sock = new FakeSocket();
@@ -68,7 +71,7 @@ function setup(
   const id = as === 'p1' ? 'p1' : as === 'current' ? first : first === 'p1' ? 'p2' : 'p1';
   const profile = { ...me, id, nickname: config.players.find((p) => p.playerId === id)!.nickname };
   const ctx: AppContext = {
-    socket: sock.asSocket(), me: profile, account: null, router: {} as Router, room: opts.room ?? null, lobby: null, match: null, sound: opts.sound,
+    socket: sock.asSocket(), me: profile, account: null, router: {} as Router, room: null, lobby: null, match: null, sound: opts.sound,
   };
   const scene = new BattleScene(root, ctx, snapshot ?? match.snapshot(), Date.now(), opts);
   /** Fires for whoever's turn it is, as the server would broadcast it. */
@@ -93,24 +96,54 @@ const key = (type: 'keydown' | 'keyup', code: string) =>
 const cam = (scene: BattleScene) => (scene as unknown as { cam: Camera }).cam;
 
 describe('BattleScene', () => {
-  test('name plates carry the rank badge of signed-in cats, and none for guests', () => {
-    const room: RoomState = {
+  describe('name plate badges', () => {
+    const badgeDraws = (images: unknown[][]) =>
+      images.filter(([img]) => (img as HTMLElement).classList?.contains('rank-badge-art'));
+    const room = (): RoomState => ({
       id: 'r1', name: 'Den', teamSize: 1, mapId: 'sunny-isles', hostId: 'p1', status: 'playing', mode: 'teamDeathmatch', ranked: true,
       members: config.players.map((p) => ({
         playerId: p.playerId, nickname: p.nickname, look: p.look, team: p.team, vehicle: p.vehicle, items: [], ready: true, connected: true,
-        ...(p.playerId === 'p1' ? { accountId: 'acc-1', rank: { tier: 'night-hunter' as const, unranked: false } } : {}),
       })),
-    };
-    vi.mocked(drawRankBadge).mockClear();
-    const { scene } = setup(undefined, 'p1', { room });
-    scene.tick(performance.now());
-    const calls = vi.mocked(drawRankBadge).mock.calls;
-    expect(calls.length).toBeGreaterThan(0);
-    for (const [, badge, , , size] of calls) {
-      expect(badge).toEqual({ tier: 'night-hunter', unranked: false });
-      expect(size).toBeGreaterThanOrEqual(16);
-      expect(size).toBeLessThanOrEqual(18);
-    }
+    });
+
+    test("signed-in cats' plates blit a cached 16 px badge; guests get none", () => {
+      const accounts = { p1: { rank: { tier: 'night-hunter' as const, unranked: false } } };
+      const { scene } = setup(undefined, 'p1', { accounts });
+      const images = canvasImages.at(-1)!;
+      scene.tick(performance.now());
+      const draws = badgeDraws(images);
+      expect(draws).toHaveLength(1); // p1 only
+      expect(draws[0]!.slice(3)).toEqual([16, 16]);
+      expect((draws[0]![0] as HTMLCanvasElement).getAttribute('aria-label')).toBe('Night Hunter');
+    });
+
+    test('steady-state frames neither measure text nor redraw the badge art', () => {
+      const accounts = { p1: { rank: { tier: 'night-hunter' as const, unranked: false } } };
+      const { scene } = setup(undefined, 'p1', { accounts });
+      const calls = canvasCalls.at(-1)!;
+      const images = canvasImages.at(-1)!;
+      const t0 = performance.now();
+      scene.tick(t0);
+      const measured = calls.filter((c) => c === 'measureText').length;
+      expect(measured).toBeGreaterThan(0);
+      vi.mocked(drawRankBadge).mockClear();
+      for (let i = 1; i <= 5; i++) scene.tick(t0 + i * 16);
+      expect(calls.filter((c) => c === 'measureText').length).toBe(measured);
+      expect(drawRankBadge).not.toHaveBeenCalled();
+      expect(badgeDraws(images)).toHaveLength(6);
+    });
+
+    test('a badge noted later (on room.state) shows from then on', () => {
+      const accounts: Record<string, { rank?: RankBadge }> = {};
+      const { scene } = setup(undefined, 'p1', { accounts });
+      const images = canvasImages.at(-1)!;
+      scene.tick(performance.now());
+      expect(badgeDraws(images)).toHaveLength(0);
+      accounts.p2 = { rank: { tier: 'kitten', unranked: false } };
+      scene.onRoomState(room());
+      scene.tick(performance.now() + 16);
+      expect(badgeDraws(images)).toHaveLength(1);
+    });
   });
 
   test('builds a full-viewport canvas and the HUD, and starts animating', () => {

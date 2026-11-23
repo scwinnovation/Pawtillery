@@ -158,6 +158,32 @@ describe('app: rewards and account deletion', () => {
     expect(ctx.rewards).toBeNull();
   });
 
+  test('match.end forgets older rewards; a snapshot keeps them only when its match is over', async () => {
+    const { sock, ctx } = await boot(account());
+    ctx.router.show = vi.fn();
+    sock.fire('match.rewards', rewards);
+    sock.fire('match.end', { winner: 'A', turns: 3, players: [] });
+    expect(ctx.rewards).toBeNull();
+    sock.fire('match.rewards', rewards);
+    // Resuming into the ended match: its rewards still stand.
+    sock.fire('match.snapshot', { snapshot: { result: { winner: 'A', turns: 3, players: [] } }, serverNow: 0 });
+    expect(ctx.rewards).toEqual(rewards);
+    // Resuming into a running match: no rewards yet.
+    sock.fire('match.snapshot', { snapshot: { result: null }, serverNow: 0 });
+    expect(ctx.rewards).toBeNull();
+  });
+
+  test('a delete that times out keeps the session but forgets the saved name and look', async () => {
+    const a = account();
+    const { sock, ctx } = await boot(a);
+    saveProfile({ nickname: 'Mochi', look: { coat: 'tuxedo', scarf: 'pink' } });
+    const done = ctx.deleteAccount!();
+    sock.sent[0]!.ack(new Error('operation has timed out'));
+    expect(await done).toEqual({ ok: false, error: 'timeout' });
+    expect(loadProfile()).toBeNull();
+    expect(ctx.account).toEqual(a);
+  });
+
   test('delete account: account.delete, then the nickname screen with nothing saved and no takeover', async () => {
     const a = account();
     saveToken('tok-1');

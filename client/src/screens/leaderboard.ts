@@ -27,7 +27,7 @@ export function openLeaderboard(ctx: AppContext): () => void {
   const s = scope();
   const body = h('div', { class: 'leaderboard' }, h('p', { class: 'modal-loading', role: 'status' }, 'Loading…'));
   const closeBtn = h('button', { type: 'button', class: 'btn btn-plain', on: { click: () => close() } }, 'Close');
-  const close = openModal('🏆 Leaderboard', [body, h('div', { class: 'form-actions modal-foot' }, closeBtn)], () => s.dispose(), 'leaderboard-modal');
+  const close = openModal('🏆 Leaderboard', [body, h('div', { class: 'form-actions modal-foot' }, closeBtn)], () => s.dispose(), { panelClass: 'leaderboard-modal' });
 
   const row = (r: Row): HTMLElement =>
     h('li', { class: `lb-row${r.me ? ' me' : ''}${r.pinned ? ' pinned' : ''}${r.position !== null && r.position <= 3 ? ` podium p${r.position}` : ''}` },
