@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { CatLook, MatchResult, PlayerProfile, RoomState } from '@paw/shared';
+import type { AccountSummary, CatLook, MatchResult, MatchRewardsMessage, PlayerProfile, RoomState } from '@paw/shared';
 import type { AppContext, Router, ScreenName } from '../src/router';
-import { RESULTS_MIN_MS, resultsScreen, type ResultsData } from '../src/screens/results';
+import { RESULTS_MIN_MS, REWARDS_WAIT_MS, resultsScreen, type ResultsData } from '../src/screens/results';
+import { account } from './auth-fetch';
 import { FakeSocket } from './fake-socket';
 
 const me: PlayerProfile = { id: 'p1', nickname: 'Mochi', look: { coat: 'orange', scarf: 'red' } };
@@ -31,13 +32,19 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function mount(data: ResultsData, as: PlayerProfile = me, status: RoomState['status'] = 'playing') {
+function mount(
+  data: ResultsData, as: PlayerProfile = me, status: RoomState['status'] = 'playing',
+  extra: { account?: AccountSummary | null; rewards?: MatchRewardsMessage | null; openProfile?: AppContext['openProfile'] } = {},
+) {
   const sock = new FakeSocket();
   const root = document.createElement('div');
   document.body.appendChild(root);
   const shown: ScreenName[] = [];
   const router = { show: (name: ScreenName) => shown.push(name) } as unknown as Router;
-  const ctx: AppContext = { socket: sock.asSocket(), me: as, account: null, router, room: room(status), lobby: null, match: null };
+  const ctx: AppContext = {
+    socket: sock.asSocket(), me: as, account: extra.account ?? null, router, room: room(status), lobby: null, match: null,
+    rewards: extra.rewards ?? null, openProfile: extra.openProfile,
+  };
   const screen = resultsScreen();
   screen.mount(root, ctx, data);
   const q = (sel: string) => root.querySelector<HTMLElement>(sel);
@@ -129,5 +136,103 @@ describe('results screen', () => {
     sock.fire('room.state', room('waiting'));
     vi.advanceTimersByTime(RESULTS_MIN_MS * 2);
     expect(shown).toEqual([]);
+  });
+});
+
+describe('results rewards', () => {
+  const signedIn = { account: account({ id: 'acc-1' }) };
+  /** Mochi (p1, me) and Tofu (p2) are signed in; Pudding and Noodle are guests. */
+  const accounts: ResultsData['accounts'] = {
+    p1: { accountId: 'acc-1', rank: { tier: 'alley-cat', unranked: false } },
+    p2: { accountId: 'acc-2', rank: { tier: 'house-cat', unranked: false } },
+  };
+  const rewards: MatchRewardsMessage = {
+    perPlayer: [
+      { playerId: 'p1', gold: 68, rankBefore: { tier: 'alley-cat', unranked: false }, rankAfter: { tier: 'house-cat', unranked: false } },
+      { playerId: 'p2', gold: 25, rankBefore: { tier: 'house-cat', unranked: false }, rankAfter: { tier: 'alley-cat', unranked: false } },
+    ],
+    mine: { ratingBefore: 1040, ratingAfter: 1060 },
+  };
+  const rowOf = (root: HTMLElement, name: string) =>
+    [...root.querySelectorAll<HTMLTableRowElement>('.results-table tbody tr')].find((r) => r.cells[0]!.textContent!.includes(name))!;
+
+  test("results show +Δ and gold after match.rewards, 'saving…' before", () => {
+    const { root, sock, q } = mount({ result, looks, accounts }, me, 'playing', signedIn);
+    expect(q('.reward-saving')!.textContent).toBe('saving…');
+    expect(rowOf(root, 'Mochi').querySelector('.reward-gold')).toBeNull();
+
+    sock.fire('match.rewards', rewards);
+    expect(q('.reward-saving')).toBeNull();
+    const mine = rowOf(root, 'Mochi');
+    expect(mine.querySelector('.reward-gold')!.textContent).toBe('🪙 +68');
+    expect(mine.querySelector('.reward-delta')!.textContent).toBe('+20');
+    expect(mine.querySelector('.reward-rank.up')).not.toBeNull();
+    expect(mine.querySelector('.reward-rank .rank-badge canvas')!.getAttribute('aria-label')).toBe('House Cat');
+    const tofu = rowOf(root, 'Tofu');
+    expect(tofu.querySelector('.reward-gold')!.textContent).toBe('🪙 +25');
+    expect(tofu.querySelector('.reward-delta')).toBeNull(); // only my own rating change
+    expect(tofu.querySelector('.reward-rank.down')).not.toBeNull();
+    // Guests get nothing.
+    expect(rowOf(root, 'Pudding').querySelector('.reward-gold')).toBeNull();
+    // Ratings themselves never show.
+    expect(root.textContent).not.toMatch(/1060|1040/);
+  });
+
+  test('a rating loss shows a minus sign; no change shows ±0', () => {
+    const { root, sock } = mount({ result, looks, accounts }, me, 'playing', signedIn);
+    sock.fire('match.rewards', { ...rewards, mine: { ratingBefore: 1040, ratingAfter: 1026 } });
+    expect(rowOf(root, 'Mochi').querySelector('.reward-delta')!.textContent).toBe('−14');
+    document.body.textContent = '';
+    const again = mount({ result, looks, accounts }, me, 'playing', signedIn);
+    again.sock.fire('match.rewards', { ...rewards, mine: { ratingBefore: 1040, ratingAfter: 1040 } });
+    expect(rowOf(again.root, 'Mochi').querySelector('.reward-delta')!.textContent).toBe('±0');
+  });
+
+  test('rewards that arrived before the results screen show at once', () => {
+    const { root, q } = mount({ result, looks, accounts }, me, 'playing', { ...signedIn, rewards });
+    expect(q('.reward-saving')).toBeNull();
+    expect(rowOf(root, 'Mochi').querySelector('.reward-gold')!.textContent).toBe('🪙 +68');
+  });
+
+  test('without rewards, "saving…" clears quietly after a few seconds', () => {
+    const { root, q, sock } = mount({ result, looks, accounts }, me, 'waiting', signedIn);
+    vi.advanceTimersByTime(REWARDS_WAIT_MS - 1);
+    expect(q('.reward-saving')).not.toBeNull();
+    vi.advanceTimersByTime(1);
+    expect(q('.reward-saving')).toBeNull();
+    expect(root.querySelector('.reward-gold')).toBeNull();
+    expect(document.getElementById('toast')).toBeNull();
+    // A late answer still shows.
+    sock.fire('match.rewards', rewards);
+    expect(rowOf(root, 'Mochi').querySelector('.reward-gold')!.textContent).toBe('🪙 +68');
+  });
+
+  test('guests see no rewards UI at all', () => {
+    const { root, sock, q } = mount({ result, looks, accounts });
+    expect(q('.reward-saving')).toBeNull();
+    expect(root.querySelector('th.col-rewards')).toBeNull();
+    sock.fire('match.rewards', rewards);
+    expect(root.querySelector('.reward-gold')).toBeNull();
+    expect(root.querySelector('.col-rewards')).toBeNull();
+  });
+
+  test('signed-in players get a badge and a name that opens their profile; guests a plain name', () => {
+    const openProfile = vi.fn(() => () => {});
+    const { root } = mount({ result, looks, accounts }, me, 'playing', { openProfile });
+    const tofu = rowOf(root, 'Tofu');
+    expect(tofu.querySelector('.rank-badge canvas')!.getAttribute('aria-label')).toBe('House Cat');
+    tofu.querySelector<HTMLButtonElement>('button.name-link')!.click();
+    expect(openProfile).toHaveBeenCalledWith('acc-2');
+    const pudding = rowOf(root, 'Pudding');
+    expect(pudding.querySelector('.rank-badge')).toBeNull();
+    expect(pudding.querySelector('button')).toBeNull();
+    // Escaped as text.
+    expect(rowOf(root, 'Noodle').querySelector('b')).toBeNull();
+  });
+
+  test('unmount stops listening for rewards', () => {
+    const { sock, screen } = mount({ result, looks, accounts }, me, 'playing', signedIn);
+    screen.unmount();
+    expect(sock.listenerCount('match.rewards')).toBe(0);
   });
 });

@@ -1,4 +1,6 @@
-import type { AccountSummary, CatLook, LobbyStateMessage, MatchSnapshotMessage, PlayerProfile, RoomState } from '@paw/shared';
+import type {
+  AccountSummary, CatLook, LobbyStateMessage, MatchRewardsMessage, MatchSnapshotMessage, PlayerProfile, RoomState,
+} from '@paw/shared';
 import type { SoundBoard } from './audio/sfx';
 import type { GameSocket, RequestResult } from './net';
 
@@ -17,6 +19,11 @@ export interface AppContext {
   lobby: LobbyStateMessage | null;
   /** Latest `match.start` or `match.snapshot`; null outside a match and while resuming, before the snapshot. */
   match: MatchSnapshotMessage | null;
+  /**
+   * The last match's `match.rewards` for this socket (it usually lands before the results screen
+   * shows); null from the next match on, and when none came (guests, forfeits, a drop in grace).
+   */
+  rewards?: MatchRewardsMessage | null;
   /** Sound effects (absent in tests and wherever audio isn't wanted). */
   sound?: SoundBoard;
   /**
@@ -37,8 +44,16 @@ export interface AppContext {
   finishSignup?: (nickname: string, look: CatLook) => Promise<RequestResult>;
   /** The signup step's "Not now": drops the pending sign-in and goes on as a guest. Set by createApp. */
   cancelSignup?: () => Promise<void>;
-  /** Opens an account's profile (provided by the profile screen; absent until then). */
-  openProfile?: (accountId: string) => void;
+  /**
+   * Deletes the signed-in account (`account.delete`), then shows the nickname form with nothing
+   * saved, like signing out. Resolves with the server's answer (on failure nothing changes). Set by createApp.
+   */
+  deleteAccount?: () => Promise<RequestResult>;
+  /**
+   * Opens an account's profile in a modal and returns its `close`, for the opener's scope to call
+   * on unmount. Set by createApp before the first screen shows.
+   */
+  openProfile?: (accountId: string) => () => void;
 }
 
 export interface Screen {

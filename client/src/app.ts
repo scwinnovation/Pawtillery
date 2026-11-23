@@ -2,11 +2,14 @@ import type { AccountSummary, ErrorCode } from '@paw/shared';
 import { AUTH_PARAMS, authErrorNotice, fetchMe, savedNotice, signOut } from './account';
 import type { SoundBoard } from './audio/sfx';
 import { h, toast } from './dom';
-import { errorText, listen, loadProfile, loadToken, request, saveProfile, saveToken, type GameSocket } from './net';
+import {
+  clearProfile, errorText, listen, loadProfile, loadToken, request, saveProfile, saveToken, type GameSocket,
+} from './net';
 import { Router, type AppContext, type ScreenFactory, type ScreenName } from './router';
 import { battleScreen } from './screens/battle';
 import { lobbyScreen, type LobbyData } from './screens/lobby';
 import { nicknameScreen, type NicknameData } from './screens/nickname';
+import { openProfile } from './screens/profile';
 import { resultsScreen } from './screens/results';
 import { roomScreen } from './screens/room';
 import { signupScreen, type SignupData } from './screens/signup';
@@ -37,8 +40,10 @@ export async function createApp(
   sound?: SoundBoard,
 ): Promise<AppContext> {
   const router = new Router(root, screens);
-  const ctx: AppContext = { socket, me: null, account: null, router, room: null, lobby: null, match: null, sound };
+  const ctx: AppContext = { socket, me: null, account: null, router, room: null, lobby: null, match: null, rewards: null, sound };
   router.attach(ctx);
+  // Before the first screen: the lobby reads it as it renders.
+  ctx.openProfile = (accountId) => openProfile(ctx, accountId);
   /** The match on the battle screen is over: its results come before the room. */
   let ended = false;
   /** We asked the server to end our session, so its disconnect is expected (not a takeover). */
@@ -62,6 +67,7 @@ export async function createApp(
     ctx.account = null;
     ctx.room = null;
     ctx.match = null;
+    ctx.rewards = null;
     ended = false;
     router.show('nickname', data);
   };
@@ -125,6 +131,22 @@ export async function createApp(
     saveToken(null);
     toNickname({ noResume: true });
     reconnect();
+  };
+
+  ctx.deleteAccount = async () => {
+    // The server drops the socket once the account is gone: that drop is ours, not a takeover.
+    ending = true;
+    const res = await request(socket, 'account.delete', { confirm: 'DELETE' });
+    if (!res.ok) {
+      ending = false;
+      return res;
+    }
+    // Nothing of the cat stays behind: no token, no saved name or look, no cookie.
+    saveToken(null);
+    clearProfile();
+    void signOut();
+    toNickname({ noResume: true });
+    return res;
   };
 
   ctx.finishSignup = async (nickname, look) => {
@@ -206,18 +228,26 @@ export async function createApp(
   // missing or stale snapshot.
   listen(socket, 'match.start', (m) => {
     ctx.match = m;
+    ctx.rewards = null;
     ended = !!m.snapshot.result;
     router.show('battle');
   });
 
   listen(socket, 'match.snapshot', (m) => {
     ctx.match = m;
+    // A match still running has no rewards yet; one that is over may have had them already.
+    if (!m.snapshot.result) ctx.rewards = null;
     ended = !!m.snapshot.result;
     router.show('battle');
   });
 
   listen(socket, 'match.end', () => {
     ended = true;
+  });
+
+  // Usually during the battle's end beat: kept for the results screen.
+  listen(socket, 'match.rewards', (r) => {
+    ctx.rewards = r;
   });
 
   // Connection banner and automatic session resume after a dropped connection.

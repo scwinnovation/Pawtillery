@@ -77,9 +77,9 @@ export function toast(message: string, kind: 'info' | 'error' = 'info'): void {
 
 /**
  * A modal panel over the current screen. Returns a `close` function.
- * Escape and a backdrop tap close it too.
+ * Escape (the topmost modal only) and a backdrop tap close it too. `panelClass` styles the panel.
  */
-export function openModal(title: string, body: Child, onClose?: () => void): () => void {
+export function openModal(title: string, body: Child, onClose?: () => void, panelClass?: string): () => void {
   let closed = false;
   const close = () => {
     if (closed) return;
@@ -89,11 +89,14 @@ export function openModal(title: string, body: Child, onClose?: () => void): () 
     onClose?.();
   };
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') close();
+    if (e.key !== 'Escape') return;
+    // Stacked modals (a confirm over a profile): Escape closes the one on top.
+    const open = document.querySelectorAll('.modal-backdrop');
+    if (open[open.length - 1] === backdrop) close();
   };
   const panel = h(
     'div',
-    { class: 'modal panel', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+    { class: `modal panel${panelClass ? ` ${panelClass}` : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
     h('h2', { class: 'modal-title' }, title),
     body,
   );

@@ -1,8 +1,9 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
-  Match, type MatchConfig, type MatchResult, type MatchShotMessage, type MatchSnapshot, type PlayerProfile, type ShotEvent,
-  type TurnEnd,
+  Match, type MatchConfig, type MatchResult, type MatchShotMessage, type MatchSnapshot, type PlayerProfile, type RoomState,
+  type ShotEvent, type TurnEnd,
 } from '@paw/shared';
+import { drawRankBadge } from '../src/art/rank';
 import type { SoundBoard } from '../src/audio/sfx';
 import type { AppContext, Router } from '../src/router';
 import type { Camera } from '../src/battle/camera';
@@ -21,6 +22,12 @@ const config: MatchConfig = {
     { playerId: 'p2', nickname: 'Tofu', team: 'B', vehicle: 'box-tank', look: { coat: 'grey', scarf: 'blue' }, items: [] },
   ],
 };
+
+// The real badge art, watched: name plates draw it for signed-in cats.
+vi.mock('../src/art/rank', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/art/rank')>();
+  return { ...actual, drawRankBadge: vi.fn(actual.drawRankBadge) };
+});
 
 beforeAll(installFakePath2D);
 
@@ -50,7 +57,9 @@ afterEach(() => {
 });
 
 /** `as: 'current'` plays as whoever has the first turn; `'other'` as the one waiting. */
-function setup(snapshot?: MatchSnapshot, as: 'p1' | 'current' | 'other' = 'p1', opts: SceneOptions & { sound?: SoundBoard } = {}) {
+function setup(
+  snapshot?: MatchSnapshot, as: 'p1' | 'current' | 'other' = 'p1', opts: SceneOptions & { sound?: SoundBoard; room?: RoomState } = {},
+) {
   const match = new Match(config, Date.now());
   const sock = new FakeSocket();
   const root = document.createElement('div');
@@ -58,7 +67,9 @@ function setup(snapshot?: MatchSnapshot, as: 'p1' | 'current' | 'other' = 'p1', 
   const first = match.snapshot().turn!.catId;
   const id = as === 'p1' ? 'p1' : as === 'current' ? first : first === 'p1' ? 'p2' : 'p1';
   const profile = { ...me, id, nickname: config.players.find((p) => p.playerId === id)!.nickname };
-  const ctx: AppContext = { socket: sock.asSocket(), me: profile, account: null, router: {} as Router, room: null, lobby: null, match: null, sound: opts.sound };
+  const ctx: AppContext = {
+    socket: sock.asSocket(), me: profile, account: null, router: {} as Router, room: opts.room ?? null, lobby: null, match: null, sound: opts.sound,
+  };
   const scene = new BattleScene(root, ctx, snapshot ?? match.snapshot(), Date.now(), opts);
   /** Fires for whoever's turn it is, as the server would broadcast it. */
   const fire = (power: number, intoTurnMs = 0): { msg: MatchShotMessage; end: TurnEnd } => {
@@ -82,6 +93,26 @@ const key = (type: 'keydown' | 'keyup', code: string) =>
 const cam = (scene: BattleScene) => (scene as unknown as { cam: Camera }).cam;
 
 describe('BattleScene', () => {
+  test('name plates carry the rank badge of signed-in cats, and none for guests', () => {
+    const room: RoomState = {
+      id: 'r1', name: 'Den', teamSize: 1, mapId: 'sunny-isles', hostId: 'p1', status: 'playing', mode: 'teamDeathmatch', ranked: true,
+      members: config.players.map((p) => ({
+        playerId: p.playerId, nickname: p.nickname, look: p.look, team: p.team, vehicle: p.vehicle, items: [], ready: true, connected: true,
+        ...(p.playerId === 'p1' ? { accountId: 'acc-1', rank: { tier: 'night-hunter' as const, unranked: false } } : {}),
+      })),
+    };
+    vi.mocked(drawRankBadge).mockClear();
+    const { scene } = setup(undefined, 'p1', { room });
+    scene.tick(performance.now());
+    const calls = vi.mocked(drawRankBadge).mock.calls;
+    expect(calls.length).toBeGreaterThan(0);
+    for (const [, badge, , , size] of calls) {
+      expect(badge).toEqual({ tier: 'night-hunter', unranked: false });
+      expect(size).toBeGreaterThanOrEqual(16);
+      expect(size).toBeLessThanOrEqual(18);
+    }
+  });
+
   test('builds a full-viewport canvas and the HUD, and starts animating', () => {
     const { root } = setup();
     expect(root.querySelector('canvas.battle-canvas')).not.toBeNull();

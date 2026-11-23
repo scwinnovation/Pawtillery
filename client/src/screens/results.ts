@@ -1,12 +1,21 @@
-import type { CatLook, MatchResult, TeamId } from '@paw/shared';
+import { RANK_TIERS, type CatLook, type MatchResult, type MatchRewardsMessage, type RankBadge, type TeamId } from '@paw/shared';
+import { rankBadgeLabel } from '../art';
 import { catPortrait } from '../cat-portrait';
-import { h, toast } from '../dom';
+import { h, replaceChildren, toast } from '../dom';
 import { errorText, listen, request } from '../net';
+import { rankBadgeEl } from '../rank-badge';
 import type { AppContext, Screen } from '../router';
-import { scope } from '../scope';
+import { scope, type Scope } from '../scope';
+import { nameLink, signed } from './profile';
 
 /** The results stay up at least this long, even when the room is already waiting. */
 export const RESULTS_MIN_MS = 3000;
+/**
+ * How long signed-in players see "saving…" before the rewards settle quietly without it (a
+ * forfeit, or a drop during the grace period, gets no `match.rewards`; `account.state` still
+ * brings the header's gold up to date).
+ */
+export const REWARDS_WAIT_MS = 5000;
 const CONFETTI = 42;
 const CONFETTI_COLORS = ['var(--sun)', 'var(--pink)', 'var(--blue)', 'var(--green)', 'var(--violet)', 'var(--orange)', 'var(--teal)'];
 
@@ -14,6 +23,8 @@ export interface ResultsData {
   result: MatchResult;
   /** Each cat's look, by player id (for the top damage dealer's portrait). */
   looks: Record<string, CatLook>;
+  /** The signed-in players' accounts and rank badges, by player id (guests are absent). */
+  accounts?: Record<string, { accountId: string; rank?: RankBadge }>;
 }
 
 type Row = MatchResult['players'][number];
@@ -36,6 +47,14 @@ export function resultsScreen(): Screen {
     mount(root, ctx: AppContext, raw) {
       const { result, looks } = raw as ResultsData;
       const meId = ctx.me?.id;
+      // Who was signed in: as the battle saw it, else as the room has it now.
+      const accounts: NonNullable<ResultsData['accounts']> = { ...(raw as ResultsData).accounts };
+      for (const m of ctx.room?.members ?? []) {
+        if (m.accountId && !accounts[m.playerId]) accounts[m.playerId] = { accountId: m.accountId, rank: m.rank };
+      }
+      // Rewards are a signed-in thing: guests see none of it.
+      const withRewards = ctx.account !== null;
+      const rewardCells = new Map<string, HTMLElement>();
       const myTeam = result.players.find((p) => p.playerId === meId)?.team;
       const win = result.winner !== 'draw' && result.winner === myTeam;
       const title = result.winner === 'draw' ? 'Draw' : !myTeam ? `Team ${result.winner} wins!` : win ? 'Victory!' : 'Defeat';
@@ -85,11 +104,43 @@ export function resultsScreen(): Screen {
                   h('th', { scope: 'col' }, 'Team'),
                   h('th', { scope: 'col', class: 'num' }, 'Damage'),
                   h('th', { scope: 'col', class: 'num' }, 'Kills'),
-                  h('th', { scope: 'col', class: 'num' }, 'Shots'))),
-                h('tbody', null, rows.map((r) => row(r, r.playerId === meId, result.winner)))))),
+                  h('th', { scope: 'col', class: 'num' }, 'Shots'),
+                  withRewards ? h('th', { scope: 'col', class: 'col-rewards' }, 'Rewards') : null)),
+                h('tbody', null, rows.map((r) => {
+                  const tr = row(ctx, s, r, r.playerId === meId, result.winner, accounts[r.playerId]);
+                  if (withRewards) {
+                    const cell = h('td', { class: 'col-rewards' });
+                    if (accounts[r.playerId]) rewardCells.set(r.playerId, cell);
+                    tr.appendChild(cell);
+                  }
+                  return tr;
+                }))))),
           h('footer', { class: 'results-foot' },
             h('p', { class: 'results-status muted', role: 'status' }, 'Back to the room in a moment…'),
             leave))));
+
+      if (withRewards) {
+        // "saving…" until the rewards come (they usually came already, during the end beat).
+        let settled = false;
+        const show = (msg: MatchRewardsMessage) => {
+          settled = true;
+          for (const [playerId, cell] of rewardCells) {
+            const entry = msg.perPlayer.find((p) => p.playerId === playerId);
+            replaceChildren(cell, entry ? rewardsOf(entry, playerId === meId ? msg.mine : undefined) : null);
+          }
+        };
+        const saving = () => {
+          for (const cell of rewardCells.values()) replaceChildren(cell, h('span', { class: 'reward-saving' }, 'saving…'));
+        };
+        if (ctx.rewards) show(ctx.rewards);
+        else {
+          saving();
+          s.timeout(() => {
+            if (!settled) for (const cell of rewardCells.values()) replaceChildren(cell);
+          }, REWARDS_WAIT_MS);
+        }
+        s.add(listen(ctx.socket, 'match.rewards', s.guard((msg) => show(msg))));
+      }
 
       // Back to the room: once it is waiting again and the results have had their moment.
       let waiting = ctx.room?.status === 'waiting';
@@ -113,9 +164,41 @@ export function resultsScreen(): Screen {
   };
 }
 
-function row(r: Row, isMe: boolean, winner: TeamId | 'draw'): HTMLTableRowElement {
+const tierIndex = (b: RankBadge): number => RANK_TIERS.findIndex((t) => t.id === b.tier);
+
+/** Up (1), down (-1) or the same (0). Earning a first rank is up; tiers hidden while unranked don't count. */
+function rankMove(before: RankBadge, after: RankBadge): number {
+  if (after.unranked) return 0;
+  if (before.unranked) return 1;
+  return Math.sign(tierIndex(after) - tierIndex(before));
+}
+
+/** One player's gold, a rank change, and (your own row only) your rating change. */
+function rewardsOf(entry: MatchRewardsMessage['perPlayer'][number], mine?: MatchRewardsMessage['mine']): HTMLElement {
+  const move = entry.rankBefore && entry.rankAfter ? rankMove(entry.rankBefore, entry.rankAfter) : 0;
+  const label = entry.rankAfter ? rankBadgeLabel(entry.rankAfter) : '';
+  return h('span', { class: 'rewards' },
+    h('span', { class: 'reward-gold', title: 'Gold earned' }, `🪙 +${entry.gold}`),
+    mine
+      ? h('span', { class: `reward-delta${mine.ratingAfter < mine.ratingBefore ? ' minus' : ''}`, title: 'Rating change' },
+          signed(mine.ratingAfter - mine.ratingBefore))
+      : null,
+    move !== 0 && entry.rankAfter
+      ? h('span', {
+          class: `reward-rank ${move > 0 ? 'up' : 'down'}`,
+          title: `${move > 0 ? 'Ranked up' : 'Ranked down'} to ${label}`,
+        }, h('span', { 'aria-hidden': 'true' }, move > 0 ? '▲' : '▼'), rankBadgeEl(entry.rankAfter))
+      : null);
+}
+
+function row(
+  ctx: AppContext, s: Scope, r: Row, isMe: boolean, winner: TeamId | 'draw', account?: { accountId: string; rank?: RankBadge },
+): HTMLTableRowElement {
   return h('tr', { class: `team-${r.team}${isMe ? ' me' : ''}${r.team === winner ? ' won' : ''}` },
-    h('th', { scope: 'row', class: 'results-name' }, r.nickname, isMe ? h('span', { class: 'you' }, ' (you)') : null),
+    h('th', { scope: 'row', class: 'results-name' },
+      account?.rank ? rankBadgeEl(account.rank) : null,
+      nameLink(ctx, s, r.nickname, account?.accountId),
+      isMe ? h('span', { class: 'you' }, ' (you)') : null),
     h('td', null, h('span', { class: `team-tag team-${r.team}`, 'aria-label': `Team ${r.team}` }, r.team)),
     h('td', { class: 'num' }, r.damageDealt),
     h('td', { class: 'num' }, r.kills),

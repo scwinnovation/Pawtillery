@@ -10,7 +10,8 @@ import type { AppContext, Screen } from '../router';
 import { scope } from '../scope';
 import { signInButtons } from '../sign-in-buttons';
 import { createChatBox } from './chat-box';
-import { createPayload, mapName, roomForm, sizeLabel } from './room-form';
+import { openLeaderboard } from './leaderboard';
+import { RANKED_NEEDS_ACCOUNT, createPayload, mapName, roomForm, sizeLabel } from './room-form';
 
 export interface LobbyData {
   /** Shown as a toast on arrival (e.g. "You were removed from the room"). */
@@ -74,7 +75,8 @@ export function lobbyScreen(): Screen {
 
       const openCreate = () => {
         const close = openModal('Create a room', roomForm({
-          initial: { name: `${me.nickname}'s room`, teamSize: 1, mapId: 'random', password: '' },
+          initial: { name: `${me.nickname}'s room`, teamSize: 1, mapId: 'random', password: '', ranked: false },
+          ranked: { disabledReason: ctx.account ? null : RANKED_NEEDS_ACCOUNT },
           submitLabel: 'Create',
           passwordHint: 'Leave empty for an open room',
           onSubmit: async (v) => {
@@ -155,24 +157,77 @@ export function lobbyScreen(): Screen {
         busy = false;
       };
 
+      const openProfile = (id: string) => {
+        if (ctx.openProfile) s.add(ctx.openProfile(id));
+      };
+
+      /**
+       * The signed-in "🐱 Me" menu: on narrow screens (phones) it stands in for the Profile,
+       * Change cat and Sign out buttons, which don't fit the top bar there.
+       */
+      let closeMenu: (() => void) | null = null;
+      const toggleMenu = (anchor: HTMLButtonElement, items: Array<[string, () => void]>) => {
+        if (closeMenu) return closeMenu();
+        const menu = h('div', { class: 'me-menu panel', role: 'menu', 'aria-label': 'Me' },
+          items.map(([label, run]) => h('button', {
+            type: 'button', class: 'btn btn-plain', role: 'menuitem',
+            on: { click: () => { closeMenu?.(); run(); } },
+          }, label)));
+        const onKey = (e: KeyboardEvent) => {
+          if (e.key === 'Escape') { closeMenu?.(); anchor.focus(); }
+        };
+        const onPointer = (e: Event) => {
+          if (!menu.contains(e.target as Node) && e.target !== anchor && !anchor.contains(e.target as Node)) closeMenu?.();
+        };
+        document.addEventListener('keydown', onKey);
+        document.addEventListener('pointerdown', onPointer);
+        anchor.after(menu);
+        anchor.setAttribute('aria-expanded', 'true');
+        menu.querySelector('button')?.focus();
+        closeMenu = () => {
+          closeMenu = null;
+          document.removeEventListener('keydown', onKey);
+          document.removeEventListener('pointerdown', onPointer);
+          menu.remove();
+          anchor.setAttribute('aria-expanded', 'false');
+        };
+      };
+      s.add(() => closeMenu?.());
+
       /** Who you are, on the right of the top bar: re-rendered whenever the account changes. */
       const meArea = h('div', { class: 'topbar-me' });
       const renderMe = () => {
+        closeMenu?.();
         const a = ctx.account;
         const small = (label: string, onClick: (button: HTMLButtonElement) => void, cls = 'btn-plain') => {
           const button = h('button', { type: 'button', class: `btn ${cls} btn-small`, on: { click: () => onClick(button) } }, label);
           return button;
         };
+        const profile = a && ctx.openProfile ? (): void => openProfile(a.id) : null;
+        const actions: Array<[string, () => void]> = [];
+        if (profile) actions.push(['Profile', profile]);
+        if (ctx.endSession) actions.push(['Change cat', () => void changeCat()]);
+        if (a && ctx.signOut) actions.push(['Sign out', () => void signOut()]);
+        const menuButton = a
+          ? h('button', {
+              type: 'button', class: 'btn btn-plain btn-small me-menu-btn', 'aria-haspopup': 'menu', 'aria-expanded': 'false',
+              on: { click: () => toggleMenu(menuButton!, actions) },
+            }, '🐱 Me')
+          : null;
         replaceChildren(meArea,
-          h('div', { class: 'me-badge' },
-            h('span', { class: 'portrait-frame tiny' }, catPortrait(a?.look ?? me.look)),
-            a ? rankBadgeEl(a.rank) : null,
-            h('span', { class: 'me-name' }, a?.nickname ?? me.nickname)),
+          // Signed in, the whole pill is a button to your profile (a big tap target).
+          h(profile ? 'button' : 'div', {
+            class: 'me-badge',
+            ...(profile ? { type: 'button', title: 'Your profile', on: { click: profile } } : {}),
+          },
+          h('span', { class: 'portrait-frame tiny' }, catPortrait(a?.look ?? me.look)),
+          a ? rankBadgeEl(a.rank) : null,
+          h('span', { class: 'me-name' }, a?.nickname ?? me.nickname)),
           a ? h('span', { class: 'gold', title: 'Gold' }, `🪙 ${a.gold}`) : null,
           !a && enabledProviders().length > 0 ? small('Save progress ⭐', saveProgress, 'btn-blue') : null,
-          a && ctx.openProfile ? small('Profile', () => ctx.openProfile?.(a.id)) : null,
-          ctx.endSession ? small('Change cat', () => void changeCat()) : null,
-          a && ctx.signOut ? small('Sign out', () => void signOut()) : null);
+          // Signed in, these fold into the Me menu on narrow screens.
+          h('div', { class: `me-actions${a ? ' foldable' : ''}` }, actions.map(([label, run]) => small(label, run))),
+          menuButton);
       };
 
       const quickJoin = async () => {
@@ -189,7 +244,9 @@ export function lobbyScreen(): Screen {
           const full = r.players >= r.max;
           const canJoin = r.status === 'waiting' && !full;
           return h('tr', { class: canJoin ? '' : 'unavailable' },
-            h('td', { class: 'col-name' }, r.name),
+            h('td', { class: 'col-name' },
+              r.ranked ? h('span', { class: 'ranked-mark', title: 'Ranked', 'aria-label': 'Ranked' }, '🏆') : null,
+              r.name),
             h('td', null, sizeLabel(r.teamSize)),
             h('td', { class: 'col-map' }, mapName(r.mapId)),
             h('td', null, `${r.players}/${r.max}`),
@@ -232,7 +289,11 @@ export function lobbyScreen(): Screen {
               h('h2', { class: 'panel-title' }, 'Rooms'),
               h('div', { class: 'panel-actions' },
                 h('button', { type: 'button', class: 'btn btn-yellow', on: { click: () => void quickJoin() } }, 'Quick Join'),
-                h('button', { type: 'button', class: 'btn btn-pink', on: { click: openCreate } }, '＋ Create Room'))),
+                h('button', { type: 'button', class: 'btn btn-pink', on: { click: openCreate } }, '＋ Create Room'),
+                h('button', {
+                  type: 'button', class: 'btn btn-plain lb-btn', title: 'Leaderboard', 'aria-label': 'Leaderboard',
+                  on: { click: () => s.add(openLeaderboard(ctx)) },
+                }, h('span', { 'aria-hidden': 'true' }, '🏆'), h('span', { class: 'lb-btn-label' }, ' Leaderboard')))),
             h('div', { class: 'table-wrap' },
               h('table', { class: 'room-table' },
                 h('thead', null, h('tr', null,

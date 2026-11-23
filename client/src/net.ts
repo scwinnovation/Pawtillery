@@ -133,6 +133,11 @@ export function saveProfile(p: SavedProfile): void {
   write(PROFILE_KEY, JSON.stringify({ nickname: p.nickname, look: p.look }));
 }
 
+/** Forgets the saved nickname and look (a deleted account leaves nothing behind). */
+export function clearProfile(): void {
+  write(PROFILE_KEY, null);
+}
+
 export function loadToken(): string | null {
   return read(TOKEN_KEY);
 }

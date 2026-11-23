@@ -59,6 +59,9 @@ const CAT_FOCUS_DY = -60;
 const LEAVE_CONFIRM_MS = 3000;
 /** After the last shot of the match has played out: a moment to see it land before the results. */
 export const END_BEAT_MS = 1200;
+/** The rank badge on a name plate (CSS px), and its gap to the name. */
+const PLATE_BADGE = 16;
+const PLATE_BADGE_GAP = 4;
 /** An explosion this big sounds at intensity 1. */
 const BOOM_RADIUS = 75;
 /** Events that come due later than this (frames stopped: a hidden tab) play silently. */
@@ -95,6 +98,8 @@ interface UnitView {
   hurtUntil: number;
   recoilAt: number;
   plateW: number;
+  /** Whether `plateW` makes room for a rank badge. */
+  plateBadge: boolean;
 }
 
 type Effect =
@@ -206,7 +211,7 @@ export class BattleScene {
         cat, seed: hashSeed(cat.id), x: cat.x, y: cat.y, hp: cat.hp, alive: cat.alive,
         angle: cat.angle, angleTarget: cat.angle, facing: cat.facing,
         fromX: cat.x, fromY: cat.y, toX: cat.x, toY: cat.y, moveStart: 0, moveDur: 0, easeIn: false,
-        deathAt: cat.alive ? -1 : -Infinity, hurtUntil: 0, recoilAt: -Infinity, plateW: 0,
+        deathAt: cat.alive ? -1 : -Infinity, hurtUntil: 0, recoilAt: -Infinity, plateW: 0, plateBadge: false,
       };
       this.byId.set(cat.id, u);
       return u;
@@ -826,7 +831,13 @@ export class BattleScene {
       const c = u.cat;
       const away = !c.connected && c.id !== this.meId;
       const label = away ? `${c.nickname} 💤` : c.nickname;
-      if (!u.plateW) u.plateW = Math.max(64, g.measureText(`${c.nickname} 💤`).width + 18);
+      // Signed-in cats wear their rank badge left of the name (as the room lists it; guests have none).
+      const rank = this.ctx.room?.members.find((m) => m.playerId === c.playerId)?.rank;
+      const badgeW = rank ? PLATE_BADGE + PLATE_BADGE_GAP : 0;
+      if (!u.plateW || u.plateBadge !== !!rank) {
+        u.plateW = Math.max(64, g.measureText(`${c.nickname} 💤`).width + 18 + badgeW);
+        u.plateBadge = !!rank;
+      }
       const pw = u.plateW;
       const x0 = s.x - pw / 2;
       g.globalAlpha = alpha * (away ? 0.7 : 1);
@@ -839,7 +850,15 @@ export class BattleScene {
       g.strokeStyle = this.teamColor[c.team];
       g.stroke();
       g.fillStyle = '#ffffff';
-      g.fillText(label, s.x, cy - 3);
+      if (rank) {
+        // Badge and name centred together.
+        const tw = g.measureText(label).width;
+        const left = s.x - (badgeW + tw) / 2;
+        art.drawRankBadge(g, rank, left + PLATE_BADGE / 2, cy - 3, PLATE_BADGE);
+        g.fillText(label, left + badgeW + tw / 2, cy - 3);
+      } else {
+        g.fillText(label, s.x, cy - 3);
+      }
       const bw = pw - 20;
       const frac = clamp01(u.hp / c.maxHp);
       g.beginPath();

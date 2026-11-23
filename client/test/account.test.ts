@@ -15,7 +15,7 @@ const welcome = (you: PlayerProfile, resume: WelcomeMessage['resume'] = 'lobby')
 /** The hidden sign-in forms `startSignIn` submits (jsdom can't navigate, so `submit` is spied). */
 let submitted: HTMLFormElement[] = [];
 
-async function setup(opts: { openProfile?: (id: string) => void } = {}) {
+async function setup(opts: { openProfile?: (id: string) => () => void } = {}) {
   const sock = new FakeSocket();
   const root = document.createElement('div');
   document.body.append(root);
@@ -282,8 +282,8 @@ describe('lobby header', () => {
     expect(badge.querySelector('canvas')!.getAttribute('aria-label')).toBe('Tomcat');
     expect(header().textContent).toContain('Mochi');
     expect(button('Sign out', '.lobby-screen header')).toBeDefined();
-    // No profile hook yet (Task 10 provides it): no Profile button.
-    expect(button('Profile', '.lobby-screen header')).toBeUndefined();
+    // createApp provides the profile hook before the lobby renders.
+    expect(button('Profile', '.lobby-screen header')).toBeDefined();
 
     // account.state re-renders the header.
     sock.fire('account.state', { ...a, gold: 165, rank: { tier: 'kitten', unranked: true } });
@@ -294,7 +294,7 @@ describe('lobby header', () => {
   test('the Profile button opens the hook with the account id', async () => {
     const a = account();
     stubAuthFetch([signedIn(a)]);
-    const openProfile = vi.fn();
+    const openProfile = vi.fn(() => () => {});
     const { sock } = await setup({ openProfile });
     sock.fire('welcome', welcome(member(a)));
     button('Profile', '.lobby-screen header')!.click();
