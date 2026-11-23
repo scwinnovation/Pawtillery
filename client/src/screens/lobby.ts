@@ -1,10 +1,14 @@
-import type { RoomSummary } from '@paw/shared';
+import type { AccountSummary, CatLook, RoomSummary } from '@paw/shared';
+import { enabledProviders, startSignIn } from '../account';
 import { muteButton } from '../audio/mute-button';
 import { catPortrait } from '../cat-portrait';
 import { h, openModal, replaceChildren, toast } from '../dom';
-import { errorText, listen, request } from '../net';
+import { lookPicker } from '../look-picker';
+import { errorText, listen, loadToken, request } from '../net';
+import { rankBadgeEl } from '../rank-badge';
 import type { AppContext, Screen } from '../router';
 import { scope } from '../scope';
+import { signInButtons } from '../sign-in-buttons';
 import { createChatBox } from './chat-box';
 import { createPayload, mapName, roomForm, sizeLabel } from './room-form';
 
@@ -83,13 +87,87 @@ export function lobbyScreen(): Screen {
         s.add(close);
       };
 
+      /** A guest's "Change cat" ends the session; an account's picks a new look for it instead. */
       const changeCat = async () => {
+        if (ctx.account) return openLookPicker(ctx.account);
         if (busy) return;
         busy = true;
         // On success app.ts shows the nickname screen and this one unmounts.
         const res = await ctx.endSession!();
         busy = false;
         if (!res.ok && s.alive) toast(errorText(res.error), 'error');
+      };
+
+      const openLookPicker = (account: AccountSummary) => {
+        const look: CatLook = { coat: account.look.coat, scarf: account.look.scarf };
+        const picker = lookPicker(look);
+        const error = h('p', { class: 'form-error', role: 'alert' });
+        const save = h('button', { type: 'submit', class: 'btn btn-yellow' }, 'Save');
+        const close = openModal('Change your cat', h('form', {
+          class: 'look-form',
+          on: {
+            submit: async (e) => {
+              e.preventDefault();
+              if (save.disabled) return;
+              save.disabled = true;
+              // The header follows the account.state that comes with the answer.
+              const res = await request(ctx.socket, 'account.setLook', { look: { coat: look.coat, scarf: look.scarf } });
+              save.disabled = false;
+              if (res.ok) close();
+              else error.textContent = errorText(res.error);
+            },
+          },
+        },
+        h('div', { class: 'look-form-body' },
+          picker.preview,
+          h('div', { class: 'look-form-pickers' },
+            h('span', { class: 'field-label' }, 'Coat'),
+            picker.coatRow,
+            h('span', { class: 'field-label' }, 'Scarf'),
+            picker.scarfRow)),
+        error,
+        h('div', { class: 'form-actions' },
+          h('button', { type: 'button', class: 'btn btn-plain', on: { click: () => close() } }, 'Cancel'),
+          save)));
+        s.add(close);
+      };
+
+      /** Sign in, carrying this guest so the new account starts from it (same seat, same name). */
+      const saveProgress = () => {
+        const providers = enabledProviders();
+        if (providers.length === 1 && providers[0] === 'google') return startSignIn('google', loadToken());
+        const close = openModal('Save your progress', h('div', { class: 'save-progress' },
+          h('p', { class: 'save-progress-note' }, 'Sign in to keep your cat, its name, gold and rank.'),
+          signInButtons(providers, loadToken),
+          h('div', { class: 'form-actions' },
+            h('button', { type: 'button', class: 'btn btn-plain', on: { click: () => close() } }, 'Cancel'))));
+        s.add(close);
+      };
+
+      const signOut = async () => {
+        if (busy) return;
+        busy = true;
+        // On success app.ts shows the nickname screen and this one unmounts.
+        await ctx.signOut!();
+        busy = false;
+      };
+
+      /** Who you are, on the right of the top bar: re-rendered whenever the account changes. */
+      const meArea = h('div', { class: 'topbar-me' });
+      const renderMe = () => {
+        const a = ctx.account;
+        const small = (label: string, onClick: () => void, cls = 'btn-plain') =>
+          h('button', { type: 'button', class: `btn ${cls} btn-small`, on: { click: onClick } }, label);
+        replaceChildren(meArea,
+          h('div', { class: 'me-badge' },
+            h('span', { class: 'portrait-frame tiny' }, catPortrait(a?.look ?? me.look)),
+            a ? rankBadgeEl(a.rank) : null,
+            h('span', { class: 'me-name' }, a?.nickname ?? me.nickname)),
+          a ? h('span', { class: 'gold', title: 'Gold' }, `🪙 ${a.gold}`) : null,
+          !a && enabledProviders().length > 0 ? small('Save progress ⭐', saveProgress, 'btn-blue') : null,
+          a && ctx.openProfile ? small('Profile', () => ctx.openProfile?.(a.id)) : null,
+          ctx.endSession ? small('Change cat', () => void changeCat()) : null,
+          a && ctx.signOut ? small('Sign out', () => void signOut()) : null);
       };
 
       const quickJoin = async () => {
@@ -134,16 +212,14 @@ export function lobbyScreen(): Screen {
 
       // Handlers run only while mounted (the scope removes them on unmount).
       s.add(listen(ctx.socket, 'lobby.state', s.guard(() => render())));
+      s.add(listen(ctx.socket, 'account.state', s.guard(() => renderMe())));
       s.add(listen(ctx.socket, 'chat.message', s.guard((m) => { if (m.channel === 'lobby') chat.add(m); })));
 
       root.appendChild(h('main', { class: 'screen lobby-screen' },
         h('header', { class: 'topbar' },
           h('h1', { class: 'logo small' }, 'Pawtillery'),
           online,
-          h('div', { class: 'me-badge' }, h('span', { class: 'portrait-frame tiny' }, catPortrait(me.look)), me.nickname),
-          ctx.endSession
-            ? h('button', { type: 'button', class: 'btn btn-plain btn-small', on: { click: () => void changeCat() } }, 'Change cat')
-            : null,
+          meArea,
           ctx.sound ? muteButton(ctx.sound) : null),
         h('div', { class: 'lobby-body' },
           h('section', { class: 'panel rooms' },
@@ -163,6 +239,7 @@ export function lobbyScreen(): Screen {
           chat.el)));
 
       render();
+      renderMe();
       if (notice) toast(notice);
     },
     unmount() {

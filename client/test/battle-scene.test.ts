@@ -58,7 +58,7 @@ function setup(snapshot?: MatchSnapshot, as: 'p1' | 'current' | 'other' = 'p1', 
   const first = match.snapshot().turn!.catId;
   const id = as === 'p1' ? 'p1' : as === 'current' ? first : first === 'p1' ? 'p2' : 'p1';
   const profile = { ...me, id, nickname: config.players.find((p) => p.playerId === id)!.nickname };
-  const ctx: AppContext = { socket: sock.asSocket(), me: profile, router: {} as Router, room: null, lobby: null, match: null, sound: opts.sound };
+  const ctx: AppContext = { socket: sock.asSocket(), me: profile, account: null, router: {} as Router, room: null, lobby: null, match: null, sound: opts.sound };
   const scene = new BattleScene(root, ctx, snapshot ?? match.snapshot(), Date.now(), opts);
   /** Fires for whoever's turn it is, as the server would broadcast it. */
   const fire = (power: number, intoTurnMs = 0): { msg: MatchShotMessage; end: TurnEnd } => {

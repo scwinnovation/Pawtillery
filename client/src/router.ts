@@ -1,13 +1,15 @@
-import type { LobbyStateMessage, MatchSnapshotMessage, PlayerProfile, RoomState } from '@paw/shared';
+import type { AccountSummary, CatLook, LobbyStateMessage, MatchSnapshotMessage, PlayerProfile, RoomState } from '@paw/shared';
 import type { SoundBoard } from './audio/sfx';
 import type { GameSocket, RequestResult } from './net';
 
-export type ScreenName = 'nickname' | 'lobby' | 'room' | 'battle' | 'results';
+export type ScreenName = 'nickname' | 'signup' | 'lobby' | 'room' | 'battle' | 'results';
 
 export interface AppContext {
   socket: GameSocket;
   /** Set once the server welcomes us. */
   me: PlayerProfile | null;
+  /** The signed-in account (from `/auth/me`, then every `account.state`); null for guests. */
+  account: AccountSummary | null;
   router: Router;
   /** Latest pushed `room.state` (null: not in a room). */
   room: RoomState | null;
@@ -22,6 +24,21 @@ export interface AppContext {
    * form. Resolves with the server's answer (on failure nothing changes). Set by createApp.
    */
   endSession?: () => Promise<RequestResult>;
+  /**
+   * Signs out: ends the cookie session, then the socket session (the "Change cat" way), and shows
+   * the nickname form. If the server can't be reached it says so and nothing changes. Set by createApp.
+   */
+  signOut?: () => Promise<void>;
+  /**
+   * The signup step's "Save": says hello as a guest if there is no session yet, then
+   * `account.finishSignup`, then routes to the lobby (or the room) signed in. Resolves with the
+   * first refusal, or ok. Set by createApp.
+   */
+  finishSignup?: (nickname: string, look: CatLook) => Promise<RequestResult>;
+  /** The signup step's "Not now": drops the pending sign-in and goes on as a guest. Set by createApp. */
+  cancelSignup?: () => Promise<void>;
+  /** Opens an account's profile (provided by the profile screen; absent until then). */
+  openProfile?: (accountId: string) => void;
 }
 
 export interface Screen {

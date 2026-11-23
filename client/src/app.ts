@@ -1,5 +1,7 @@
+import type { AccountSummary, ErrorCode } from '@paw/shared';
+import { authErrorNotice, fetchMe, savedNotice, signOut } from './account';
 import type { SoundBoard } from './audio/sfx';
-import { h } from './dom';
+import { h, toast } from './dom';
 import { errorText, listen, loadToken, request, saveProfile, saveToken, type GameSocket } from './net';
 import { Router, type AppContext, type ScreenFactory, type ScreenName } from './router';
 import { battleScreen } from './screens/battle';
@@ -7,9 +9,11 @@ import { lobbyScreen, type LobbyData } from './screens/lobby';
 import { nicknameScreen, type NicknameData } from './screens/nickname';
 import { resultsScreen } from './screens/results';
 import { roomScreen } from './screens/room';
+import { signupScreen, type SignupData } from './screens/signup';
 
 export const DEFAULT_SCREENS: Partial<Record<ScreenName, ScreenFactory>> = {
   nickname: nicknameScreen,
+  signup: signupScreen,
   lobby: lobbyScreen,
   room: roomScreen,
   battle: battleScreen,
@@ -19,32 +23,56 @@ export const DEFAULT_SCREENS: Partial<Record<ScreenName, ScreenFactory>> = {
 const RESUME_SCREEN = { lobby: 'lobby', room: 'room', match: 'battle' } as const;
 
 /**
- * Wires the app-wide socket events to the router and context, then shows the nickname screen.
- * Screens subscribe to what they render; navigation lives here, except the two steps only the
- * screens can time: the battle screen shows the results once the last shot has played out, and
- * the results screen goes back to the room once it has been up long enough.
+ * Wires the app-wide socket events to the router and context, then boots: asks `/auth/me` who this
+ * browser is and shows the lobby (signed in), the signup step (a sign-in waiting for its nickname)
+ * or the nickname screen (a guest, or the server couldn't say). Resolves once that first screen
+ * is chosen. Screens subscribe to what they render; navigation lives here, except the two steps
+ * only the screens can time: the battle screen shows the results once the last shot has played
+ * out, and the results screen goes back to the room once it has been up long enough.
  */
-export function createApp(
+export async function createApp(
   root: HTMLElement,
   socket: GameSocket,
   screens: Partial<Record<ScreenName, ScreenFactory>> = DEFAULT_SCREENS,
   sound?: SoundBoard,
-): AppContext {
+): Promise<AppContext> {
   const router = new Router(root, screens);
-  const ctx: AppContext = { socket, me: null, router, room: null, lobby: null, match: null, sound };
+  const ctx: AppContext = { socket, me: null, account: null, router, room: null, lobby: null, match: null, sound };
   router.attach(ctx);
   /** The match on the battle screen is over: its results come before the room. */
   let ended = false;
   /** We asked the server to end our session, so its disconnect is expected (not a takeover). */
   let ending = false;
 
+  /** The account changed: keep our own profile (nickname, look, rank) in step with it. */
+  const setAccount = (a: AccountSummary) => {
+    ctx.account = a;
+    if (ctx.me) ctx.me = { ...ctx.me, nickname: a.nickname, look: { coat: a.look.coat, scarf: a.look.scarf }, accountId: a.id, rank: a.rank };
+  };
+
+  /** Drops the socket and opens a fresh one, whose handshake carries the browser's cookie as it is now. */
+  const reconnect = () => {
+    socket.disconnect();
+    socket.connect();
+  };
+
   /** Back to the nickname form, prefilled from the saved profile, with no automatic resume. */
   const toNickname = (data: NicknameData) => {
     ctx.me = null;
+    ctx.account = null;
     ctx.room = null;
     ctx.match = null;
     ended = false;
     router.show('nickname', data);
+  };
+
+  /** A resume hello was refused: back to the form, saying why. */
+  const helloFailed = (error: ErrorCode | 'timeout', signedIn: boolean) => {
+    if (error === 'session-expired') saveToken(null);
+    toNickname({ error: errorText(error), noResume: true });
+    // A signed-in socket hears session-expired when it was signed out elsewhere, and the server
+    // drops it: start a clean socket now, so that drop doesn't look like a takeover.
+    if (signedIn && error === 'session-expired') reconnect();
   };
 
   ctx.endSession = async () => {
@@ -59,8 +87,56 @@ export function createApp(
     return res;
   };
 
+  ctx.signOut = async () => {
+    if (!(await signOut())) {
+      toast("Couldn't sign out. Check your connection and try again.", 'error');
+      return;
+    }
+    const res = await ctx.endSession!();
+    if (res.ok) return;
+    // The cookie is gone but the socket session didn't end: start over on a socket without it.
+    saveToken(null);
+    toNickname({ noResume: true });
+    reconnect();
+  };
+
+  ctx.finishSignup = async (nickname, look) => {
+    // finishSignup needs a session: resume the saved guest (its seat, if any), or start one.
+    if (!ctx.me) {
+      const token = loadToken();
+      let res = await request(socket, 'hello', token ? { nickname, look, token } : { nickname, look });
+      if (!res.ok && res.error === 'session-expired' && token) {
+        saveToken(null);
+        res = await request(socket, 'hello', { nickname, look });
+      }
+      if (!res.ok) return res;
+    }
+    const res = await request(socket, 'account.finishSignup', { nickname, look });
+    if (!res.ok) return res;
+    setAccount(res.value as AccountSummary);
+    // The session lasts 30 days now, but the browser's cookie still has the pending hour: renew it.
+    const me = await fetchMe();
+    if (me?.account) setAccount(me.account);
+    if (router.current === 'signup') router.show(ctx.room ? 'room' : 'lobby');
+    return res;
+  };
+
+  ctx.cancelSignup = async () => {
+    // Best effort: an unfinished signup lapses within the hour anyway.
+    await signOut();
+    // A fresh socket without the pending cookie; a guest session we already have resumes on it.
+    if (ctx.me) {
+      router.show(ctx.room ? 'room' : 'lobby');
+      reconnect();
+    } else {
+      reconnect();
+      router.show('nickname');
+    }
+  };
+
   listen(socket, 'welcome', (w) => {
     ctx.me = w.you;
+    if (w.you.accountId === undefined) ctx.account = null;
     saveToken(w.token);
     saveProfile({ nickname: w.you.nickname, look: w.you.look });
     // A session boundary: what we knew of the match is stale (a resume sends a fresh snapshot),
@@ -68,10 +144,14 @@ export function createApp(
     ctx.match = null;
     ended = false;
     if (w.resume === 'lobby') ctx.room = null;
+    // Mid-signup the guest session is a step on the way: the signup step routes once the account exists.
+    if (router.current === 'signup') return;
     // Resuming into a match, the battle screen says "Joining battle…" until match.snapshot remounts it.
     const target = RESUME_SCREEN[w.resume];
     if (router.current !== target) router.show(target);
   });
+
+  listen(socket, 'account.state', (a) => setAccount(a));
 
   listen(socket, 'lobby.state', (s) => {
     ctx.lobby = s;
@@ -156,13 +236,36 @@ export function createApp(
     showTakeover(false);
     const me = ctx.me;
     if (!me) return; // first connection: the nickname screen says hello
+    const signedIn = ctx.account !== null;
     void request(socket, 'hello', { nickname: me.nickname, look: me.look, token: loadToken() ?? undefined }).then((res) => {
-      if (res.ok) return; // `welcome` routes
-      if (res.error === 'session-expired') saveToken(null);
-      toNickname({ error: errorText(res.error), noResume: true });
+      if (!res.ok) helloFailed(res.error, signedIn);
     });
   });
 
-  router.show('nickname');
+  /** Signed in: no nickname form. The server takes the account's nickname and look, whatever we send. */
+  const signedInHello = async (a: AccountSummary) => {
+    const token = loadToken();
+    const look = { coat: a.look.coat, scarf: a.look.scarf };
+    const res = await request(socket, 'hello', token ? { nickname: a.nickname, look, token } : { nickname: a.nickname, look });
+    if (!res.ok) helloFailed(res.error, true); // on success `welcome` routes
+  };
+
+  root.replaceChildren(h('p', { class: 'boot-splash', role: 'status' }, 'Loading…'));
+  // The sign-in redirects leave notices in the query string: read them, then tidy the address bar.
+  const params = new URLSearchParams(location.search);
+  if (location.search) history.replaceState(history.state, '', `${location.pathname}${location.hash}`);
+  const me = await fetchMe();
+  if (me?.account) {
+    setAccount(me.account);
+    if (params.get('saved') === '1') toast(savedNotice(me.account.nickname));
+    void signedInHello(me.account);
+  } else if (me?.pendingSignup || (me === null && params.get('signup') === '1')) {
+    router.show('signup', { provider: me?.pendingSignup?.provider } satisfies SignupData);
+  } else {
+    // A guest, or /auth/me is unreachable: Phase 1's boot.
+    router.show('nickname');
+  }
+  const authError = authErrorNotice(params);
+  if (authError) toast(authError.text, authError.kind);
   return ctx;
 }

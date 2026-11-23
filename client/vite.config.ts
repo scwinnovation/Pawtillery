@@ -1,12 +1,18 @@
 import { resolve } from 'node:path';
+import { env } from 'node:process';
 import { defineConfig } from 'vite';
+
+/** The game server the dev proxy forwards to (`PAW_SERVER_URL`, to run beside another dev server). */
+const gameServer = env.PAW_SERVER_URL ?? 'http://localhost:3000';
 
 export default defineConfig(({ mode }) => ({
   server: {
     port: 5173,
     proxy: {
-      '/socket.io': { target: 'http://localhost:3000', ws: true },
-      '/auth': 'http://localhost:3000',
+      '/socket.io': { target: gameServer, ws: true },
+      // Keep the Host header (no changeOrigin): the server's same-origin check compares the sign-in
+      // form's Origin with the origin the request was sent to, which is this dev server's.
+      '^/auth(/|$)': { target: gameServer, changeOrigin: false },
     },
   },
   build: {

@@ -1,8 +1,10 @@
-import { COATS, SCARVES, validateNickname, type CatLook } from '@paw/shared';
-import { COAT_LABELS, SCARF_COLORS, catPortrait } from '../cat-portrait';
-import { h, replaceChildren } from '../dom';
+import { validateNickname, type CatLook } from '@paw/shared';
+import { enabledProviders } from '../account';
+import { h } from '../dom';
+import { lookPicker } from '../look-picker';
 import { errorText, loadProfile, loadToken, request, saveToken } from '../net';
 import type { AppContext, Screen } from '../router';
+import { signInButtons } from '../sign-in-buttons';
 
 export interface NicknameData {
   /** Show this message on arrival (e.g. a failed session resume). */
@@ -11,12 +13,13 @@ export interface NicknameData {
   noResume?: boolean;
 }
 
-const DEFAULT_LOOK: CatLook = { coat: 'orange', scarf: 'red' };
+export const DEFAULT_LOOK: CatLook = { coat: 'orange', scarf: 'red' };
 
 /**
- * Nickname, coat and scarf, prefilled from the saved profile. On boot with a saved token it
- * resumes the session automatically; if the server no longer knows the token it forgets it and
- * leaves the form to the player. Routing happens in app.ts on `welcome`; this screen only shows errors.
+ * Nickname, coat and scarf, prefilled from the saved profile, with the enabled providers' sign-in
+ * buttons below Play. On boot with a saved token it resumes the session automatically; if the
+ * server no longer knows the token it forgets it and leaves the form to the player. Routing
+ * happens in app.ts on `welcome`; this screen only shows errors.
  */
 export function nicknameScreen(): Screen {
   let alive = true;
@@ -26,8 +29,7 @@ export function nicknameScreen(): Screen {
       const saved = loadProfile();
       const look: CatLook = { ...(saved?.look ?? DEFAULT_LOOK) };
 
-      const preview = h('div', { class: 'portrait-frame big' });
-      const renderPreview = () => replaceChildren(preview, catPortrait(look));
+      const { preview, coatRow, scarfRow } = lookPicker(look);
 
       const input = h('input', {
         id: 'nickname',
@@ -51,32 +53,6 @@ export function nicknameScreen(): Screen {
       const setBusy = (busy: boolean, label = 'Play!') => {
         play.disabled = busy;
         play.textContent = label;
-      };
-
-      const coatRow = h('div', { class: 'swatches coats', role: 'radiogroup', 'aria-label': 'Coat' });
-      const scarfRow = h('div', { class: 'swatches scarves', role: 'radiogroup', 'aria-label': 'Scarf' });
-
-      const renderPickers = () => {
-        replaceChildren(coatRow, COATS.map((coat) =>
-          h('button', {
-            type: 'button',
-            class: `swatch coat${look.coat === coat ? ' on' : ''}`,
-            role: 'radio',
-            'aria-checked': String(look.coat === coat),
-            title: COAT_LABELS[coat],
-            on: { click: () => { look.coat = coat; renderPickers(); renderPreview(); } },
-          }, catPortrait({ coat, scarf: look.scarf }, COAT_LABELS[coat]))));
-        replaceChildren(scarfRow, SCARVES.map((scarf) =>
-          h('button', {
-            type: 'button',
-            class: `swatch scarf${look.scarf === scarf ? ' on' : ''}`,
-            role: 'radio',
-            'aria-checked': String(look.scarf === scarf),
-            'aria-label': `${scarf} scarf`,
-            title: `${scarf[0]!.toUpperCase()}${scarf.slice(1)} scarf`,
-            style: { '--swatch': SCARF_COLORS[scarf] },
-            on: { click: () => { look.scarf = scarf; renderPickers(); renderPreview(); } },
-          })));
       };
 
       const hello = async (nickname: string, token?: string) => {
@@ -106,8 +82,9 @@ export function nicknameScreen(): Screen {
         void hello(nickname, loadToken() ?? undefined);
       };
 
-      renderPreview();
-      renderPickers();
+      // Below Play (the primary action): sign in to a saved cat, carrying this browser's guest.
+      const signIn = signInButtons(enabledProviders(), loadToken);
+
       setError(opts.error ?? '');
 
       root.appendChild(h('main', { class: 'screen nickname-screen' },
@@ -124,7 +101,11 @@ export function nicknameScreen(): Screen {
             h('span', { class: 'field-label' }, 'Scarf'),
             scarfRow,
             error,
-            play))));
+            h('div', { class: 'nickname-actions' },
+              play,
+              signIn && h('div', { class: 'sign-in-block' },
+                h('p', { class: 'or-divider' }, h('span', null, 'or')),
+                signIn))))));
 
       const token = loadToken();
       if (token && saved && !opts.noResume) void hello(saved.nickname, token);

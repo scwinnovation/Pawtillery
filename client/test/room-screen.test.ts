@@ -21,7 +21,7 @@ function mount() {
   const sock = new FakeSocket();
   const root = document.createElement('div');
   const ctx: AppContext = {
-    socket: sock.asSocket(), me, router: {} as Router, room: structuredClone(state), lobby: null, match: null,
+    socket: sock.asSocket(), me, account: null, router: {} as Router, room: structuredClone(state), lobby: null, match: null,
   };
   const screen = roomScreen();
   screen.mount(root, ctx);

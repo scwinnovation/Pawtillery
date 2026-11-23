@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import type { CatLook, PlayerProfile, WelcomeMessage } from '@paw/shared';
 import { createApp } from '../src/app';
 import { loadToken, saveProfile, saveToken } from '../src/net';
+import { signedOut, stubAuthFetch } from './auth-fetch';
 import { FakeSocket } from './fake-socket';
 
 /**
@@ -18,11 +19,11 @@ const flush = async () => {
   for (let i = 0; i < 5; i++) await Promise.resolve();
 };
 
-function setup() {
+async function setup() {
   const sock = new FakeSocket();
   const root = document.createElement('div');
   document.body.append(root);
-  const ctx = createApp(root, sock.asSocket());
+  const ctx = await createApp(root, sock.asSocket());
   return { sock, ctx, root };
 }
 
@@ -44,6 +45,8 @@ function expectPrefilledForm(sock: FakeSocket, sentBefore: number) {
 }
 
 beforeEach(() => {
+  // A guest browser: /auth/me says signed out, with no providers (Phase 1's boot).
+  stubAuthFetch([signedOut([])]);
   localStorage.clear();
   document.body.textContent = '';
 });
@@ -56,7 +59,7 @@ describe('session-expired', () => {
   test('on the automatic resume: forgets the token and shows the prefilled form, without auto-sending', async () => {
     saveProfile({ nickname: 'Mochi', look });
     saveToken('old-token');
-    const { sock } = setup();
+    const { sock } = await setup();
     expect(hellos(sock)).toHaveLength(1);
     expect(sock.sent[0]!.payload).toMatchObject({ nickname: 'Mochi', token: 'old-token' });
     sock.sent[0]!.ack(null, { ok: false, error: 'session-expired' });
@@ -74,7 +77,7 @@ describe('session-expired', () => {
 
   test('on a reconnect: forgets the token and goes back to the prefilled form', async () => {
     saveProfile({ nickname: 'Mochi', look });
-    const { sock, ctx } = setup();
+    const { sock, ctx } = await setup();
     sock.fire('welcome', welcome);
     expect(document.querySelector('.lobby-screen')).not.toBeNull();
     sock.fire('disconnect', 'transport close');
@@ -93,7 +96,7 @@ describe('session-expired', () => {
 
 describe('Change cat', () => {
   test('ends the session, forgets the token and reconnects to a prefilled form, with no takeover overlay', async () => {
-    const { sock, ctx, root } = setup();
+    const { sock, ctx, root } = await setup();
     sock.fire('welcome', welcome);
     expect(loadToken()).toBe('tok-1');
     const button = [...document.querySelectorAll<HTMLButtonElement>('.lobby-screen header button')]
@@ -133,7 +136,7 @@ describe('Change cat', () => {
   });
 
   test('a failed session.end stays in the lobby and says why', async () => {
-    const { sock, ctx } = setup();
+    const { sock, ctx } = await setup();
     sock.fire('welcome', welcome);
     [...document.querySelectorAll<HTMLButtonElement>('.lobby-screen header button')]
       .find((b) => b.textContent === 'Change cat')!.click();

@@ -37,7 +37,7 @@ function mount(data: ResultsData, as: PlayerProfile = me, status: RoomState['sta
   document.body.appendChild(root);
   const shown: ScreenName[] = [];
   const router = { show: (name: ScreenName) => shown.push(name) } as unknown as Router;
-  const ctx: AppContext = { socket: sock.asSocket(), me: as, router, room: room(status), lobby: null, match: null };
+  const ctx: AppContext = { socket: sock.asSocket(), me: as, account: null, router, room: room(status), lobby: null, match: null };
   const screen = resultsScreen();
   screen.mount(root, ctx, data);
   const q = (sel: string) => root.querySelector<HTMLElement>(sel);

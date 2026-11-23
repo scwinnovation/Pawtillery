@@ -36,7 +36,7 @@ function mount(withMatch: boolean) {
   const shown: Array<{ name: ScreenName; data: unknown }> = [];
   const router = { show: (name: ScreenName, data?: unknown) => shown.push({ name, data }) } as unknown as Router;
   const ctx: AppContext = {
-    socket: sock.asSocket(), me, router, room: null, lobby: null,
+    socket: sock.asSocket(), me, account: null, router, room: null, lobby: null,
     match: withMatch ? { snapshot: snapshot(), serverNow: Date.now() } : null,
   };
   const screen = battleScreen();
