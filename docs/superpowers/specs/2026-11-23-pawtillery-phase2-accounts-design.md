@@ -12,13 +12,13 @@ Players return. Phase 2 gives them a reason to and a place to keep what they ear
 - a rank on a ladder;
 - gold earned from matches. Gold is spent in the Phase 3 shop, so in Phase 2 it only accumulates and is shown.
 
-Entry stays frictionless. Anyone can still play instantly with just a nickname, as in Phase 1. A player who wants to keep their progress links a Google or Discord sign-in.
+Entry stays frictionless. Anyone can still play instantly with just a nickname, as in Phase 1. A player who wants to keep their progress links a Google sign-in. Google is the only sign-in provider (owner's decision).
 
 ## 2. Goals, non-goals, anti-goals
 
 **Goals**
 - Guests play exactly as today.
-- A guest can **save progress**, and a returning player can **sign in**, with Google or Discord.
+- A guest can **save progress**, and a returning player can **sign in**, with Google.
 - Accounts are persistent. They survive server restarts and can be used on any device.
 - Signed-in players accumulate stats and gold from every match. In ranked matches they also gain or lose rating, which maps to a visible rank.
 - A global leaderboard and a profile card per player.
@@ -43,7 +43,7 @@ Entry stays frictionless. Anyone can still play instantly with just a nickname, 
 
 - Builds on the Phase 1 stack: TypeScript monorepo (`shared/`, `server/`, `client/`), Node 22, Socket.IO, Vite, vanilla DOM.
 - The single server process stays authoritative. Rating, gold and stats are computed only on the server, from the server's `MatchResult`.
-- OAuth needs app registrations the **owner** must create: a Google Cloud OAuth client and a Discord application. It also needs a public HTTPS origin for the redirect URLs. Until those exist, a **dev sign-in provider** (local only, disabled in production) lets the whole flow be developed and tested.
+- OAuth needs app registrations the **owner** must create: a Google Cloud OAuth client. It also needs a public HTTPS origin for the redirect URLs. Until those exist, a **dev sign-in provider** (local only, disabled in production) lets the whole flow be developed and tested.
 - Phones are first-class, so the sign-in flow must work in mobile browsers. Use a full-page redirect, not popups.
 
 ## 4. Approaches considered (login)
@@ -52,7 +52,7 @@ Entry stays frictionless. Anyone can still play instantly with just a nickname, 
 |---|---|---|
 | Username + password | Self-contained, but means storing password hashes, defending against brute force, and running an email service for recovery | Rejected |
 | Sign in with Google/Discord only | No passwords, smooth on phones, but forces sign-up before play | Rejected (anti-goal) |
-| **Guest first, link Google/Discord to save** | Keeps instant play and gives real accounts. Needs a guest → account upgrade path | **Chosen by the owner** |
+| **Guest first, link Google to save** (owner later dropped Discord: Google only) | Keeps instant play and gives real accounts. Needs a guest → account upgrade path | **Chosen by the owner** |
 
 ## 5. Design
 
@@ -65,7 +65,7 @@ Entry stays frictionless. Anyone can still play instantly with just a nickname, 
   - `look`
   - `rating`, `gold`, stats
   - `created_at`, `last_seen_at`
-- **Linked identities:** a separate table of `(provider, provider_user_id) → account_id`. Providers are `google`, `discord`, and `dev` in development only. An account can link both Google and Discord.
+- **Linked identities:** a separate table of `(provider, provider_user_id) → account_id`. Providers are `google`, plus `dev` in development only. The table stays provider-generic so another provider could be added later.
 - **Personal data stored:** only the provider's user id **(designer's call)**. No email address or avatar URL is stored.
 - **Signed-in session:**
   - After OAuth the server sets an **httpOnly, Secure, SameSite=Lax cookie** holding a random session id. The database stores a SHA-256 hash of it with a 30-day sliding expiry.
@@ -80,7 +80,7 @@ Entry stays frictionless. Anyone can still play instantly with just a nickname, 
 ### 5.2 Sign-in and save-progress flows
 
 - **Entry points:**
-  - **Nickname screen:** "Sign in" buttons for Google and Discord, below Play.
+  - **Nickname screen:** a "Sign in with Google" button, below Play.
   - **Lobby header (guest):** "Save progress".
   - **Lobby header (signed in):** shows the account's rank badge and gold, a profile button, and "Sign out".
 - **OAuth:**
@@ -89,7 +89,7 @@ Entry stays frictionless. Anyone can still play instantly with just a nickname, 
 - **First sign-in for a new provider identity:**
   - If the request carries a guest session token, the guest's current nickname and look seed a **new account**. If the nickname is taken, the client shows a "choose a nickname" step before the account is finalized.
   - Without a guest session, the player picks a nickname and look on that same step.
-- **Linking a second provider:** a signed-in player can link the other provider from their profile. If that provider identity already belongs to another account, the link is refused with a clear message. Phase 2 has no account merging **(designer's call)**.
+- **Already signed in:** completing Google sign-in as a different Google identity switches the browser to that identity's account (or starts its signup). With one provider there is no account linking or merging **(designer's call)**.
 - **Mid-match:** sign-in is not offered during a match. "Save progress" is available in the lobby and room screens only. Saving progress doesn't change the player's seat in a waiting room: the room member's profile is updated in place.
 - **Sign out:** clears the cookie, deletes the session row, and returns the player to the nickname screen.
 - **Delete account:** from the profile, with a typed confirmation. It deletes the account, its identities, its sessions and its stats, then signs out. In match history, other players see "deleted cat".
@@ -187,7 +187,6 @@ The profile card is reachable by tapping any signed-in player's name in the lobb
   - `ranked-requires-account`
   - `nickname-reserved`
   - `rename-too-soon`
-  - `provider-already-linked`
   - `not-signed-in`
 - **Hooks:** the existing `createPlayerProfile` / hello path loads the account when the handshake cookie is valid. `MatchRunner`'s end flow calls a new `RewardsService.applyMatch(result, ranked, forfeits)`. It writes atomically and then emits `match.rewards`.
 - **Security:**
@@ -203,7 +202,6 @@ The profile card is reachable by tapping any signed-in player's name in the lobb
 |---|---|
 | `PUBLIC_URL` | e.g. `https://pawtillery.example`; used to build redirect URLs |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google OAuth client |
-| `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | Discord application |
 | `SESSION_SECRET` | signs the short-lived OAuth state cookie |
 | `DATA_DIR` | where the database file lives |
 | `PAW_DEV_AUTH=1` | enables the dev provider; refused at startup if `NODE_ENV=production` |
@@ -212,7 +210,7 @@ Providers without credentials are hidden in the UI.
 
 ### 5.11 UI additions (Phase 1 art direction)
 
-- **Nickname screen:** "Sign in with Google" and "Sign in with Discord" buttons. These are the providers' standard buttons, as their brand rules require, and not imitations. A dev sign-in button appears only when `PAW_DEV_AUTH` is set.
+- **Nickname screen:** a "Sign in with Google" button. This is Google's standard button, as their brand rules require, and not imitations. A dev sign-in button appears only when `PAW_DEV_AUTH` is set.
 - **Lobby header:**
   - guest: "Save progress ⭐"
   - signed in: rank badge, nickname, gold 🪙, profile and sign out
@@ -234,7 +232,7 @@ Providers without credentials are hidden in the UI.
   - account deletion
   - leaderboard ordering
 - **E2E:** two dev-provider accounts play a ranked 1v1 to the end. Both see rating changes and gold. After a server restart, both still have their new rating.
-- **No secrets in the repo.** The README documents how to register the Google and Discord apps.
+- **No secrets in the repo.** The README documents how to register the Google OAuth client.
 
 ## 7. Left to the builder
 

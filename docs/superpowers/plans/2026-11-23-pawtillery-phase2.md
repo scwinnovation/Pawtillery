@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Guests keep playing instantly. Players who sign in with Google or Discord get a persistent account with stats, Elo rating and rank tiers, gold from matches, a profile, and a leaderboard.
+**Goal:** Guests keep playing instantly. Players who sign in with Google get a persistent account with stats, Elo rating and rank tiers, gold from matches, a profile, and a leaderboard.
 
 **Architecture:**
 - **shared/** gains `progression.ts`: rank tiers, Elo and the gold formula, with no I/O.
@@ -22,7 +22,7 @@
 - Guests behave exactly as in Phase 1. Every Phase 1 test keeps passing unless a task says otherwise.
 - **Server authority:** rating, gold and stats are computed only on the server, from the server's `MatchResult`, in one SQLite transaction per match.
 - **Personal data:** the only provider data stored is the provider's user id. No email, avatar or real name.
-- **Credentials:** no secrets in the repo. Config comes from env: `PUBLIC_URL`, `GOOGLE_CLIENT_ID/SECRET`, `DISCORD_CLIENT_ID/SECRET`, `SESSION_SECRET`, `DATA_DIR` (default `./data`, gitignored), `PAW_DEV_AUTH=1`. The dev provider is refused when `NODE_ENV=production`.
+- **Credentials:** no secrets in the repo. Config comes from env: `PUBLIC_URL`, `GOOGLE_CLIENT_ID/SECRET`, `SESSION_SECRET`, `DATA_DIR` (default `./data`, gitignored), `PAW_DEV_AUTH=1`. The dev provider is refused when `NODE_ENV=production`.
 - **Session cookie:** named `paw_sid`, httpOnly, SameSite=Lax, Secure when the request is HTTPS or `trustProxy` is on, 30-day sliding expiry. The DB stores only `sha256(sid)`.
 - **Ratings:**
   - New accounts start at 1000.
@@ -57,7 +57,7 @@
   - Account nicknames are unique (case-insensitive) and reserved: guests can't use them.
   - Renaming is allowed once per 30 days.
 - **Visibility:** other players see your rank tier, never your exact rating.
-- **Art:** original, cat-themed rank art drawn in code, in the Phase 1 art style. Google and Discord buttons follow the providers' own brand guidelines.
+- **Art:** original, cat-themed rank art drawn in code, in the Phase 1 art style. The Google button follows Google's own brand guidelines.
 - **Commits:** each commit ends with a `Co-Authored-By` trailer naming the model that wrote it.
 
 ## Review Focus
@@ -79,7 +79,7 @@ server/src/db/index.ts             openDb(path|':memory:'), runMigrations
 server/src/db/migrations.ts        numbered SQL migrations (as TS string array)
 server/src/db/store.ts             Store: accounts, identities, sessions, history, pairs, leaderboard
 server/src/auth/cookies.ts         parse/serialize cookies, signed short-lived cookie
-server/src/auth/providers.ts       ProviderConfig for google/discord/dev; code exchange + user id
+server/src/auth/providers.ts       ProviderConfig for google/dev; code exchange + user id
 server/src/auth/router.ts          HTTP handler for /auth/*
 server/src/accounts.ts             socket handlers account.*, profile.get, leaderboard.get; hello integration
 server/src/rewards.ts              RewardsService.applyMatch
@@ -265,7 +265,7 @@ e2e/ranked.spec.ts                 ranked 1v1 with dev accounts + restart persis
 
 ---
 
-### Task 4: OAuth providers (Google, Discord) and callback logic
+### Task 4: Google OAuth and callback logic
 
 **Files:**
 - Create: `server/src/auth/providers.ts`
@@ -274,9 +274,8 @@ e2e/ranked.spec.ts                 ranked 1v1 with dev accounts + restart persis
 
 **Interfaces:**
 - Produces:
-  - `interface ProviderConfig { id: 'google' | 'discord' | 'dev'; authorizeUrl; tokenUrl; userUrl; clientId; clientSecret; scope: string; userIdFrom(json): string }`
+  - `interface ProviderConfig { id: 'google' | 'dev'; authorizeUrl; tokenUrl; userUrl; clientId; clientSecret; scope: string; userIdFrom(json): string }`
     - Google: `https://accounts.google.com/o/oauth2/v2/auth`, `https://oauth2.googleapis.com/token`, `https://openidconnect.googleapis.com/v1/userinfo`, scope `openid`, user id from `sub`.
-    - Discord: `https://discord.com/oauth2/authorize`, `https://discord.com/api/oauth2/token`, `https://discord.com/api/users/@me`, scope `identify`, user id from `id`.
   - `providersFromEnv(env): ProviderConfig[]`, which includes only providers whose credentials are set
   - `GET /auth/:provider/start?guest=<token>`:
     - Rate-limited per IP: reuse `helloLimiter` keyed `auth:<ip>`.
@@ -286,8 +285,8 @@ e2e/ranked.spec.ts                 ranked 1v1 with dev accounts + restart persis
   - `GET /auth/:provider/callback?code&state`:
     1. Verify the `paw_oauth` cookie's signature, its expiry, and that its `state` and `provider` match. Clear it. On any failure → 302 `/?auth_error=state`.
     2. Exchange the code at `tokenUrl` (`fetchImpl`, form-encoded, with the verifier), then GET `userUrl` with the bearer token, then call `userIdFrom`. On failure → `/?auth_error=provider`.
-    3. If the identity is already linked: if the request already has a signed-in session for a different account → `/?auth_error=provider-already-linked`. Otherwise sign in: create a session cookie for that account → `/`.
-    4. If the identity is new and the request has a signed-in session → link it to that account → `/?linked=<provider>`.
+    3. If the identity is already linked: sign in as that account (replacing any current session: delete its row) and create a session cookie → `/`.
+    4. (No linking: Google is the only provider. A signed-in browser completing sign-in as a new Google identity falls through to 5/6, replacing the current session.)
     5. If the identity is new and `guest` names a live registry session whose nickname isn't taken by an account:
        - Create the account from the guest's nickname and look, and link the identity.
        - Create the session cookie.
@@ -299,8 +298,7 @@ e2e/ranked.spec.ts                 ranked 1v1 with dev accounts + restart persis
   - `start redirects with S256 challenge and state cookie`
   - `callback rejects bad state` (missing cookie, wrong state, expired, wrong provider)
   - `callback signs in an existing identity`
-  - `callback links a second provider to the signed-in account`
-  - `provider-already-linked`
+  - `callback while signed in as another account switches to the Google identity's account`
   - `guest upgrade keeps nickname and look`
   - `guest upgrade with a reserved nickname → pending signup`
   - `token exchange failure → auth_error=provider`
@@ -308,7 +306,7 @@ e2e/ranked.spec.ts                 ranked 1v1 with dev accounts + restart persis
 - [ ] **Step 2:** Run and expect FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Run and expect PASS.
-- [ ] **Step 5:** Commit `feat(server): google and discord oauth with pkce`.
+- [ ] **Step 5:** Commit `feat(server): google oauth with pkce`.
 
 ---
 
@@ -344,7 +342,7 @@ e2e/ranked.spec.ts                 ranked 1v1 with dev accounts + restart persis
     - `account.delete {confirm: 'DELETE'}`: deletes the account, then runs the same path as `session.end`: forfeit or leave, free the session, disconnect.
     - `profile.get {accountId}` → `{ nickname; look; rank; stats; history: HistoryRow[] (20); position: number | null; isSelf }`. Rating is included only if `isSelf`.
     - `leaderboard.get {}` → `{ top: { accountId; nickname; look; rank; rating? }[]; me: { position; rating } | null }`. `rating` is omitted for others.
-  - Error codes: `not-signed-in`, `nickname-reserved`, `rename-too-soon`, `provider-already-linked`, `ranked-requires-account`.
+  - Error codes: `not-signed-in`, `nickname-reserved`, `rename-too-soon`, `ranked-requires-account`.
   - ServerToClient: `account.state AccountSummary`.
 
 - [ ] **Step 1: Write failing tests.** Sign in through the dev provider using a fetch cookie jar, then pass `extraHeaders: { cookie }` and `origin` to the socket.
@@ -464,9 +462,9 @@ e2e/ranked.spec.ts                 ranked 1v1 with dev accounts + restart persis
     - Call `/auth/me` first.
     - If signed in, auto-hello (no nickname form) straight to lobby/room/match.
     - If a signup is pending (or `?signup=1`), show the signup screen (nickname + look picker reused from the nickname screen), then `account.finishSignup`.
-    - Show the `?auth_error=…`, `?saved=1` and `?linked=…` notices, then strip the query from the URL.
+    - Show the `?auth_error=…`, `?saved=1` notices, then strip the query from the URL.
   - **Nickname screen:**
-    - Google and Discord buttons (official brand styling), shown only for enabled providers.
+    - the Google button (official brand styling), shown only when Google is enabled.
     - A dev button when `dev` is enabled.
     - "Play as guest" stays the primary action.
   - **Lobby header:**
@@ -522,7 +520,7 @@ e2e/ranked.spec.ts                 ranked 1v1 with dev accounts + restart persis
 **Interfaces:**
 - Consumes: `profile.get`, `leaderboard.get`, `match.rewards`, `RoomState.ranked`, `RoomMember.rank`.
 - Produces:
-  - `openProfile(ctx, accountId)`: a modal showing the badge, nickname, the portrait (`catPortrait`), stats with a win rate, favourite vehicle, the last 20 matches, and position. Rating appears only on the player's own profile. On their own profile it also has Rename, Link the other provider, Sign out and Delete account (with a typed `DELETE` confirmation).
+  - `openProfile(ctx, accountId)`: a modal showing the badge, nickname, the portrait (`catPortrait`), stats with a win rate, favourite vehicle, the last 20 matches, and position. Rating appears only on the player's own profile. On their own profile it also has Rename, Sign out and Delete account (with a typed `DELETE` confirmation).
   - `openLeaderboard(ctx)`: the top 100 with badge, nickname and portrait, plus the player's own row pinned if they're outside the top 100.
   - Any nickname of a signed-in player in the lobby, room member cards, results rows or leaderboard opens their profile. Text only, XSS-safe.
 
@@ -556,7 +554,7 @@ e2e/ranked.spec.ts                 ranked 1v1 with dev accounts + restart persis
 - [ ] **Step 4:** Run `npm run e2e` 2× and `npm test`, and expect PASS.
 - [ ] **Step 5:** Update the README:
   - A "Phase 2: accounts" section.
-  - How to register a Google OAuth client and a Discord app, with redirect URIs `${PUBLIC_URL}/auth/google/callback` and `${PUBLIC_URL}/auth/discord/callback`.
+  - How to register a Google OAuth client, with redirect URI `${PUBLIC_URL}/auth/google/callback`.
   - All env vars.
   - The data volume and backups, with a **loud** warning that deleting the volume deletes every account.
   - `PAW_DEV_AUTH` for local development only.
