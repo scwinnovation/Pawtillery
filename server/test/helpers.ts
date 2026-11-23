@@ -89,8 +89,10 @@ export async function connectClient(url: string, nickname: string, token?: strin
  */
 export interface CookieJar {
   fetch(path: string, init?: RequestInit): Promise<Response>;
-  /** Fetches `path`, then each relative `/auth/...` redirect, and returns the last response. */
-  follow(path: string): Promise<Response>;
+  /** Fetches `path` (with `init`), then each relative `/auth/...` redirect, and returns the last response. */
+  follow(path: string, init?: RequestInit): Promise<Response>;
+  /** POSTs `form` to a sign-in start route as this site's own page would (same-origin `Origin`). */
+  startSignIn(path: string, form: Record<string, string>, headers?: Record<string, string>): Promise<Response>;
   get(name: string): string | undefined;
   set(name: string, value: string): void;
   /** The `Cookie` request header for the jar's current cookies ('' when empty). */
@@ -118,8 +120,8 @@ export function cookieJar(baseUrl: string): CookieJar {
       }
       return res;
     },
-    async follow(path) {
-      let res = await jar.fetch(path);
+    async follow(path, init) {
+      let res = await jar.fetch(path, init);
       for (let hops = 0; hops < 5; hops++) {
         const loc = res.headers.get('location');
         if (!loc?.startsWith('/auth/')) break;
@@ -127,6 +129,8 @@ export function cookieJar(baseUrl: string): CookieJar {
       }
       return res;
     },
+    startSignIn: (path, form, headers = {}) =>
+      jar.fetch(path, { method: 'POST', body: new URLSearchParams(form), headers: { origin: new URL(baseUrl).origin, ...headers } }),
     get: (name) => cookies.get(name),
     set: (name, value) => void cookies.set(name, value),
     header: () => [...cookies].map(([k, v]) => `${k}=${v}`).join('; '),
@@ -136,7 +140,8 @@ export function cookieJar(baseUrl: string): CookieJar {
 
 /** Signs `jar` in through the dev provider. Resolves to the final redirect's location (e.g. '/?signup=1'). */
 export async function devSignIn(jar: CookieJar, user: string, guestToken?: string): Promise<string | null> {
-  const q = new URLSearchParams({ user, ...(guestToken ? { guest: guestToken } : {}) });
-  const res = await jar.follow(`/auth/dev/start?${q}`);
+  let res = await jar.startSignIn('/auth/dev/start', { user, ...(guestToken ? { guest: guestToken } : {}) });
+  const loc = res.headers.get('location');
+  if (loc?.startsWith('/auth/')) res = await jar.follow(loc);
   return res.headers.get('location');
 }

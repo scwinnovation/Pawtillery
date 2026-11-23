@@ -134,6 +134,10 @@ export interface GameServerOptions {
 }
 
 export async function createGameServer(opts: GameServerOptions = {}): Promise<GameServer> {
+  // Defence in depth: optionsFromEnv already refuses PAW_DEV_AUTH in production.
+  if (opts.devAuth && process.env.NODE_ENV === 'production') {
+    throw new Error('devAuth is not allowed with NODE_ENV=production: the dev provider signs anyone in as anyone');
+  }
   const timing: Timing = { ...DEFAULT_TIMING, ...opts.timing };
   const now = opts.now ?? Date.now;
 

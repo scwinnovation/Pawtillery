@@ -13,7 +13,7 @@ import { E2E_OPTIONS } from './e2e';
  *   address and X-Forwarded-Proto decides whether cookies are Secure.
  * - `DATA_DIR` (default `./data`): holds `pawtillery.db`.
  * - `PUBLIC_URL`: the public origin, e.g. `https://paw.example`.
- * - `SESSION_SECRET`: signs the OAuth state cookie (default: random per process).
+ * - `SESSION_SECRET`: signs the OAuth state cookie (default: random per process; warns in production).
  * - `PAW_DEV_AUTH=1`: the local-only dev sign-in provider. Refused when `NODE_ENV=production`.
  */
 export function optionsFromEnv(env: NodeJS.ProcessEnv): Omit<GameServerOptions, 'staticDir'> {
@@ -34,6 +34,10 @@ export function optionsFromEnv(env: NodeJS.ProcessEnv): Omit<GameServerOptions, 
       throw new Error(`PUBLIC_URL must be an http(s) origin such as https://paw.example, got ${JSON.stringify(env.PUBLIC_URL)}`);
     }
     publicUrl = url.origin;
+  }
+
+  if (env.NODE_ENV === 'production' && !env.SESSION_SECRET) {
+    console.warn('SESSION_SECRET is unset: using a random per-process secret, so sign-ins in progress fail across a restart');
   }
 
   const dataDir = env.DATA_DIR ?? './data';

@@ -7,6 +7,7 @@ import type { AccountSummary } from '@paw/shared';
 import type { GameServerOptions } from '../src/app';
 import type { AccountRow } from '../src/db/store';
 import { parseCookies, serializeCookie, sign, unsign } from '../src/auth/cookies';
+import { createGameServer } from '../src/app';
 import { optionsFromEnv } from '../src/index';
 import {
   closeAllClients, connectClient, connectRaw, cookieJar, devSignIn, startTestServer, TEST_LOOK, type TestServer,
@@ -67,8 +68,8 @@ describe('auth routes', () => {
     const s = await start();
     const jar = cookieJar(s.url);
 
-    const startRes = await jar.fetch('/auth/dev/start?user=alice');
-    expect(startRes.status).toBe(302);
+    const startRes = await jar.startSignIn('/auth/dev/start', { user: 'alice' });
+    expect(startRes.status).toBe(303);
     const loc = new URL(startRes.headers.get('location')!, s.url);
     expect(loc.pathname).toBe('/auth/dev/callback');
     expect(loc.searchParams.get('code')).toBe('alice');
@@ -154,6 +155,61 @@ describe('auth routes', () => {
     expect(s.game.ctx.store.findIdentity('dev', 'alice')).toBeNull();
   });
 
+  it('start only accepts a same-origin form: a cross-site page cannot plant a guest token', async () => {
+    const s = await start({ publicUrl: 'https://paw.example' });
+    const bound = vi.fn();
+    s.game.ctx.onAccountBound.push(bound);
+    const attacker = await connectClient(s.url, 'Attacker');
+    const victim = cookieJar(s.url);
+    const form = { user: 'victim', guest: attacker.welcome.token };
+
+    // A cross-site form POST, an opaque origin, and a request with no Origin are all refused.
+    for (const origin of ['https://evil.example', 'null', undefined]) {
+      const res = await victim.fetch('/auth/dev/start', {
+        method: 'POST', body: new URLSearchParams(form), headers: origin ? { origin } : {},
+      });
+      expect(res.status, String(origin)).toBe(403);
+      expect(res.headers.getSetCookie()).toEqual([]);
+    }
+    // The cross-site attempt left nothing behind, so the victim's own sign-in is a plain signup.
+    expect(await devSignIn(victim, 'victim')).toBe('/?signup=1');
+    expect(bound).not.toHaveBeenCalled();
+    expect(s.game.ctx.store.findIdentity('dev', 'victim')).toBeNull();
+
+    // The public origin may start a sign-in (and its guest token counts).
+    const own = cookieJar(s.url);
+    const res = await own.startSignIn('/auth/dev/start', form, { origin: 'https://paw.example' });
+    expect(res.status).toBe(303);
+    expect((await own.follow(res.headers.get('location')!)).headers.get('location')).toBe('/?saved=1');
+    expect(bound).toHaveBeenCalledWith(attacker.welcome.you.id, expect.objectContaining({ nickname: 'Attacker' }));
+  });
+
+  it('a lost race in the guest upgrade degrades instead of failing', async () => {
+    const s = await start();
+    const store = s.game.ctx.store;
+    const bound = vi.fn();
+    s.game.ctx.onAccountBound.push(bound);
+
+    // The nickname gets taken between the check and the insert → pending signup.
+    const g1 = await connectClient(s.url, 'Mochi');
+    store.createAccount({ nickname: 'Mochi', look: TEST_LOOK }, Date.now());
+    const taken = vi.spyOn(store, 'isNicknameTaken').mockReturnValueOnce(false);
+    expect(await devSignIn(cookieJar(s.url), 'alice', g1.welcome.token)).toBe('/?signup=1');
+    expect(taken).toHaveBeenCalled();
+
+    // The identity gets linked between the lookup and the link → signs in to the linked account,
+    // and the half-made account rolls back.
+    const linked = store.createAccount({ nickname: 'Bobcat', look: TEST_LOOK }, Date.now());
+    store.linkIdentity('dev', 'bob', linked.id);
+    const g2 = await connectClient(s.url, 'Tabby');
+    vi.spyOn(store, 'findIdentity').mockReturnValueOnce(null);
+    const jar = cookieJar(s.url);
+    expect(await devSignIn(jar, 'bob', g2.welcome.token)).toBe('/');
+    expect(((await (await me(jar)).json()) as { account: AccountSummary }).account.id).toBe(linked.id);
+    expect(store.isNicknameTaken('Tabby')).toBe(false);
+    expect(bound).not.toHaveBeenCalled();
+  });
+
   it('logout clears session', async () => {
     const s = await start();
     const jar = cookieJar(s.url);
@@ -192,7 +248,12 @@ describe('auth routes', () => {
     const s = await start();
     expect((await fetch(`${s.url}/auth/logout`)).status).toBe(405);
     expect((await fetch(`${s.url}/auth/me`, { method: 'POST' })).status).toBe(405);
-    expect((await fetch(`${s.url}/auth/dev/start?user=a`, { method: 'POST' })).status).toBe(405);
+    // Start is POST-only: a GET (a plain cross-site link) is refused, and sets no state cookie.
+    const get = await fetch(`${s.url}/auth/dev/start?user=a`, { redirect: 'manual' });
+    expect(get.status).toBe(405);
+    expect(get.headers.get('allow')).toBe('POST');
+    expect(get.headers.getSetCookie()).toEqual([]);
+    expect((await fetch(`${s.url}/auth/dev/callback?code=a&state=b`, { method: 'POST' })).status).toBe(405);
     expect((await fetch(`${s.url}/auth/nope`, { method: 'DELETE' })).status).toBe(405);
     expect((await fetch(`${s.url}/auth/nope`)).status).toBe(404);
   });
@@ -212,9 +273,10 @@ describe('auth routes', () => {
 
     server = await startTestServer(undefined, { devAuth: true, trustProxy: true });
     const proxied = cookieJar(server.url);
-    await proxied.fetch('/auth/dev/start?user=alice', { headers: { 'x-forwarded-proto': 'https' } });
+    const host = new URL(server.url).host;
+    await proxied.startSignIn('/auth/dev/start', { user: 'alice' }, { 'x-forwarded-proto': 'https', origin: `https://${host}` });
     expect(setCookie(proxied.lastSetCookies, 'paw_oauth')).toMatch(/; Secure; SameSite=Lax$/);
-    await proxied.fetch('/auth/dev/start?user=alice', { headers: { 'x-forwarded-proto': 'http' } });
+    await proxied.startSignIn('/auth/dev/start', { user: 'alice' }, { 'x-forwarded-proto': 'http', origin: `http://${host}` });
     expect(setCookie(proxied.lastSetCookies, 'paw_oauth')).not.toMatch(/Secure/);
     await server.close();
 
@@ -226,9 +288,9 @@ describe('auth routes', () => {
 
   it('dev routes 404 without devAuth', async () => {
     const s = await start({ devAuth: false });
-    expect((await fetch(`${s.url}/auth/dev/start?user=alice`, { redirect: 'manual' })).status).toBe(404);
+    expect((await cookieJar(s.url).startSignIn('/auth/dev/start', { user: 'alice' })).status).toBe(404);
     expect((await fetch(`${s.url}/auth/dev/callback?code=alice&state=x`, { redirect: 'manual' })).status).toBe(404);
-    expect((await fetch(`${s.url}/auth/dev/start?user=alice`, { method: 'POST' })).status).toBe(404);
+    expect((await fetch(`${s.url}/auth/dev/start?user=alice`, { redirect: 'manual' })).status).toBe(404);
     const res = await fetch(`${s.url}/auth/me`);
     expect(res.status).toBe(401);
     expect(await res.json()).toEqual({ providers: [] });
@@ -236,14 +298,24 @@ describe('auth routes', () => {
 
   it('dev start validates the user id', async () => {
     const s = await start();
+    const jar = cookieJar(s.url);
     for (const user of ['', 'a'.repeat(41), 'a b', 'ä', 'a.b']) {
-      const res = await fetch(`${s.url}/auth/dev/start?user=${encodeURIComponent(user)}`, { redirect: 'manual' });
+      const res = await jar.startSignIn('/auth/dev/start', { user });
       expect(res.status, user).toBe(400);
       expect(res.headers.getSetCookie()).toEqual([]);
     }
-    expect((await fetch(`${s.url}/auth/dev/start`, { redirect: 'manual' })).status).toBe(400);
-    expect((await fetch(`${s.url}/auth/dev/start?user=${'a'.repeat(40)}`, { redirect: 'manual' })).status).toBe(302);
-    expect((await fetch(`${s.url}/auth/dev/start?user=A-z_9`, { redirect: 'manual' })).status).toBe(302);
+    expect((await jar.startSignIn('/auth/dev/start', {})).status).toBe(400);
+    // The user goes in the form body, not the query.
+    expect((await jar.startSignIn('/auth/dev/start?user=alice', {})).status).toBe(400);
+    expect((await jar.startSignIn('/auth/dev/start', { user: 'a'.repeat(40) })).status).toBe(303);
+    expect((await jar.startSignIn('/auth/dev/start', { user: 'A-z_9' })).status).toBe(303);
+    // Only urlencoded forms, and small ones.
+    const origin = new URL(s.url).origin;
+    const json = await fetch(`${s.url}/auth/dev/start`, {
+      method: 'POST', redirect: 'manual', headers: { origin, 'content-type': 'application/json' }, body: '{"user":"alice"}',
+    });
+    expect(json.status).toBe(415);
+    expect((await jar.startSignIn('/auth/dev/start', { user: 'alice', pad: 'x'.repeat(4096) })).status).toBe(413);
   });
 
   it('callback rejects a missing, bad-signature, expired, wrong-state or wrong-provider state cookie', async () => {
@@ -254,7 +326,7 @@ describe('auth routes', () => {
     /** Runs start and returns the jar plus the callback path, without calling it. */
     const begin = async () => {
       const jar = cookieJar(s.url);
-      const res = await jar.fetch('/auth/dev/start?user=alice');
+      const res = await jar.startSignIn('/auth/dev/start', { user: 'alice' });
       return { jar, callback: res.headers.get('location')! };
     };
     const expectRejected = async (jar: ReturnType<typeof cookieJar>, path: string) => {
@@ -307,9 +379,9 @@ describe('auth routes', () => {
 
   it('rate-limits /auth/*/start per IP with 429', async () => {
     const s = await start({ helloLimit: { capacity: 2, refillPerSec: 0.0001 } });
-    const go = () => fetch(`${s.url}/auth/dev/start?user=alice`, { redirect: 'manual' });
-    expect((await go()).status).toBe(302);
-    expect((await go()).status).toBe(302);
+    const go = () => cookieJar(s.url).startSignIn('/auth/dev/start', { user: 'alice' });
+    expect((await go()).status).toBe(303);
+    expect((await go()).status).toBe(303);
     expect((await go()).status).toBe(429);
     // /auth/me isn't limited.
     expect((await fetch(`${s.url}/auth/me`)).status).toBe(401);
@@ -372,11 +444,35 @@ describe('auth routes', () => {
   });
 });
 
+describe('createGameServer', () => {
+  it('refuses devAuth when NODE_ENV=production', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    try {
+      await expect(createGameServer({ port: 0, devAuth: true })).rejects.toThrow(/devAuth.*production/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
 describe('optionsFromEnv', () => {
+  it('warns when SESSION_SECRET is unset in production', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      optionsFromEnv({ NODE_ENV: 'production', SESSION_SECRET: 'x', DATA_DIR: tmp() });
+      optionsFromEnv({ DATA_DIR: tmp() });
+      expect(warn).not.toHaveBeenCalled();
+      optionsFromEnv({ NODE_ENV: 'production', DATA_DIR: tmp() });
+      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/SESSION_SECRET/));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('index refuses PAW_DEV_AUTH with NODE_ENV=production', () => {
     expect(() => optionsFromEnv({ PAW_DEV_AUTH: '1', NODE_ENV: 'production', DATA_DIR: tmp() })).toThrow(/PAW_DEV_AUTH.*production/);
     expect(optionsFromEnv({ PAW_DEV_AUTH: '1', NODE_ENV: 'development', DATA_DIR: tmp() }).devAuth).toBe(true);
-    expect(optionsFromEnv({ NODE_ENV: 'production', DATA_DIR: tmp() }).devAuth).toBe(false);
+    expect(optionsFromEnv({ NODE_ENV: 'production', SESSION_SECRET: 'x', DATA_DIR: tmp() }).devAuth).toBe(false);
   });
 
   it('maps env to options and creates the data directory', () => {

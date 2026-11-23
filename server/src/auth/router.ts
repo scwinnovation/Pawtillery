@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { TLSSocket } from 'node:tls';
 import { rankBadge, RENAME_COOLDOWN_MS, type AccountSummary } from '@paw/shared';
 import type { Ctx } from '../app';
-import type { AccountRow, PendingIdentity, Store } from '../db/store';
+import { IdentityTakenError, NicknameTakenError, type AccountRow, type PendingIdentity, type Store } from '../db/store';
 import { parseCookies, serializeCookie, sign, unsign } from './cookies';
 
 export const SESSION_COOKIE = 'paw_sid';
@@ -18,6 +18,8 @@ const DEV_USER = /^[A-Za-z0-9_-]{1,40}$/;
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 /** Registry tokens are UUIDs; anything much longer is not one. */
 const MAX_GUEST_TOKEN = 128;
+/** A start form holds at most `user` and `guest`. */
+const MAX_FORM_BYTES = 2048;
 
 export interface AuthConfig {
   /** The public origin (`https://host`), if configured. */
@@ -92,6 +94,21 @@ function respond(res: ServerResponse, status: number, opts: { location?: string;
 
 const redirect = (res: ServerResponse, location: string) => respond(res, 302, { location });
 
+/** Reads a small `application/x-www-form-urlencoded` body, or returns the HTTP status to refuse it with. */
+async function readForm(req: IncomingMessage): Promise<URLSearchParams | 413 | 415> {
+  const type = req.headers['content-type']?.split(';')[0]?.trim().toLowerCase();
+  if (type !== undefined && type !== 'application/x-www-form-urlencoded') return 415;
+  if (Number(req.headers['content-length'] ?? 0) > MAX_FORM_BYTES) return 413;
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > MAX_FORM_BYTES) return 413;
+    chunks.push(chunk);
+  }
+  return new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
+}
+
 /**
  * The HTTP handler for `/auth` and `/auth/*`. Returns false (and does nothing) for any other path,
  * so the caller can fall through to the static handler.
@@ -117,10 +134,13 @@ export function createAuthRouter(ctx: Ctx, cfg: AuthConfig): (req: IncomingMessa
       path: '/',
     });
 
-  /** Same-origin, the public origin, or no Origin at all (a non-browser client). */
-  const originAllowed = (req: IncomingMessage) => {
+  /**
+   * Same-origin or the public origin. `allowAbsent`: no Origin at all (a non-browser client) also
+   * passes. Only logout allows that; sign-in start needs a browser form from this site.
+   */
+  const originAllowed = (req: IncomingMessage, allowAbsent: boolean) => {
     const origin = req.headers.origin;
-    if (origin === undefined) return true;
+    if (origin === undefined) return allowAbsent;
     const own = req.headers.host ? `${requestIsHttps(req) ? 'https' : 'http'}://${req.headers.host.toLowerCase()}` : null;
     return origin === own || origin === publicOrigin;
   };
@@ -175,19 +195,35 @@ export function createAuthRouter(ctx: Ctx, cfg: AuthConfig): (req: IncomingMessa
       res.appendHeader('Set-Cookie', cookie(req, SESSION_COOKIE, sid, SESSION_TTL_MS));
     };
 
-    const linked = store.findIdentity(provider, providerUserId);
-    if (linked) {
+    /** Signs in to the identity's account, if it has one. */
+    const signInLinked = (): boolean => {
+      const linked = store.findIdentity(provider, providerUserId);
+      if (!linked) return false;
       replaceSession(linked, null);
-      return redirect(res, '/');
-    }
+      redirect(res, '/');
+      return true;
+    };
+    if (signInLinked()) return;
 
     const guest = guestToken ? ctx.registry.byToken(guestToken) : null;
+    let account: AccountRow | null = null;
     if (guest && !store.isNicknameTaken(guest.nickname)) {
-      const account = store.transaction(() => {
-        const a = store.createAccount({ nickname: guest.nickname, look: { coat: guest.look.coat, scarf: guest.look.scarf } }, now);
-        store.linkIdentity(provider, providerUserId, a.id);
-        return a;
-      });
+      try {
+        account = store.transaction(() => {
+          const a = store.createAccount({ nickname: guest.nickname, look: { coat: guest.look.coat, scarf: guest.look.scarf } }, now);
+          store.linkIdentity(provider, providerUserId, a.id);
+          return a;
+        });
+      } catch (err) {
+        // Lost a race: the identity got linked (sign in to it) or the nickname got taken (signup step).
+        if (err instanceof IdentityTakenError) {
+          if (signInLinked()) return;
+        } else if (!(err instanceof NicknameTakenError)) {
+          throw err;
+        }
+      }
+    }
+    if (guest && account) {
       replaceSession(account.id, null);
       for (const fn of ctx.onAccountBound) {
         try {
@@ -203,15 +239,22 @@ export function createAuthRouter(ctx: Ctx, cfg: AuthConfig): (req: IncomingMessa
     redirect(res, '/?signup=1');
   };
 
-  const start = (req: IncomingMessage, res: ServerResponse, url: URL, provider: string) => {
+  /**
+   * A POSTed form (`guest`, plus `user` for dev) from this site only: the guest token seeds the new
+   * account, so a cross-site page must not be able to choose it (and it stays out of URLs and logs).
+   */
+  const start = async (req: IncomingMessage, res: ServerResponse, provider: string) => {
+    if (!originAllowed(req, false)) return respond(res, 403);
     if (!ctx.helloLimiter.take(`auth:${cfg.clientIp(req)}`, ctx.now())) return respond(res, 429);
-    const guestParam = url.searchParams.get('guest');
-    const guest = guestParam && guestParam.length <= MAX_GUEST_TOKEN ? guestParam : null;
+    const form = await readForm(req);
+    if (typeof form === 'number') return respond(res, form);
+    const guestField = form.get('guest');
+    const guest = guestField && guestField.length <= MAX_GUEST_TOKEN ? guestField : null;
     // provider === 'dev' (Task 4 adds the real providers' authorize redirect).
-    const user = url.searchParams.get('user');
+    const user = form.get('user');
     if (user === null || !DEV_USER.test(user)) return respond(res, 400);
     const st = beginSignIn(req, res, provider, guest);
-    redirect(res, `/auth/dev/callback?${new URLSearchParams({ code: user, state: st.state })}`);
+    respond(res, 303, { location: `/auth/dev/callback?${new URLSearchParams({ code: user, state: st.state })}` });
   };
 
   const callback = (req: IncomingMessage, res: ServerResponse, url: URL, provider: string) => {
@@ -251,14 +294,14 @@ export function createAuthRouter(ctx: Ctx, cfg: AuthConfig): (req: IncomingMessa
   };
 
   const logout = (req: IncomingMessage, res: ServerResponse) => {
-    if (!originAllowed(req)) return respond(res, 403);
+    if (!originAllowed(req, true)) return respond(res, 403);
     const sid = sessionIdFrom(req.headers.cookie);
     if (sid) store.deleteSession(hashSessionId(sid));
     res.appendHeader('Set-Cookie', cookie(req, SESSION_COOKIE, '', 0));
     respond(res, 204);
   };
 
-  const handle = (req: IncomingMessage, res: ServerResponse, url: URL) => {
+  const handle = async (req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> => {
     const path = url.pathname;
     const method = req.method ?? 'GET';
     const parts = path.split('/'); // ['', 'auth', provider, action]
@@ -266,8 +309,10 @@ export function createAuthRouter(ctx: Ctx, cfg: AuthConfig): (req: IncomingMessa
       const provider = parts[2]!;
       // Disabled or unknown providers (dev without devAuth) don't exist, whatever the method.
       if (!providers().includes(provider)) return respond(res, 404);
-      if (method !== 'GET') return respond(res, 405, { allow: 'GET' });
-      return parts[3] === 'start' ? start(req, res, url, provider) : callback(req, res, url, provider);
+      // Start is a same-origin form POST; providers redirect the browser back to the callback with a GET.
+      const allow = parts[3] === 'start' ? 'POST' : 'GET';
+      if (method !== allow) return respond(res, 405, { allow });
+      return parts[3] === 'start' ? start(req, res, provider) : callback(req, res, url, provider);
     }
     if (path === '/auth/logout') return method === 'POST' ? logout(req, res) : respond(res, 405, { allow: 'POST' });
     if (method !== 'GET') return respond(res, 405, { allow: 'GET' });
@@ -283,13 +328,11 @@ export function createAuthRouter(ctx: Ctx, cfg: AuthConfig): (req: IncomingMessa
       return false;
     }
     if (url.pathname !== '/auth' && !url.pathname.startsWith('/auth/')) return false;
-    try {
-      handle(req, res, url);
-    } catch (err) {
+    handle(req, res, url).catch((err: unknown) => {
       console.error('auth route failed', err);
       if (res.headersSent) res.destroy();
       else respond(res, 500);
-    }
+    });
     return true;
   };
 }
