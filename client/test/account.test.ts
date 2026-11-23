@@ -352,6 +352,41 @@ describe('sign out', () => {
     expect(sock.connectCalls).toBe(1);
   });
 
+  test('sign out leaves an empty nickname field and keeps coat and scarf', async () => {
+    const a = account({ nickname: 'Bobcat', look: { coat: 'tuxedo', scarf: 'green' } });
+    stubAuthFetch([signedIn(a)]);
+    const { sock } = await setup();
+    sock.fire('welcome', welcome(member(a))); // saves the account's nickname and look
+    sock.sent.length = 0;
+    button('Sign out', '.lobby-screen header')!.click();
+    await flush();
+    sock.sent[0]!.ack(null, { ok: true });
+    await flush();
+
+    const field = document.querySelector<HTMLInputElement>('#nickname')!;
+    expect(field.value).toBe('');
+    expect(field.placeholder).toBe('e.g. Mochi');
+    const checked = (group: string) =>
+      document.querySelector(`[aria-label="${group}"] [aria-checked="true"]`)!.getAttribute('title');
+    expect(checked('Coat')).toBe('Tuxedo');
+    expect(checked('Scarf')).toBe('Green scarf');
+  });
+
+  test('a guest hello refused as nickname-reserved keeps the form, with the error and the field focused', async () => {
+    stubAuthFetch([signedOut(['google'])]);
+    const { sock } = await setup();
+    const field = document.querySelector<HTMLInputElement>('#nickname')!;
+    field.value = 'Bobcat';
+    document.querySelector<HTMLButtonElement>('.nickname-form button[type="submit"]')!.focus();
+    document.querySelector('form.nickname-card')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    sock.sent[0]!.ack(null, { ok: false, error: 'nickname-reserved' });
+    await flush();
+    expect(document.querySelector('.nickname-screen')).not.toBeNull();
+    expect(field.value).toBe('Bobcat');
+    expect(document.querySelector('#nickname-error')!.textContent).toBe('That name belongs to a saved cat — try another!');
+    expect(document.activeElement).toBe(field);
+  });
+
   test('a failed logout request keeps you signed in and says so', async () => {
     const a = account();
     stubAuthFetch([signedIn(a)], 'network-error');

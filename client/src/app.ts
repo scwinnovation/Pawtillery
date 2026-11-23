@@ -2,7 +2,7 @@ import type { AccountSummary, ErrorCode } from '@paw/shared';
 import { authErrorNotice, fetchMe, savedNotice, signOut } from './account';
 import type { SoundBoard } from './audio/sfx';
 import { h, toast } from './dom';
-import { errorText, listen, loadToken, request, saveProfile, saveToken, type GameSocket } from './net';
+import { errorText, listen, loadProfile, loadToken, request, saveProfile, saveToken, type GameSocket } from './net';
 import { Router, type AppContext, type ScreenFactory, type ScreenName } from './router';
 import { battleScreen } from './screens/battle';
 import { lobbyScreen, type LobbyData } from './screens/lobby';
@@ -92,6 +92,9 @@ export async function createApp(
       toast("Couldn't sign out. Check your connection and try again.", 'error');
       return;
     }
+    // The account's nickname is reserved: a guest can't use it, so don't prefill it. Keep the look.
+    const saved = loadProfile();
+    if (saved) saveProfile({ nickname: '', look: saved.look });
     const res = await ctx.endSession!();
     if (res.ok) return;
     // The cookie is gone but the socket session didn't end: start over on a socket without it.

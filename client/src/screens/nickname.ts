@@ -67,7 +67,7 @@ export function nicknameScreen(): Screen {
           if (res.error === 'session-expired') saveToken(null);
           setBusy(false);
           setError(errorText(res.error));
-          if (res.error === 'session-expired') input.focus();
+          if (res.error === 'session-expired' || res.error === 'nickname-reserved') input.focus();
         }
       };
 
