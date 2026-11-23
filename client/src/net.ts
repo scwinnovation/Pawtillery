@@ -1,4 +1,4 @@
-import { io, type Socket } from 'socket.io-client';
+import { io, type ManagerOptions, type Socket, type SocketOptions } from 'socket.io-client';
 import {
   isValidLook,
   type AckResult,
@@ -17,12 +17,19 @@ export type RequestResult = AckResult | TimeoutResult;
 export const ACK_TIMEOUT_MS = 8000;
 
 /**
- * Connects to the same origin (Vite proxies /socket.io to the game server in dev). WebSocket
- * first: its handshake carries an Origin, which the server needs before it trusts the session
- * cookie (polling stays as the fallback; its same-origin GETs rely on Sec-Fetch-Site).
+ * WebSocket first: its handshake carries an Origin, which the server needs before it trusts the
+ * session cookie. Polling is the fallback for networks that block WebSockets (its same-origin GETs
+ * rely on Sec-Fetch-Site); engine.io only falls back after a failure with `tryAllTransports`.
  */
+export const SOCKET_OPTIONS = {
+  autoConnect: true,
+  transports: ['websocket', 'polling'],
+  tryAllTransports: true,
+} satisfies Partial<ManagerOptions & SocketOptions>;
+
+/** Connects to the same origin (Vite proxies /socket.io to the game server in dev). */
 export function connect(): GameSocket {
-  return io({ autoConnect: true, transports: ['websocket', 'polling'] });
+  return io(SOCKET_OPTIONS);
 }
 
 /**

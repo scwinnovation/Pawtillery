@@ -222,8 +222,11 @@ export function createAccounts(ctx: Ctx): Accounts {
             look: { coat: r.look.coat, scarf: r.look.scarf },
             rank: rankBadge(r.rating, r.rankedPlayed),
           };
-          // Your own row shows your current rating (the cached row may be older), as `me` does.
-          if (me && r.id === me.id) entry.rating = me.rating;
+          // Your own row shows your current rating and rank (the cached row may be older), as `me` does.
+          if (me && r.id === me.id) {
+            entry.rating = me.rating;
+            entry.rank = rankBadge(me.rating, me.rankedPlayed);
+          }
           return entry;
         });
         let position: number | null = null;

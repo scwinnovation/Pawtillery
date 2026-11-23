@@ -503,7 +503,10 @@ describe('accounts on the socket', () => {
     // Cached: a change shows after 30 s. Your own row always carries your current rating, as `me` does.
     rate(a.account.id, 1500);
     const mine = (await c.emit<LeaderboardView>('leaderboard.get', {})).value!;
-    expect(mine.top[1]).toMatchObject({ accountId: a.account.id, rating: 1500 });
+    expect(mine.top[1]).toEqual({
+      accountId: a.account.id, nickname: 'Mochi', look: TEST_LOOK, rank: { tier: 'night-hunter', unranked: false }, rating: 1500,
+    });
+    expect(mine.top[0]!.rank).toEqual({ tier: 'prowler', unranked: false });
     expect(mine.me).toEqual({ position: 2, rating: 1500 });
     clock += 29_999;
     expect((await guest.emit<LeaderboardView>('leaderboard.get', {})).value!.top[0]!.accountId).toBe(b.account.id);
