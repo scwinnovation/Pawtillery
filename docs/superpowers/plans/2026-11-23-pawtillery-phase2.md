@@ -48,7 +48,7 @@
   - +1 per 100 damage.
   - +5 per kill.
   - Capped at 100. A forfeit earns 0.
-  - Once a player has earned 1000 in a UTC day, further awards that day are halved.
+  - No daily cap (owner's decision). A match that lasted fewer than 3 turns pays no gold (anti-farming).
 - **Ranked matches:**
   - Every member must be signed in, and teams must be equal size.
   - A forfeit counts as a loss.
@@ -66,7 +66,7 @@
 2. **The same account signing in on a second device while the first is in a room.** The second device takes over the one live session for that account (same player id), so an account can never sit twice in a room or match. Test in Task 5 (`one live session per account`).
 3. **A match that ends without a result** (server shutdown, runner disposed, room closed). Nothing is written, and ratings and gold are unchanged. Test in Task 7 (`disposed runner writes nothing`).
 4. **An account deleted while it is seated in a room or match.** The player is removed and forfeits exactly like a leave. The other players' own history rows keep the match. Test in Task 7 (`delete account mid-match forfeits`).
-5. **The daily gold cap across UTC midnight.** The counter resets on a new UTC day. Test in Task 2 (`daily cap resets on a new UTC day`) and Task 7 (`gold_today resets on day change`).
+5. **A match that ends in under 3 turns** (e.g. an alt account quitting at once). Nobody earns gold; stats still count. Test in Task 2 (`no gold under 3 turns`) and Task 7 (`instant forfeit pays no gold`).
 
 ---
 
@@ -180,17 +180,13 @@ e2e/ranked.spec.ts                 ranked 1v1 with dev accounts + restart persis
     - `RANKED_MIN_GAMES = 5`
     - `PAIR_WINDOW_MS = 600_000`
     - `MATCH_GOLD_CAP = 100`
-    - `DAILY_GOLD_SOFT_CAP = 1000`
+    - `MIN_TURNS_FOR_GOLD = 3`
     - `RENAME_COOLDOWN_MS = 30 * 86_400_000`
   - `expectedScore(teamRating, otherRating): number`
   - `kFactor(rankedPlayed): number` (40 if `< 10`, else 24)
   - `nextRating(rating, rankedPlayed, expected, score: 0 | 0.5 | 1): number` (rounded, floored at 0)
   - `teamRating(ratings: number[]): number` (the mean)
-  - `matchGold(p: { won: boolean; draw: boolean; damage: number; kills: number; forfeited: boolean }): number`
-  - `applyDailyCap(award, goldDay: string | null, goldToday, now): { award; goldDay; goldToday }`:
-    - Day key is `new Date(now).toISOString().slice(0, 10)`.
-    - A day key different from `goldDay` resets the counter.
-    - When `goldToday >= 1000` before the award, the award is `floor(award / 2)`.
+  - `matchGold(p: { won: boolean; draw: boolean; damage: number; kills: number; forfeited: boolean; turns: number }): number` (0 when `turns < MIN_TURNS_FOR_GOLD`)
 
 - [ ] **Step 1: Write failing tests:**
   - tier boundaries (899 → kitten, 900 → alley-cat, 1900 → lion-heart)
@@ -203,8 +199,7 @@ e2e/ranked.spec.ts                 ranked 1v1 with dev accounts + restart persis
     - win, 1300 dmg, 1 kill → 20+30+13+5 = 68
     - cap at 100
     - forfeit gives 0
-  - `daily cap halves after 1000`
-  - `daily cap resets on a new UTC day`
+  - `no gold under 3 turns`
 - [ ] **Step 2:** Run and expect FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Run and expect PASS.
@@ -416,7 +411,7 @@ e2e/ranked.spec.ts                 ranked 1v1 with dev accounts + restart persis
     - Only players with an `accountId` that still exists get anything.
     - **Outcome:** each player's outcome comes from `result.winner` vs their team. A player in `forfeited` counts as a loss, whatever their team's outcome.
     - **Stats:** increment matches, W/L/D, kills, damage and shots from `result.players`, plus the per-vehicle count. When ranked, increment the ranked counters too.
-    - **Gold:** `matchGold`, then `applyDailyCap`. Forfeiters get 0.
+    - **Gold:** `matchGold` (with `result.turns`). The account's `gold_day`/`gold_today` columns are unused (left from Task 1; no migration needed). Forfeiters get 0.
     - **Ranked rating:**
       - Team ratings are the mean of the account ratings captured at match start.
       - `nextRating` per player.
@@ -432,7 +427,7 @@ e2e/ranked.spec.ts                 ranked 1v1 with dev accounts + restart persis
   - `forfeit counts as loss and earns 0 gold`
   - `delete account mid-match forfeits` (and the others' history still records the match)
   - `pair anti-farm window`
-  - `gold_today resets on day change`
+  - `instant forfeit pays no gold`
   - `disposed runner writes nothing`
   - `failure in applyMatch rolls back and the match still ends`
   - `persists across a restart` (close the server, start a new one on the same `dataFile`, and `/auth/me` shows the new rating)

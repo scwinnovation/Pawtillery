@@ -138,7 +138,7 @@ Entry stays frictionless. Anyone can still play instantly with just a nickname, 
   - damage dealt: +1 per 100
   - kills: +5 each
 - Per-match cap: 100. Forfeiting earns 0.
-- Daily soft cap: after 1000 gold earned in a UTC day, awards are halved.
+- No daily cap: players can grind as much as they like (owner's decision). Anti-farming instead: a match pays gold only if it lasted at least 3 turns.
 - Gold is shown in the lobby header and on the results screen ("+45 🪙"). Nothing spends it in Phase 2.
 
 ### 5.6 Stats
