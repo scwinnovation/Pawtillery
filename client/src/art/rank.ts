@@ -439,14 +439,26 @@ const TIER_ART: Record<RankTier, (ctx: Ctx, d: Detail) => void> = {
 };
 
 /**
+ * Outline width in CSS px for a badge `size` px tall, drawn where 1 CSS px is `deviceScale` device
+ * px. Relatively heavier at small sizes so silhouettes stay crisp; below `DETAIL_MIN` it snaps to
+ * whole device pixels (at least one) so a 20 px badge has clean edges at DPR 1.
+ */
+export function outlineWidth(size: number, deviceScale: number): number {
+  if (size >= DETAIL_MIN) return Math.min(4.5, Math.max(2, size * 0.035));
+  const scale = deviceScale > 0 && Number.isFinite(deviceScale) ? deviceScale : 1;
+  return Math.max(1, Math.round(Math.max(1.2, size * 0.07) * scale)) / scale;
+}
+
+/**
  * Draws `badge` centred on (x, y), `size` px tall (and at most as wide). Unranked badges draw the
  * grey "?" tag whatever the tier. Restores all the canvas state it changes.
  */
 export function drawRankBadge(ctx: Ctx, badge: RankBadge, x: number, y: number, size: number): void {
   const k = size / 100;
   const fine = size >= DETAIL_MIN;
-  // Outline width in screen px: heavier, relatively, at small sizes so silhouettes stay crisp.
-  const px = fine ? Math.min(4.5, Math.max(2, size * 0.035)) : Math.max(1.2, size * 0.07);
+  // The current transform's scale (DPR and any caller zoom) lets small outlines snap to device px.
+  const t = ctx.getTransform();
+  const px = outlineWidth(size, Math.hypot(t.a, t.b));
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(k, k);
@@ -467,39 +479,49 @@ export function rankBadgeTitle(badge: RankBadge): string {
   return badge.unranked ? `Unranked: play ${RANKED_MIN_GAMES} ranked matches to get a rank` : rankBadgeLabel(badge);
 }
 
-/** Rendered bitmaps keyed by look, CSS size and DPR. */
+/** How many rendered bitmaps `rankBadgeCanvas` keeps; the least recently used is dropped first. */
+export const BADGE_CACHE_MAX = 64;
+/** Rendered bitmaps keyed by look, whole CSS size and DPR, in least-recently-used order. */
 const bitmaps = new Map<string, HTMLCanvasElement>();
 
 /**
- * The badge as a `cssSize`-px canvas for the DOM, sharp on HiDPI screens (DPR capped at 2). Each
- * look/size/DPR is drawn once; every call returns a fresh canvas that copies that bitmap.
+ * The badge as a canvas `cssSize` px square (rounded to whole px) for the DOM, sharp on HiDPI
+ * screens (DPR capped at 2). Each look/size/DPR is drawn once and kept in a small LRU cache; every
+ * call returns a fresh canvas that copies that bitmap. A size that rounds to nothing (≤ 0, NaN,
+ * infinite) gives an empty, labelled canvas.
  */
 export function rankBadgeCanvas(badge: RankBadge, cssSize: number): HTMLCanvasElement {
+  const css = Math.round(cssSize);
+  const ok = Number.isFinite(css) && css > 0;
   const dpr = Math.min(2, window.devicePixelRatio || 1);
-  const px = Math.round(cssSize * dpr);
+  const px = ok ? Math.round(css * dpr) : 0;
   const out = document.createElement('canvas');
   out.width = px;
   out.height = px;
-  out.style.width = `${cssSize}px`;
-  out.style.height = `${cssSize}px`;
+  out.style.width = `${ok ? css : 0}px`;
+  out.style.height = `${ok ? css : 0}px`;
   out.className = 'rank-badge-art';
   out.setAttribute('role', 'img');
   out.setAttribute('aria-label', rankBadgeLabel(badge));
   // Environments without Canvas 2D (tests under jsdom) get the labelled, blank canvas.
-  if (typeof Path2D === 'undefined') return out;
-  const key = `${badge.unranked ? 'unranked' : badge.tier}|${cssSize}|${dpr}`;
+  if (!(px > 0) || typeof Path2D === 'undefined') return out;
+  const key = `${badge.unranked ? 'unranked' : badge.tier}|${css}|${dpr}`;
   let src = bitmaps.get(key);
-  if (!src) {
+  if (src) {
+    // Re-insert: Map order is the LRU order.
+    bitmaps.delete(key);
+  } else {
     const canvas = document.createElement('canvas');
     canvas.width = px;
     canvas.height = px;
     const ctx = canvas.getContext('2d');
     if (!ctx) return out;
-    ctx.scale(px / cssSize, px / cssSize);
-    drawRankBadge(ctx, badge, cssSize / 2, cssSize / 2, cssSize);
-    bitmaps.set(key, canvas);
+    ctx.scale(px / css, px / css);
+    drawRankBadge(ctx, badge, css / 2, css / 2, css);
     src = canvas;
+    if (bitmaps.size >= BADGE_CACHE_MAX) bitmaps.delete(bitmaps.keys().next().value!);
   }
+  bitmaps.set(key, src);
   out.getContext('2d')?.drawImage(src, 0, 0);
   return out;
 }

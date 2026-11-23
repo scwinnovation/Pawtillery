@@ -277,8 +277,8 @@ describe('lobby header', () => {
     sock.fire('welcome', welcome(member(a)));
     expect(button('Save progress ⭐', '.lobby-screen header')).toBeUndefined();
     expect(header().querySelector('.gold')!.textContent).toBe('🪙 120');
-    const badge = header().querySelector<HTMLElement>('.rank-badge')!;
-    expect(badge.title).toBe('Tomcat');
+    const badge = header().querySelector('.rank-badge')!;
+    expect(badge.querySelector('canvas')!.title).toBe('Tomcat');
     expect(badge.querySelector('canvas')!.getAttribute('aria-label')).toBe('Tomcat');
     expect(header().textContent).toContain('Mochi');
     expect(button('Sign out', '.lobby-screen header')).toBeDefined();

@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { RANK_TIERS, type RankBadge } from '@paw/shared';
 import { mockContext } from './mock-canvas';
+import { OUTLINE } from '../src/art/palette';
 
 /** Counts constructions so the test can tell whether paths are rebuilt per draw. */
 let pathsBuilt = 0;
@@ -34,12 +35,15 @@ function stateContext() {
   return { ...m, props, depth: () => stack.length, underflow: () => underflow };
 }
 
-let drawRankBadge: typeof import('../src/art/rank').drawRankBadge;
-let rankBadgeCanvas: typeof import('../src/art/rank').rankBadgeCanvas;
+type RankModule = typeof import('../src/art/rank');
+let drawRankBadge: RankModule['drawRankBadge'];
+let rankBadgeCanvas: RankModule['rankBadgeCanvas'];
+let outlineWidth: RankModule['outlineWidth'];
+let BADGE_CACHE_MAX: number;
 
 beforeAll(async () => {
   (globalThis as { Path2D?: unknown }).Path2D = CountingPath2D;
-  ({ drawRankBadge, rankBadgeCanvas } = await import('../src/art/rank'));
+  ({ drawRankBadge, rankBadgeCanvas, outlineWidth, BADGE_CACHE_MAX } = await import('../src/art/rank'));
 });
 
 afterEach(() => {
@@ -83,6 +87,32 @@ describe('drawRankBadge', () => {
       return c.calls.join(',');
     });
     expect(new Set(traces).size).toBe(BADGES.length);
+  });
+
+  test('small outlines snap to whole device pixels for the current transform', () => {
+    for (const size of [16, 20, 24, 27]) {
+      for (const scale of [1, 1.5, 2, 3]) {
+        const device = outlineWidth(size, scale) * scale;
+        expect(device, `${size} px at ${scale}x`).toBeCloseTo(Math.round(device), 9);
+        expect(device).toBeGreaterThanOrEqual(1);
+      }
+    }
+    // Large badges keep their proportional outline.
+    expect(outlineWidth(64, 1)).toBe(outlineWidth(64, 2));
+    expect(outlineWidth(20, Number.NaN)).toBe(1);
+
+    for (const scale of [1, 2]) {
+      const c = stateContext();
+      c.props.getTransform = () => ({ a: scale, b: 0, c: 0, d: scale, e: 0, f: 0 });
+      const outlines: number[] = [];
+      c.props.stroke = () => {
+        c.calls.push('stroke');
+        if (c.props.strokeStyle === OUTLINE) outlines.push(c.props.lineWidth as number);
+      };
+      drawRankBadge(c.ctx, { tier: 'kitten', unranked: false }, 10, 10, 20);
+      // Badge units are 1/100 of the size: the outer outline is the snapped width in those units.
+      expect(outlines.some((w) => Math.abs(w * 0.2 - outlineWidth(20, scale)) < 1e-9)).toBe(true);
+    }
   });
 
   test('paths are built once, at first use, and reused afterwards', () => {
@@ -144,21 +174,76 @@ describe('rankBadgeCanvas', () => {
   });
 });
 
+describe('rankBadgeCanvas sizes and cache', () => {
+  function stubCanvases() {
+    const made: ReturnType<typeof mockContext>[] = [];
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => {
+      const m = mockContext();
+      made.push(m);
+      return m.ctx as never;
+    });
+    vi.spyOn(window, 'devicePixelRatio', 'get').mockReturnValue(1);
+    return { made, renders: () => made.filter((m) => m.calls.includes('fill')).length };
+  }
+
+  test('rounds the size to whole CSS px, so near sizes share one bitmap', () => {
+    const { renders } = stubCanvases();
+    const badge: RankBadge = { tier: 'house-cat', unranked: false };
+    for (const size of [23.6, 24, 24.4]) {
+      const el = rankBadgeCanvas(badge, size);
+      expect(el.width).toBe(24);
+      expect(el.style.width).toBe('24px');
+    }
+    expect(renders()).toBe(1);
+  });
+
+  test.each([0, -5, 0.4, Number.NaN, Number.POSITIVE_INFINITY])('size %s gives an empty labelled canvas, uncached', (size) => {
+    const { made } = stubCanvases();
+    const badge: RankBadge = { tier: 'tomcat', unranked: false };
+    let el!: HTMLCanvasElement;
+    expect(() => (el = rankBadgeCanvas(badge, size))).not.toThrow();
+    expect(el.width).toBe(0);
+    expect(el.height).toBe(0);
+    expect(el.getAttribute('role')).toBe('img');
+    expect(el.getAttribute('aria-label')).toBe('Tomcat');
+    expect(made).toHaveLength(0);
+  });
+
+  test(`keeps at most BADGE_CACHE_MAX bitmaps, dropping the least recently used`, () => {
+    const { renders } = stubCanvases();
+    const badge: RankBadge = { tier: 'lion-heart', unranked: false };
+    expect(BADGE_CACHE_MAX).toBe(64);
+    // Sizes no other test uses, enough to push everything older out.
+    for (let size = 200; size < 200 + BADGE_CACHE_MAX; size++) rankBadgeCanvas(badge, size);
+    expect(renders()).toBe(BADGE_CACHE_MAX);
+    rankBadgeCanvas(badge, 200); // a hit, and now the most recently used
+    expect(renders()).toBe(BADGE_CACHE_MAX);
+    rankBadgeCanvas(badge, 300); // a full cache: evicts 201, the least recently used
+    expect(renders()).toBe(BADGE_CACHE_MAX + 1);
+    rankBadgeCanvas(badge, 200);
+    expect(renders()).toBe(BADGE_CACHE_MAX + 1);
+    rankBadgeCanvas(badge, 201);
+    expect(renders()).toBe(BADGE_CACHE_MAX + 2);
+  });
+});
+
 describe('rankBadgeEl', () => {
-  test('wraps the 20 px badge canvas in a span with the tier name as its tooltip', async () => {
+  test('wraps the 20 px badge canvas in a span; the canvas has the tier name as its tooltip', async () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => mockContext().ctx as never);
     const { rankBadgeEl } = await import('../src/rank-badge');
     const el = rankBadgeEl({ tier: 'prowler', unranked: false });
     expect(el.tagName).toBe('SPAN');
     expect(el.classList.contains('rank-badge')).toBe(true);
-    expect(el.title).toBe('Prowler');
+    // The title sits on the labelled canvas, not the wrapper, so the name isn't announced twice.
+    expect(el.hasAttribute('title')).toBe(false);
     const canvas = el.querySelector('canvas')!;
+    expect(canvas.title).toBe('Prowler');
     expect(canvas.style.width).toBe('20px');
     expect(canvas.getAttribute('aria-label')).toBe('Prowler');
 
     const unranked = rankBadgeEl({ tier: 'prowler', unranked: true });
     expect(unranked.classList.contains('unranked')).toBe(true);
-    expect(unranked.title).toMatch(/^Unranked/);
+    expect(unranked.querySelector('canvas')!.title).toMatch(/^Unranked: play 5 ranked matches/);
     expect(unranked.querySelector('canvas')!.getAttribute('aria-label')).toBe('Unranked');
   });
 });
