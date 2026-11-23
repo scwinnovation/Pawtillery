@@ -235,12 +235,13 @@ e2e/ranked.spec.ts                 ranked 1v1 with dev accounts + restart persis
   - `Ctx` gains:
     - `store: Store`
     - `accountOfSocket(socket): AccountRow | null`. This is resolved once at connection from the `paw_sid` cookie. A pending signup gives null, and the pending state is available through `pendingOfSocket`.
+    - `onAccountBound: Array<(playerId: string, account: AccountRow) => void>`. Empty here; Task 4 calls it, Task 5 fills it.
   - `cookies.ts`:
     - `parseCookies(header?: string): Record<string, string>`
     - `serializeCookie(name, value, opts: { maxAgeSec; httpOnly; secure; sameSite: 'Lax'; path: '/' })`
     - `sign(value, secret)` / `unsign(signed, secret): string | null` (HMAC-SHA256, base64url)
   - Routes:
-    - `GET /auth/me`:
+    - `GET /auth/me`: every response body includes `providers: string[]` (enabled provider ids, including `dev` when `devAuth`).
       - signed-in: 200 `{ account: AccountSummary }`
       - pending: 200 `{ pendingSignup: { provider } }`
       - otherwise 401
@@ -457,7 +458,7 @@ e2e/ranked.spec.ts                 ranked 1v1 with dev accounts + restart persis
     - `fetchMe(): Promise<{ account?: AccountSummary; pendingSignup?: { provider } } | null>`
     - `signInUrl(provider, guestToken?)`
     - `signOut(): Promise<void>` (POST `/auth/logout`, then reload to the nickname screen)
-    - `enabledProviders()`. Source: `/auth/me` includes `providers: string[]` in all responses (add this to Task 3's handler if missing; it's harmless).
+    - `enabledProviders()`. Source: the `providers` field of `/auth/me` (Task 3).
   - `AppContext.account: AccountSummary | null`, updated on `account.state`.
   - **Boot:**
     - Call `/auth/me` first.
