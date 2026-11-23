@@ -149,6 +149,11 @@ export class PlayerRegistry {
     return this.byAccountMap.has(accountId);
   }
 
+  /** The profile of the account's live or in-grace session, if it has one. */
+  byAccount(accountId: string): PlayerProfile | null {
+    return this.byAccountMap.get(accountId)?.profile ?? null;
+  }
+
   /** Starts the grace period. Returns null if the socket had no (current) session. */
   onDisconnect(socketId: string, now: number): PlayerProfile | null {
     const s = this.bySocketId.get(socketId);

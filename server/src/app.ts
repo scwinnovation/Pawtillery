@@ -88,6 +88,17 @@ export interface Ctx {
    * pending signups. Call it for every account-dependent action.
    */
   sessionAccount(socket: GameSocket): AccountRow | null;
+  /**
+   * For read-only views (`profile.get`, `leaderboard.get`): the socket's account if its session is
+   * still valid, else null (treat it as a guest). Never disconnects.
+   */
+  peekAccount(socket: GameSocket): AccountRow | null;
+  /**
+   * Pushes an account's current nickname, look and rank onto its live session (if any): the
+   * registry profile, its room seat (room.state broadcast) and `account.state` to its socket.
+   * Call after changing the account in the store (e.g. match rewards).
+   */
+  syncAccount(accountId: string): void;
   /** The pending signup of a socket's `paw_sid` session, or null. Re-validated like `sessionAccount`. */
   pendingOfSocket(socket: GameSocket): PendingIdentity | null;
   /** The sha256 of the `paw_sid` the socket connected with (Origin-checked), or null for guests. */
@@ -217,12 +228,13 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
    * The socket's session re-read from the store: null for guests, 'revoked' (and the socket is
    * dropped) when it was deleted or switched to another account since the socket connected.
    */
-  const authOf = (socket: GameSocket) => {
+  const authOf = (socket: GameSocket, revoke = true) => {
     const s = socketSessions.get(socket);
     if (!s) return null;
     const row = store.getSession(s.idHash, now());
     const account = row?.accountId ? store.getAccount(row.accountId) : null;
     if (!row || row.accountId !== s.accountId || (row.accountId && !account)) {
+      if (!revoke) return 'revoked' as const;
       socketSessions.delete(socket);
       setImmediate(() => socket.disconnect(true));
       return 'revoked' as const;
@@ -253,6 +265,11 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
       const auth = authOf(socket);
       return auth && auth !== 'revoked' ? auth.account : null;
     },
+    peekAccount(socket) {
+      const auth = authOf(socket, false);
+      return auth && auth !== 'revoked' ? auth.account : null;
+    },
+    syncAccount: (accountId) => accounts.syncAccount(accountId),
     pendingOfSocket(socket) {
       const auth = authOf(socket);
       return auth && auth !== 'revoked' ? auth.pending : null;
@@ -315,10 +332,15 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
     }
   };
 
-  /** A cookie only counts from this site's own pages: the request's origin, the public one, or Vite's in dev. */
+  /**
+   * A cookie only counts from this site's own pages: an Origin equal to the request's own, the
+   * public one, or Vite's in dev. Browsers send same-origin polling GETs without an Origin; those
+   * count when `Sec-Fetch-Site` (set by the browser, never by a page) says `same-origin`.
+   */
   const originTrusted = (socket: GameSocket) => {
-    const origin = socket.handshake.headers.origin;
-    return origin !== undefined && (origin === requestOrigin(socket.request, opts.trustProxy ?? false) || trustedOrigins.has(origin));
+    const { origin, 'sec-fetch-site': fetchSite } = socket.handshake.headers;
+    if (origin === undefined) return fetchSite === 'same-origin';
+    return origin === requestOrigin(socket.request, opts.trustProxy ?? false) || trustedOrigins.has(origin);
   };
 
   io.on('connection', (socket) => {
@@ -335,7 +357,7 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
       try {
         const auth = authOf(socket);
         // Signed out (or switched) since connecting: the socket is being dropped, so it reconnects afresh.
-        if (auth === 'revoked') return reply({ ok: false, error: 'not-signed-in' });
+        if (auth === 'revoked') return reply({ ok: false, error: 'session-expired' });
         const account = auth?.account ?? null;
         const ip = clientIp(socket.handshake.headers, socket.handshake.address);
         const resuming = account

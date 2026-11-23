@@ -16,9 +16,13 @@ export type RequestResult = AckResult | TimeoutResult;
 
 export const ACK_TIMEOUT_MS = 8000;
 
-/** Connects to the same origin (Vite proxies /socket.io to the game server in dev). */
+/**
+ * Connects to the same origin (Vite proxies /socket.io to the game server in dev). WebSocket
+ * first: its handshake carries an Origin, which the server needs before it trusts the session
+ * cookie (polling stays as the fallback; its same-origin GETs rely on Sec-Fetch-Site).
+ */
 export function connect(): GameSocket {
-  return io({ autoConnect: true });
+  return io({ autoConnect: true, transports: ['websocket', 'polling'] });
 }
 
 /**

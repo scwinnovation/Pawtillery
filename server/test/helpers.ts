@@ -42,9 +42,16 @@ export function closeAllClients(): void {
   for (const c of open.splice(0)) c.close();
 }
 
-/** `headers` are sent with the handshake (e.g. X-Forwarded-For). */
-export async function connectRaw(url: string, headers?: Record<string, string>): Promise<RawClient> {
-  const socket: Socket<ServerToClient, ClientToServer> = io(url, { transports: ['websocket'], forceNew: true, extraHeaders: headers });
+/**
+ * `headers` are sent with the handshake (e.g. X-Forwarded-For). WebSocket only by default;
+ * `['polling']` handshakes over HTTP long-polling, as browsers do by default.
+ */
+export async function connectRaw(
+  url: string,
+  headers?: Record<string, string>,
+  transports: Array<'websocket' | 'polling'> = ['websocket'],
+): Promise<RawClient> {
+  const socket: Socket<ServerToClient, ClientToServer> = io(url, { transports, forceNew: true, extraHeaders: headers });
   await new Promise<void>((resolve, reject) => {
     socket.once('connect', () => resolve());
     socket.once('connect_error', reject);

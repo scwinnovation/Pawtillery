@@ -371,6 +371,24 @@ describe('accounts on the socket', () => {
     expect((await helloFrom('http://localhost:5173', 'x')).accountId).toBe(account.id);
   });
 
+  it('a polling handshake without Origin counts only with Sec-Fetch-Site: same-origin', async () => {
+    const s = await start();
+    const { account, jar } = await signedIn(s, 'alice', 'Mochi');
+    const helloOver = async (headers: Record<string, string>, nickname: string) => {
+      const c = await connectRaw(s.url, { cookie: jar.header(), ...headers }, ['polling']);
+      const res = await c.hello(nickname);
+      c.close();
+      return youOf(res);
+    };
+    // What a browser sends for the same-origin long-polling GET: no Origin, Sec-Fetch-Site same-origin.
+    expect((await helloOver({ 'sec-fetch-site': 'same-origin' }, 'x')).accountId).toBe(account.id);
+    expect((await helloOver({}, 'Guest1')).accountId).toBeUndefined();
+    expect((await helloOver({ 'sec-fetch-site': 'cross-site' }, 'Guest2')).accountId).toBeUndefined();
+    expect((await helloOver({ 'sec-fetch-site': 'same-site' }, 'Guest3')).accountId).toBeUndefined();
+    // A present Origin still has to match, whatever Sec-Fetch-Site says.
+    expect((await helloOver({ origin: 'https://evil.example', 'sec-fetch-site': 'same-origin' }, 'Guest4')).accountId).toBeUndefined();
+  });
+
   it('the Vite dev origin is not trusted in production', async () => {
     vi.stubEnv('NODE_ENV', 'production');
     clock = 1_700_000_000_000;
@@ -424,26 +442,33 @@ describe('accounts on the socket', () => {
       accountId: b.account.id, at: clock, mapId: 'sunny-isles', ranked: true, team: 'A', result: 'win',
       ratingDelta: 18, gold: 45, damage: 300, kills: 1, vehicle: 'box-tank',
     });
+    store.addHistory({
+      accountId: a.account.id, at: clock, mapId: 'sunny-isles', ranked: true, team: 'B', result: 'loss',
+      ratingDelta: -18, gold: 20, damage: 100, kills: 0, vehicle: 'box-tank',
+    });
     const { c } = await helloWith(s, a.jar);
 
+    // Others' rating deltas are hidden too: from a start of 1000 they would add up to the rating.
     const other = await c.emit<ProfileView>('profile.get', { accountId: b.account.id });
     expect(other).toEqual({
       ok: true,
       value: {
         accountId: b.account.id, nickname: 'Bobcat', look: LOOK_B, rank: { tier: 'tomcat', unranked: false },
-        stats, history: store.history(b.account.id, 20), position: 1, isSelf: false,
+        stats, history: [{ ...store.history(b.account.id, 20)[0]!, ratingDelta: null }], position: 1, isSelf: false,
       },
     });
     expect(other.value).not.toHaveProperty('rating');
 
     const self = await c.emit<ProfileView>('profile.get', { accountId: a.account.id });
-    expect(self.value).toMatchObject({ accountId: a.account.id, nickname: 'Mochi', isSelf: true, rating: 1000, position: null, history: [] });
+    expect(self.value).toMatchObject({ accountId: a.account.id, nickname: 'Mochi', isSelf: true, rating: 1000, position: null });
+    expect(self.value!.history.map((h) => h.ratingDelta)).toEqual([-18]);
 
     // Guests can look too, but never see a rating.
     const guest = await connectClient(s.url, 'Tabby');
     const seen = await guest.emit<ProfileView>('profile.get', { accountId: b.account.id });
     expect(seen.value).toMatchObject({ nickname: 'Bobcat', isSelf: false });
     expect(seen.value).not.toHaveProperty('rating');
+    expect(seen.value!.history.map((h) => h.ratingDelta)).toEqual([null]);
 
     expect(await guest.emit('profile.get', { accountId: 'nope' })).toEqual({ ok: false, error: 'bad-request' });
     expect(await guest.emit('profile.get', { accountId: 42 })).toEqual({ ok: false, error: 'bad-request' });
@@ -475,8 +500,11 @@ describe('accounts on the socket', () => {
     expect(g.value!.me).toBeNull();
     expect(g.value!.top.every((r) => !('rating' in r))).toBe(true);
 
-    // Cached: a change shows after 30 s.
+    // Cached: a change shows after 30 s. Your own row always carries your current rating, as `me` does.
     rate(a.account.id, 1500);
+    const mine = (await c.emit<LeaderboardView>('leaderboard.get', {})).value!;
+    expect(mine.top[1]).toMatchObject({ accountId: a.account.id, rating: 1500 });
+    expect(mine.me).toEqual({ position: 2, rating: 1500 });
     clock += 29_999;
     expect((await guest.emit<LeaderboardView>('leaderboard.get', {})).value!.top[0]!.accountId).toBe(b.account.id);
     clock += 1;
@@ -485,6 +513,91 @@ describe('accounts on the socket', () => {
     // An unranked account sees itself with no position.
     const n = await helloWith(s, (await signedIn(s, 'dave', 'Unranked')).jar);
     expect((await n.c.emit<LeaderboardView>('leaderboard.get', {})).value!.me).toEqual({ position: null, rating: 1000 });
+  });
+
+  it('read-only events never disconnect a socket whose session lapsed', async () => {
+    const s = await start();
+    const { account, jar } = await signedIn(s, 'alice', 'Mochi');
+
+    // A pending-signup browser plays as a guest for over an hour (the pending session expires).
+    const pendingJar = cookieJar(s.url);
+    expect(await devSignIn(pendingJar, 'bob')).toBe('/?signup=1');
+    const p = await connectWith(s, pendingJar);
+    expect((await p.hello('Tabby')).ok).toBe(true);
+    clock += 60 * 60_000 + 1;
+    let dropped = false;
+    p.socket.on('disconnect', () => {
+      dropped = true;
+    });
+    expect((await p.emit<LeaderboardView>('leaderboard.get', {})).value!.me).toBeNull();
+    expect((await p.emit<ProfileView>('profile.get', { accountId: account.id })).value!.isSelf).toBe(false);
+
+    // A signed-in socket after logout: no longer "you", but still connected.
+    const { c } = await helloWith(s, jar);
+    await jar.fetch('/auth/logout', { method: 'POST', headers: { origin: s.url } });
+    let droppedC = false;
+    c.socket.on('disconnect', () => {
+      droppedC = true;
+    });
+    const self = (await c.emit<ProfileView>('profile.get', { accountId: account.id })).value!;
+    expect(self.isSelf).toBe(false);
+    expect(self).not.toHaveProperty('rating');
+    expect((await c.emit<LeaderboardView>('leaderboard.get', {})).value!.me).toBeNull();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(dropped).toBe(false);
+    expect(droppedC).toBe(false);
+
+    // Account events still drop the socket so it reconnects afresh.
+    const gone = disconnected(p);
+    expect(await p.emit('account.finishSignup', { nickname: 'Bobcat', look: TEST_LOOK })).toEqual({ ok: false, error: 'not-signed-in' });
+    await gone;
+  });
+
+  it('a hello on a session revoked since connecting → session-expired, and the socket drops', async () => {
+    const s = await start();
+    const { jar } = await signedIn(s, 'alice', 'Mochi');
+    const c = await connectWith(s, jar);
+    await jar.fetch('/auth/logout', { method: 'POST', headers: { origin: s.url } });
+    const gone = disconnected(c);
+    expect(await c.hello('Mochi')).toEqual({ ok: false, error: 'session-expired' });
+    await gone;
+  });
+
+  it('syncAccount pushes a changed account to its live session, seat and socket', async () => {
+    const s = await start();
+    const { ctx } = s.game;
+    const { account, jar } = await signedIn(s, 'alice', 'Mochi');
+    const { c, welcome } = await helloWith(s, jar);
+    const room = await c.emit<RoomState>('room.create', { name: 'Den', teamSize: 1, mapId: 'random' });
+    const friend = await connectClient(s.url, 'Friend');
+    await friend.emit('room.join', { id: room.value!.id });
+
+    ctx.store.updateAfterMatch(account.id, {
+      rating: 1400, rankedPlayed: 5, gold: 60, goldDay: null, goldToday: 0, stats: emptyStats(), lastSeenAt: clock,
+    });
+    const state = c.next<AccountSummary>('account.state');
+    const seen = friend.next<RoomState>('room.state');
+    ctx.syncAccount(account.id);
+    expect(await state).toMatchObject({ rating: 1400, gold: 60, rank: { tier: 'prowler', unranked: false } });
+    expect((await seen).members.map((m) => m.playerId)).toContain(welcome.you.id);
+    expect(ctx.registry.byId(welcome.you.id)!.rank).toEqual({ tier: 'prowler', unranked: false });
+
+    // No live session: nothing to do.
+    const other = ctx.store.createAccount({ nickname: 'Offline', look: TEST_LOOK }, clock);
+    expect(() => ctx.syncAccount(other.id)).not.toThrow();
+    expect(ctx.registry.byAccount(other.id)).toBeNull();
+  });
+
+  it('rename and setLook are refused while seated in a running match', async () => {
+    const s = await start();
+    const { jar } = await signedIn(s, 'alice', 'Mochi');
+    const { c, welcome } = await helloWith(s, jar);
+    await c.emit('room.create', { name: 'Den', teamSize: 1, mapId: 'random' });
+    s.game.ctx.lobby!.roomOf(welcome.you.id)!.status = 'playing';
+    expect(await c.emit('account.rename', { nickname: 'Whiskers' })).toEqual({ ok: false, error: 'bad-request' });
+    expect(await c.emit('account.setLook', { look: LOOK_B })).toEqual({ ok: false, error: 'bad-request' });
+    s.game.ctx.lobby!.roomOf(welcome.you.id)!.status = 'waiting';
+    expect((await c.emit('account.setLook', { look: LOOK_B })).ok).toBe(true);
   });
 
   it('account events go through the intent limiter', async () => {
