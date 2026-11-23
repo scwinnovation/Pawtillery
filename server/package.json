@@ -9,9 +9,11 @@
   },
   "dependencies": {
     "@paw/shared": "*",
+    "better-sqlite3": "^13.2.0",
     "socket.io": "^4.8.0"
   },
   "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^22.0.0",
     "socket.io-client": "^4.8.0"
   }
