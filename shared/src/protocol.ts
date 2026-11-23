@@ -19,6 +19,7 @@ export type ErrorCode =
   | 'nickname-reserved'
   /** The last rename was less than `RENAME_COOLDOWN_MS` ago. */
   | 'rename-too-soon'
+  /** Ranked rooms take signed-in players only (create, join, or turning Ranked on with a guest seated). */
   | 'ranked-requires-account';
 
 export const ERROR_CODES: ErrorCode[] = [
@@ -44,14 +45,20 @@ export interface PlayerProfile { id: string; nickname: string; look: CatLook; ac
 export interface RoomSummary {
   id: string; name: string; teamSize: TeamSize; mapId: MapId | 'random';
   players: number; max: number; status: RoomStatus; locked: boolean;
+  /** Signed-in players only; rating moves in its matches. */
+  ranked: boolean;
 }
+/** A seat. A signed-in player's carries its `accountId` and rank badge (the tier only, never the rating). */
 export interface RoomMember {
   playerId: string; nickname: string; look: CatLook; team: TeamId; vehicle: VehicleId;
   items: ItemId[]; ready: boolean; connected: boolean;
+  accountId?: string; rank?: RankBadge;
 }
 export interface RoomState {
   id: string; name: string; teamSize: TeamSize; mapId: MapId | 'random'; hostId: string;
   status: RoomStatus; members: RoomMember[]; mode: 'teamDeathmatch';
+  /** See `RoomSummary.ranked`. A ranked room starts only with equal teams, everyone still signed in. */
+  ranked: boolean;
 }
 /** A signed-in player's own account, as `/auth/me` (and later `account.state`) sends it. */
 export interface AccountSummary {
@@ -119,12 +126,19 @@ export interface HelloPayload { nickname: string; look: CatLook; token?: string 
 /** Ends the caller's session now (as if its grace period lapsed); the server then disconnects the socket. */
 export type SessionEndPayload = Record<string, never>;
 export interface LobbyChatPayload { text: string }
-export interface RoomCreatePayload { name: string; teamSize: TeamSize; mapId: MapId | 'random'; password?: string }
+/** `ranked: true` needs a signed-in creator (else `ranked-requires-account`). */
+export interface RoomCreatePayload { name: string; teamSize: TeamSize; mapId: MapId | 'random'; password?: string; ranked?: boolean }
+/** A ranked room refuses a guest with `ranked-requires-account`. */
 export interface RoomJoinPayload { id: string; password?: string }
+/** Joins the fullest open room (never a ranked one for a guest), or makes a new casual one. */
 export type RoomQuickJoinPayload = Record<string, never>;
 export type RoomLeavePayload = Record<string, never>;
 export interface RoomUpdatePayload { team?: TeamId; vehicle?: VehicleId; items?: ItemId[]; ready?: boolean }
-export interface RoomSettingsPayload { name?: string; teamSize?: TeamSize; mapId?: MapId | 'random'; password?: string | null }
+/**
+ * Host only; resets every member's ready. Turning `ranked` on needs every member signed in (else
+ * `ranked-requires-account`, and nothing changes); turning it off is always allowed.
+ */
+export interface RoomSettingsPayload { name?: string; teamSize?: TeamSize; mapId?: MapId | 'random'; password?: string | null; ranked?: boolean }
 export interface RoomKickPayload { playerId: string }
 export type RoomStartPayload = Record<string, never>;
 export interface RoomChatPayload { text: string }

@@ -53,12 +53,15 @@ export function createAccounts(ctx: Ctx): Accounts {
    * its socket `account.state`. False when the session can't take the account.
    */
   const syncLive = (playerId: string, account: AccountRow): boolean => {
-    if (!registry.bindAccount(playerId, accountProfile(account))) return false;
+    const profile = accountProfile(account);
+    if (!registry.bindAccount(playerId, profile)) return false;
     const room = lobby.roomOf(playerId);
     const member = room?.member(playerId);
     if (room && member) {
-      member.nickname = account.nickname;
-      member.look = { coat: account.look.coat, scarf: account.look.scarf };
+      member.nickname = profile.nickname;
+      member.look = { coat: profile.look.coat, scarf: profile.look.scarf };
+      member.accountId = profile.accountId;
+      member.rank = { tier: profile.rank.tier, unranked: profile.rank.unranked };
       lobby.broadcastRoom(room);
     }
     socketOf(playerId)?.emit('account.state', summary(account));

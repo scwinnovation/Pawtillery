@@ -19,7 +19,7 @@ const looks: Record<string, CatLook> = {
   p1: me.look, p2: { coat: 'grey', scarf: 'blue' }, p3: { coat: 'cream', scarf: 'green' }, p4: { coat: 'tuxedo', scarf: 'yellow' },
 };
 const room = (status: RoomState['status']): RoomState => ({
-  id: 'r1', name: 'Den', teamSize: 2, mapId: 'sunny-isles', hostId: 'p1', status, members: [], mode: 'teamDeathmatch',
+  id: 'r1', name: 'Den', teamSize: 2, mapId: 'sunny-isles', hostId: 'p1', status, members: [], mode: 'teamDeathmatch', ranked: false,
 });
 
 beforeEach(() => {

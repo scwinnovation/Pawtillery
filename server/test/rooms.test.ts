@@ -40,7 +40,7 @@ describe('rooms', () => {
     const c = await connectClient(server.url, 'Carol');
     const lobby = await c.next<LobbyStateMessage>('lobby.state');
     expect(lobby.rooms).toEqual([
-      { id: created.id, name: 'Fun room', teamSize: 2, mapId: 'random', players: 2, max: 4, status: 'waiting', locked: false },
+      { id: created.id, name: 'Fun room', teamSize: 2, mapId: 'random', players: 2, max: 4, status: 'waiting', locked: false, ranked: false },
     ]);
   });
 

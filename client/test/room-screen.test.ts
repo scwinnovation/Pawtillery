@@ -6,7 +6,7 @@ import { FakeSocket } from './fake-socket';
 
 const me: PlayerProfile = { id: 'p1', nickname: 'Mochi', look: { coat: 'orange', scarf: 'red' } };
 const state: RoomState = {
-  id: 'r1', name: 'Den', teamSize: 1, mapId: 'random', hostId: 'p2', status: 'waiting', mode: 'teamDeathmatch',
+  id: 'r1', name: 'Den', teamSize: 1, mapId: 'random', hostId: 'p2', status: 'waiting', mode: 'teamDeathmatch', ranked: false,
   members: [
     { playerId: 'p2', nickname: 'Tofu', look: { coat: 'grey', scarf: 'blue' }, team: 'B', vehicle: 'box-tank',
       items: [], ready: false, connected: true },
