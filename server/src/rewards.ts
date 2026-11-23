@@ -88,8 +88,9 @@ export class RewardsService {
 
   /**
    * Elo from the accounts' current ratings, team against team (the mean of each). A player with
-   * any opponent pair counted within the pair window keeps their rating. Then every cross-team pair
-   * is recorded. With no account left on a team, nobody's rating changes.
+   * any opponent pair counted within the pair window keeps their rating. Then each cross-team pair
+   * whose two ratings both moved is recorded: a skipped match never refreshes a pair, so the window
+   * runs from the last match that counted. With no account left on a team, nobody's rating changes.
    */
   private rate(seats: Seat[], now: number): void {
     const team = (t: TeamId) => seats.filter((s) => s.player.team === t);
@@ -104,7 +105,9 @@ export class RewardsService {
       const expected = expectedScore(mean[own], mean[own === 'A' ? 'B' : 'A']);
       seat.ratingAfter = nextRating(seat.account.rating, seat.account.rankedPlayed, expected, SCORE[seat.outcome]);
     }
-    for (const x of a) for (const y of b) this.store.recordPair(x.account.id, y.account.id, now);
+    for (const x of a) {
+      for (const y of b) if (x.ratingAfter !== null && y.ratingAfter !== null) this.store.recordPair(x.account.id, y.account.id, now);
+    }
   }
 
   private write(seat: Seat, input: RewardsInput, now: number): PlayerRewards {

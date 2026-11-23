@@ -528,7 +528,7 @@ describe('RewardsService', () => {
     expect(store.history(c)).toEqual([expect.objectContaining({ ranked: false, result: 'loss', ratingDelta: null })]);
   });
 
-  it('pair anti-farm window', () => {
+  it('pair anti-farm window: three matches of one pair, the window runs from the last counted one', () => {
     const store = memStore();
     const a = account(store, 'A');
     const b = account(store, 'B');
@@ -536,20 +536,28 @@ describe('RewardsService', () => {
     const svc = new RewardsService(store, () => now);
     const duel = () => svc.applyMatch(input([{ playerId: 'a', accountId: a, team: 'A' }, { playerId: 'b', accountId: b, team: 'B' }], { winner: 'A' }));
 
+    // t = 0: counts.
     expect(duel().perPlayer.map((p) => p.ratingAfter)).toEqual([1020, 980]);
-    // Five minutes later: rating stays, ranked play is not counted, gold and stats still are.
+    // t = +5 min: skipped. Rating stays, ranked play is not counted, gold and stats still are.
     now = T0 + 5 * 60_000;
     expect(duel().perPlayer.map((p) => [p.ratingBefore, p.ratingAfter, p.gold])).toEqual([[1020, 1020, 50], [980, 980, 20]]);
     expect(store.getAccount(a)).toMatchObject({ rating: 1020, rankedPlayed: 1, gold: 100 });
     expect(store.getAccount(a)!.stats).toMatchObject({ matches: 2, rankedMatches: 2, rankedWins: 2 });
     expect(store.history(a).map((h) => h.ratingDelta)).toEqual([null, 20]);
-    // That match re-recorded the pair: the window runs from it.
-    expect(store.pairCountedSince(a, b, T0 + 5 * 60_000)).toBe(true);
-    now = T0 + 5 * 60_000 + PAIR_WINDOW_MS + 1;
+    // The skipped match did not refresh the pair: it still dates from t = 0.
+    expect(store.pairCountedSince(a, b, T0 + 1)).toBe(false);
+    // t = +11 min: more than 10 minutes after the last counted match, so it counts again.
+    now = T0 + 11 * 60_000;
     expect(duel().perPlayer.map((p) => p.ratingAfter)).toEqual([1038, 962]);
     expect(store.getAccount(a)).toMatchObject({ rating: 1038, rankedPlayed: 2 });
+    expect(store.history(a).map((h) => h.ratingDelta)).toEqual([18, null, 20]);
+    expect(store.pairCountedSince(a, b, now)).toBe(true);
+  });
 
-    // 2v2: only the players with a recent pair are skipped.
+  it('pair anti-farm window in a 2v2: only players with a recent pair are skipped', () => {
+    const store = memStore();
+    const now = T0;
+    const svc = new RewardsService(store, () => now);
     const [c, d, e, f] = ['C', 'D', 'E', 'F'].map((n) => account(store, n)) as [string, string, string, string];
     store.recordPair(c, d, now - 1000);
     const out = svc.applyMatch(input([
@@ -559,8 +567,10 @@ describe('RewardsService', () => {
     expect(out.perPlayer.map((p) => [p.playerId, p.ratingAfter])).toEqual([['c', 1000], ['d', 1000], ['e', 1020], ['f', 980]]);
     expect(store.getAccount(c)!.rankedPlayed).toBe(0);
     expect(store.getAccount(e)!.rankedPlayed).toBe(1);
-    // Every cross-team pair is recorded now.
-    for (const [x, y] of [[c, d], [c, f], [e, d], [e, f]] as const) expect(store.pairCountedSince(x, y, now)).toBe(true);
-    expect(store.pairCountedSince(c, e, 0)).toBe(false);
+    // Only the pair whose ratings both moved is recorded: c-d keeps its old time, c-f and e-d stay unrecorded.
+    expect(store.pairCountedSince(e, f, now)).toBe(true);
+    expect(store.pairCountedSince(c, d, now)).toBe(false);
+    expect(store.pairCountedSince(c, d, now - 1000)).toBe(true);
+    for (const [x, y] of [[c, f], [e, d], [c, e]] as const) expect(store.pairCountedSince(x, y, 0)).toBe(false);
   });
 });
