@@ -92,7 +92,7 @@ Entry stays frictionless. Anyone can still play instantly with just a nickname, 
 - **Already signed in:** completing Google sign-in as a different Google identity switches the browser to that identity's account (or starts its signup). With one provider there is no account linking or merging **(designer's call)**.
 - **Mid-match:** sign-in is not offered during a match. "Save progress" is available in the lobby and room screens only. Saving progress doesn't change the player's seat in a waiting room: the room member's profile is updated in place.
 - **Sign out:** clears the cookie, deletes the session row, and returns the player to the nickname screen.
-- **Delete account:** from the profile, with a typed confirmation. It deletes the account, its identities, its sessions and its stats, then signs out. In match history, other players see "deleted cat".
+- **Delete account:** from the profile, with a typed confirmation. It deletes the account, its identities, its sessions and its stats, then signs out. Other players' own history rows keep the match (history rows don't list other participants in Phase 2).
 
 ### 5.3 Ranked vs casual matches
 

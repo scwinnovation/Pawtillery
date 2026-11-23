@@ -65,7 +65,7 @@
 1. **OAuth callback with a missing, wrong or reused `state`, or an expired state cookie.** Refuse with a redirect to `/?auth_error=...` and create no session. Test in Task 4 (`callback rejects bad state`).
 2. **The same account signing in on a second device while the first is in a room.** The second device takes over the one live session for that account (same player id), so an account can never sit twice in a room or match. Test in Task 5 (`one live session per account`).
 3. **A match that ends without a result** (server shutdown, runner disposed, room closed). Nothing is written, and ratings and gold are unchanged. Test in Task 7 (`disposed runner writes nothing`).
-4. **An account deleted while it is seated in a room or match.** The player is removed and forfeits exactly like a leave. The other players' history keeps the match, with that player shown as "deleted cat". Test in Task 7 (`delete account mid-match forfeits`).
+4. **An account deleted while it is seated in a room or match.** The player is removed and forfeits exactly like a leave. The other players' own history rows keep the match. Test in Task 7 (`delete account mid-match forfeits`).
 5. **The daily gold cap across UTC midnight.** The counter resets on a new UTC day. Test in Task 2 (`daily cap resets on a new UTC day`) and Task 7 (`gold_today resets on day change`).
 
 ---
