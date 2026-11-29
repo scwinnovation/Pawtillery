@@ -1,0 +1,82 @@
+import { describe, expect, test } from 'vitest';
+import { weaponInfo, type ShotEvent, type WeaponId } from '@paw/shared';
+import {
+  DIRECT_STOP_MS, HIT_STOP_MS, SLOW_FACTOR, SLOW_LEAD_MS, findImpacts, planBends, type Impact,
+} from '../src/battle/impact-plan';
+
+const boom = (t: number, weapon: WeaponId, x = 100, y = 50): ShotEvent =>
+  ({ t, type: 'explosion', x, y, radius: 30, weapon });
+const dmg = (t: number, direct: boolean): ShotEvent =>
+  ({ t, type: 'damage', catId: 'c', amount: 10, hpAfter: 90, direct });
+
+const imp = (t: number, weapon: WeaponId, x = 0, y = 0, direct = false): Impact =>
+  ({ t, kind: 'explosion', x, y, radius: 30, weapon, ...weaponInfo(weapon), direct, index: 0 });
+
+describe('findImpacts', () => {
+  test('finds explosions and strikes with weapon, slot and direct', () => {
+    const events: ShotEvent[] = [
+      { t: 10, type: 'fire', catId: 'c' } as unknown as ShotEvent,
+      boom(500, 'cannonball', 120, 40),
+      dmg(500, true),
+      { t: 900, type: 'strike', x: 300, fromY: 10, toY: 200, weapon: 'zap' },
+      boom(1200, 'hairball-storm'),
+      dmg(1200, false),
+    ];
+    const out = findImpacts(events);
+    expect(out.map((i) => [i.kind, i.t, i.index, i.weapon, i.slot, i.direct])).toEqual([
+      ['explosion', 500, 0, 'cannonball', weaponInfo('cannonball').slot, true],
+      ['strike', 900, 1, 'zap', weaponInfo('zap').slot, false],
+      ['explosion', 1200, 2, 'hairball-storm', weaponInfo('hairball-storm').slot, false],
+    ]);
+    expect(out[0]).toMatchObject({ x: 120, y: 40, radius: 30, vehicle: weaponInfo('cannonball').vehicle });
+    expect(out[1]).toMatchObject({ x: 300, y: 10, radius: 0 });
+  });
+
+  test('a direct flag at a shared t goes to the first impact only', () => {
+    const out = findImpacts([boom(700, 'hairball'), boom(700, 'hairball'), dmg(700, true)]);
+    expect(out.map((i) => i.direct)).toEqual([true, false]);
+  });
+});
+
+describe('planBends', () => {
+  const s1 = 'cannonball';
+  const ss = 'hairball-storm';
+  const freezes = (b: ReturnType<typeof planBends>) => b.filter((x) => x.kind === 'freeze');
+  const slows = (b: ReturnType<typeof planBends>) => b.filter((x) => x.kind === 'slow');
+
+  test('freeze per slot', () => {
+    expect(weaponInfo(s1).slot).toBe('s1');
+    expect(weaponInfo(ss).slot).toBe('ss');
+    expect(planBends([imp(1000, s1)], [])).toEqual([{ kind: 'freeze', at: 1000, ms: HIT_STOP_MS.s1 }]);
+    expect(HIT_STOP_MS).toEqual({ s1: 60, s2: 80, ss: 140 });
+    expect(planBends([imp(1000, ss)], [])).toEqual([{ kind: 'freeze', at: 1000, ms: 140 }]);
+    expect(planBends([imp(1000, ss, 0, 0, true)], [])).toEqual([
+      { kind: 'freeze', at: 1000, ms: 140 + DIRECT_STOP_MS },
+    ]);
+    expect(planBends([imp(1000, ss, 0, 0, true)], [])[0]).toMatchObject({ ms: 180 });
+  });
+
+  test('dedupes freezes within 150 ms', () => {
+    const b = planBends([imp(1000, s1), imp(1100, s1), imp(1300, s1)], []);
+    expect(freezes(b).map((f) => (f as { at: number }).at)).toEqual([1000, 1300]);
+  });
+
+  test('one slow window before the first impact near an enemy', () => {
+    const near = planBends([imp(2000, s1, 100, 0)], [{ x: 0, y: 0 }]);
+    expect(slows(near)).toEqual([
+      { kind: 'slow', from: 2000 - SLOW_LEAD_MS, to: 2000, factor: SLOW_FACTOR },
+    ]);
+    expect(slows(planBends([imp(2000, s1, 200, 0)], [{ x: 0, y: 0 }]))).toEqual([]);
+    const two = planBends([imp(2000, s1, 100, 0), imp(3000, s1, 90, 0)], [{ x: 0, y: 0 }]);
+    expect(slows(two)).toHaveLength(1);
+    expect(slows(two)[0]).toMatchObject({ to: 2000 });
+  });
+
+  test('hairball storm with 8 impacts', () => {
+    const impacts = Array.from({ length: 8 }, (_, i) => imp(1000 + i * 120, ss, 10 * i, 0));
+    const b = planBends(impacts, [{ x: 0, y: 0 }]);
+    const span = 7 * 120;
+    expect(freezes(b).length).toBeLessThanOrEqual(Math.ceil(span / 150) + 1);
+    expect(slows(b).length).toBeLessThanOrEqual(1);
+  });
+});
