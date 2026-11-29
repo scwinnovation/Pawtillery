@@ -6,7 +6,7 @@ import type { CatLook, MapTheme, RankBadge, VehicleId, WeaponId } from '@paw/sha
 import { BASE_BLAST, drawBlast, type BlastStyle } from './fx/blast';
 import { drawLettering } from './fx/lettering';
 import { COAT_COLORS, SCARF_COLORS } from './palette';
-import { drawCatPortrait } from './cat';
+import { drawCatPortrait, type Expression } from './cat';
 import { drawUnit, type UnitPose } from './vehicles';
 import { drawProjectile } from './projectiles';
 import { drawStrike } from './effects';
@@ -51,8 +51,8 @@ export interface ArtKit {
    */
   drawBackground(ctx: Ctx, theme: MapTheme, cam: Cam, w: number, h: number, t: number): void;
   terrainStyle(theme: MapTheme): TerrainStyle;
-  /** The cat's head and scarf fitted to a `size`×`size` square at the current origin. */
-  drawPortrait(ctx: Ctx, look: CatLook, size: number): void;
+  /** The cat's head and scarf fitted to a `size`×`size` square at the current origin (idle face by default). */
+  drawPortrait(ctx: Ctx, look: CatLook, size: number, expression?: Expression): void;
   /**
    * The rank insignia for `badge` (the grey "?" tag when `badge.unranked`), centred on (x, y) and
    * `size` px tall. Below 28 px it drops fine detail so the silhouette reads at name-plate size.
@@ -69,6 +69,6 @@ export const art: ArtKit = {
   drawStrike,
   drawBackground,
   terrainStyle,
-  drawPortrait: (ctx, look, size) => drawCatPortrait(ctx, COAT_COLORS[look.coat], SCARF_COLORS[look.scarf], size),
+  drawPortrait: (ctx, look, size, expression) => drawCatPortrait(ctx, COAT_COLORS[look.coat], SCARF_COLORS[look.scarf], size, expression),
   drawRankBadge,
 };

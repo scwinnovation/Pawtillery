@@ -1,11 +1,12 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
-  Match, SS_INTRO_MS, type MatchConfig, type MatchResult, type MatchShotMessage, type MatchSnapshot, type PlayerProfile, type RankBadge, type RoomState,
+  Match, SS_INTRO_MS, SS_MAX, type CatState, type MatchConfig, type MatchResult, type MatchShotMessage, type MatchSnapshot, type PlayerProfile, type RankBadge, type RoomState,
   type ShotEvent, type TurnEnd,
 } from '@paw/shared';
 import { art } from '../src/art';
 import { MAX_PARTICLES } from '../src/art/fx/particles';
 import { drawRankBadge } from '../src/art/rank';
+import { CutIn } from '../src/battle/cut-in';
 import { BattleFx } from '../src/battle/fx';
 import { findImpacts, planBends } from '../src/battle/impact-plan';
 import type { SoundBoard } from '../src/audio/sfx';
@@ -1229,6 +1230,155 @@ describe('BattleScene', () => {
       const off = kickAt('off');
       expect(off.px).toBe(0);
       expect(off.push).toBe(1); // no zoom-out either
+    });
+  });
+
+  describe('SS cut-in', () => {
+    interface Internals { shotMs: number; shot: object | null; shotFrame: { projectiles: unknown[] } | null }
+    const inner = (scene: BattleScene) => scene as unknown as Internals;
+    const coatOf = (id: string) => config.players.find((p) => p.playerId === id)!.look.coat;
+    /** A real Special Shot: the shooter's gauge filled, the SS picked, fired. */
+    const fireSs = (t: ReturnType<typeof setup>) => {
+      const turn = t.match.snapshot().turn!;
+      const cats: CatState[] = t.match['cats'];
+      cats.find((c) => c.id === turn.catId)!.ss = SS_MAX;
+      const picked = t.match.selectShot(turn.catId, 'ss', Math.max(Date.now(), turn.startsAt));
+      if (!picked.ok) throw new Error(picked.error);
+      const shot = t.fire(70);
+      expect(shot.msg.slot).toBe('ss');
+      return shot;
+    };
+    /** Each cut-in draw: its age, title, and the view and phone flag it was drawn for. */
+    const watchCutIns = () => {
+      const seen: { age: number; title: string; w: number; h: number; phone: boolean }[] = [];
+      const real = CutIn.prototype.draw;
+      vi.spyOn(CutIn.prototype, 'draw').mockImplementation(function (this: CutIn, ...args) {
+        const [, w, h, age, , phone] = args;
+        seen.push({ age, title: this.title, w, h, phone });
+        real.apply(this, args);
+      });
+      return seen;
+    };
+    /** The shooter's charge and face as drawn (the pose object is reused: copy what matters). */
+    const watchShooter = (coat: string) => {
+      const seen: { charge: number; expression: string }[] = [];
+      const real = art.drawUnit;
+      vi.spyOn(art, 'drawUnit').mockImplementation((ctx, vehicle, look, pose) => {
+        if (look.coat === coat) seen.push({ charge: pose.charge, expression: pose.expression });
+        real(ctx, vehicle, look, pose);
+      });
+      return seen;
+    };
+
+    test('ss shot shows the cut-in, and the projectile launches at 500 ms', () => {
+      const cutIns = watchCutIns();
+      const portrait = vi.spyOn(art, 'drawPortrait');
+      for (const as of ['current', 'other'] as const) {
+        const t = setup(undefined, as);
+        const { msg } = fireSs(t);
+        const shooter = watchShooter(coatOf(msg.catId));
+        portrait.mockClear();
+        const t0 = performance.now();
+        t.scene.tick(t0);
+        t.scene.onShot(msg);
+        const frames: { r: number; ms: number; cutIn: number[]; flying: number; charge: number; expression: string }[] = [];
+        const titles = new Set<string>();
+        for (let r = 10; r <= 700; r += 10) {
+          cutIns.length = 0;
+          shooter.length = 0;
+          t.scene.tick(t0 + r);
+          for (const c of cutIns) titles.add(c.title);
+          const s = inner(t.scene);
+          frames.push({
+            r, ms: s.shotMs, cutIn: cutIns.map((c) => c.age), flying: s.shotFrame?.projectiles.length ?? 0,
+            charge: shooter.at(-1)!.charge, expression: shooter.at(-1)!.expression,
+          });
+        }
+        // The portrait is drawn once for the shot, never per frame.
+        expect(portrait, as).toHaveBeenCalledTimes(1);
+        for (const f of frames.filter((q) => q.r < SS_INTRO_MS)) {
+          // One cut-in draw a frame, aged on real time since the shot start.
+          expect(f.cutIn, `${as} ${f.r}`).toEqual([f.r]);
+          expect(f.flying, `${as} ${f.r}`).toBe(0);
+          // Everybody sees the shooter's charge build up, with a focused face.
+          expect(f.charge, `${as} ${f.r}`).toBeCloseTo(f.r / SS_INTRO_MS, 6);
+          expect(f.expression, `${as} ${f.r}`).toBe('focus');
+        }
+        for (const f of frames.filter((q) => q.r >= SS_INTRO_MS)) {
+          expect(f.cutIn, `${as} ${f.r}`).toEqual([]);
+          expect(f.charge, `${as} ${f.r}`).toBe(0);
+        }
+        // The projectile launches when the cut-in ends.
+        const launch = frames.find((q) => q.flying > 0)!;
+        expect(launch.r, as).toBe(SS_INTRO_MS);
+        expect(launch.expression, as).toBe('shout');
+        // The banner names the Special Shot (the box tank's).
+        expect(titles, as).toEqual(new Set(['Mega Box']));
+        vi.mocked(art.drawUnit).mockRestore();
+      }
+    });
+
+    test('joining mid-intro starts the cut-in at the elapsed age', () => {
+      const t = setup();
+      const { msg } = fireSs(t);
+      const cutIns = watchCutIns();
+      const t0 = performance.now();
+      t.scene.tick(t0);
+      t.scene.onShot({ ...msg, serverNow: Date.now() - 300 / 0.9 }); // the clock eases 10% toward an older sample
+      t.scene.tick(t0 + 10);
+      expect(cutIns).toHaveLength(1);
+      expect(cutIns[0]!.age).toBeCloseTo(310, 6);
+    });
+
+    test('joining at elapsed 600 skips the cut-in', () => {
+      const t = setup();
+      const { msg } = fireSs(t);
+      const cutIns = watchCutIns();
+      const shooter = watchShooter(coatOf(msg.catId));
+      const portrait = vi.spyOn(art, 'drawPortrait');
+      const t0 = performance.now();
+      t.scene.tick(t0);
+      t.scene.onShot({ ...msg, serverNow: Date.now() - 600 / 0.9 });
+      for (let r = 10; r <= 300; r += 10) t.scene.tick(t0 + r);
+      expect(cutIns).toEqual([]);
+      expect(portrait).not.toHaveBeenCalled();
+      expect(shooter.every((p) => p.charge === 0)).toBe(true);
+    });
+
+    test('a new turn mid-cut-in removes it', () => {
+      const t = setup();
+      const { msg, end } = fireSs(t);
+      const cutIns = watchCutIns();
+      const shooter = watchShooter(coatOf(msg.catId));
+      const t0 = performance.now();
+      t.scene.tick(t0);
+      t.scene.onShot(msg);
+      for (let r = 10; r <= 250; r += 10) t.scene.tick(t0 + r);
+      expect(cutIns.at(-1)!.age).toBe(250);
+      expect(shooter.at(-1)!.charge).toBeGreaterThan(0);
+      // The next turn has already started: the shot is fast-forwarded, the cut-in with it.
+      t.scene.onTurn({ ...end.next!, startsAt: Date.now() - 1, serverNow: Date.now() });
+      cutIns.length = 0;
+      shooter.length = 0;
+      for (let r = 260; r <= 600; r += 10) t.scene.tick(t0 + r);
+      expect(inner(t.scene).shot).toBeNull();
+      expect(cutIns).toEqual([]);
+      expect(shooter.every((p) => p.charge === 0 && p.expression !== 'focus')).toBe(true);
+    });
+
+    test('phones get the phone banner', () => {
+      const t = setup();
+      const { msg } = fireSs(t);
+      const el = t.root.querySelector<HTMLElement>('.battle')!;
+      Object.defineProperty(el, 'clientWidth', { configurable: true, value: 844 });
+      Object.defineProperty(el, 'clientHeight', { configurable: true, value: 390 });
+      window.dispatchEvent(new Event('resize'));
+      const cutIns = watchCutIns();
+      const t0 = performance.now();
+      t.scene.tick(t0);
+      t.scene.onShot(msg);
+      t.scene.tick(t0 + 100);
+      expect(cutIns[0]).toMatchObject({ w: 844, h: 390, phone: true });
     });
   });
 });

@@ -34,6 +34,7 @@ import { HANDLE_DISTANCE, aimDirection, drawGuide, drawHandle, guideSegment } fr
 import { clampCamera, fitWorldZoom, follow, MAX_ZOOM, MIN_ZOOM, screenToWorld, worldToScreen, type Camera } from './camera';
 import { ServerClock, secondsLeft } from './clock';
 import { BattleControls, type AimState } from './controls';
+import { CUT_IN_MS, CutIn, introCharge, type CutInSpot } from './cut-in';
 import { DirectDrag, type AimScreen, type DragFeedback, type DragReadout } from './drag';
 import { BattleFx, hitReaction, type HitReaction } from './fx';
 import { Hud, type HudState } from './hud';
@@ -91,6 +92,8 @@ const WARM_TINT = '#ff9d2e';
 const WARM_ALPHA = 0.06;
 /** Units are drawn while within this many world units of the view sideways (squash and knockback overhang). */
 const UNIT_CULL_X = 100;
+/** The SS cut-in's portrait bitmap (px): sharp at the desktop banner's size on 2× screens. */
+const PORTRAIT_PX = 384;
 
 export interface SceneOptions {
   /** The match is over and everything has played out. Called once. */
@@ -160,6 +163,8 @@ interface ShotRun extends Running {
   ss: boolean;
   /** The first projectile has launched (the release played, or was skipped as late). */
   released: boolean;
+  /** A Special Shot's cut-in, until it has played (real time since `start`). */
+  cutIn: CutIn | null;
 }
 
 const hashSeed = (s: string): number => {
@@ -291,6 +296,9 @@ export class BattleScene implements DragFeedback {
   private readonly groundY = (x: number, y: number): number | null => this.mirror.terrain.surfaceBelow(x, y);
   private readonly bgCam: Cam = { x: 0, y: 0, zoom: 1 };
   private readonly target = { x: 0, y: 0 };
+  private readonly spot: CutInSpot = { x: 0, y: 0, r: 0 };
+  /** The one canvas the SS cut-in's portrait is drawn into, redrawn for each Special Shot. */
+  private portrait: { canvas: HTMLCanvasElement; g: CanvasRenderingContext2D | null } | null = null;
 
   constructor(
     root: HTMLElement,
@@ -424,7 +432,7 @@ export class BattleScene implements DragFeedback {
     this.shot = {
       pb: new Playback(msg.events, msg.durationMs), start: now - elapsed, warp: new TimeWarp(ahead, msg.durationMs), impacts,
       slow: ahead.find((b): b is Extract<Bend, { kind: 'slow' }> => b.kind === 'slow') ?? null, lastMs: null, landed: false,
-      ss: msg.slot === 'ss', released: false,
+      ss: msg.slot === 'ss', released: false, cutIn: msg.slot === 'ss' && elapsed < CUT_IN_MS ? this.cutInFor(msg) : null,
     };
     for (const vehicle of new Set(impacts.map((i) => i.vehicle))) FAMILY_FX[vehicle].onShotStart?.(this.fx, impacts, this.fxNow);
     this.shooterId = msg.catId;
@@ -724,6 +732,26 @@ export class BattleScene implements DragFeedback {
     const tip = barrelTip(u, u.angle);
     const a = (u.angle * Math.PI) / 180;
     this.fx.muzzle(tip.x, tip.y, Math.atan2(-Math.sin(a), Math.cos(a) * u.facing), BARREL_W, u.firedAt, shot.ss);
+  }
+
+  /** A Special Shot's cut-in: the shooter's portrait (drawn once, into the reused canvas) and the SS name. */
+  private cutInFor(msg: MatchShotMessage): CutIn | null {
+    const u = this.byId.get(msg.catId);
+    if (!u) return null;
+    if (!this.portrait) {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = PORTRAIT_PX;
+      this.portrait = { canvas, g: canvas.getContext('2d') };
+    }
+    const { canvas, g } = this.portrait;
+    if (g) {
+      g.clearRect(0, 0, PORTRAIT_PX, PORTRAIT_PX);
+      art.drawPortrait(g, u.cat.look, PORTRAIT_PX, 'focus');
+    }
+    const launch = msg.events.find((e) => e.type === 'projectile');
+    const weapon = launch?.type === 'projectile' ? launch.weapon : VEHICLES[u.cat.vehicle].shots.ss;
+    // The banner comes in from behind the shooter, sweeping the way it fires.
+    return new CutIn(canvas, WEAPONS[weapon].name, u.cat.team, u.facing === 1 ? 'left' : 'right');
   }
 
   /** The planned impact for an explosion or strike event (matched by t, x and y). */
@@ -1108,6 +1136,9 @@ export class BattleScene implements DragFeedback {
     const me = this.mine();
     const charging = this.controls.charging;
     const charge = charging ? clamp01(this.controls.power / 100) : 0;
+    // A Special Shot's cut-in builds the shooter's charge, on every screen.
+    const shot = this.shot;
+    const intro = shot?.cutIn ? introCharge(now - shot.start) : 0;
     for (const u of this.units) {
       const tint = u.tintFrames > 0 ? BLAST_TINT : 0;
       if (u.tintFrames > 0) u.tintFrames--;
@@ -1117,8 +1148,9 @@ export class BattleScene implements DragFeedback {
       hitReaction(wnow - u.hitAt, react);
       const fired = wnow - u.firedAt;
       hullSquashAt(fired, squash);
-      // Charging is mine alone (the others see only the release).
-      const focus = charging && u === me;
+      // Charging is mine alone (the others see only the release), but an SS intro is for all.
+      const build = intro > 0 && u.cat.id === this.shooterId;
+      const focus = (charging && u === me) || build;
       pose.x = u.x + react.knock * u.knockDir - slideAt(fired) * u.facing;
       pose.y = u.y;
       pose.facing = u.facing;
@@ -1130,7 +1162,7 @@ export class BattleScene implements DragFeedback {
         : fired >= 0 && fired < SHOUT_MS ? 'shout' : focus ? 'focus' : 'idle';
       pose.squashX = react.squashX * squash[0];
       pose.squashY = react.squashY * squash[1];
-      pose.charge = focus ? charge : 0;
+      pose.charge = build ? intro : focus ? charge : 0;
       pose.tint = tint;
       g.globalAlpha = alpha;
       art.drawUnit(g, u.cat.vehicle, u.cat.look, pose);
@@ -1159,6 +1191,28 @@ export class BattleScene implements DragFeedback {
     this.drawPlates(g, wnow, rc);
     this.fx.drawScreen(g, w, hgt, rc, wnow);
     if (f) this.drawOffscreenShots(g, f, rc);
+    // Last, over everything: the readout never shows while a shot plays.
+    if (shot?.cutIn) this.drawCutIn(g, shot, shot.cutIn, now, rc);
+  }
+
+  /** The SS cut-in, aged on real time since the shot start; dropped once it has played. */
+  private drawCutIn(g: CanvasRenderingContext2D, shot: ShotRun, cut: CutIn, now: number, cam: Camera): void {
+    const age = now - shot.start;
+    if (age >= CUT_IN_MS) {
+      shot.cutIn = null;
+      return;
+    }
+    const u = this.shooterId ? this.byId.get(this.shooterId) : undefined;
+    const w = this.viewW;
+    const hgt = this.viewH;
+    const spot = this.spot;
+    if (u) {
+      // The shooter's body on screen (around the middle of the drawn unit).
+      spot.x = (u.x - cam.x) * cam.zoom + w / 2;
+      spot.y = (u.y + UNIT_VISUAL_TOP / 2 - cam.y) * cam.zoom + hgt / 2;
+      spot.r = -UNIT_VISUAL_TOP * 0.75 * cam.zoom;
+    }
+    cut.draw(g, w, hgt, age, MOTION[this.motion], isPhoneView(w, hgt), u ? spot : null);
   }
 
   private unitAlpha(u: UnitView, now: number): number {

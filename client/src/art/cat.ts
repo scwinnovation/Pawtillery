@@ -248,11 +248,11 @@ function spiralEye(ctx: Ctx, cx: number, cy: number, spin: number, dir: 1 | -1):
 const PORTRAIT_BOX = { x: -56, y: -158, size: 112 };
 
 /** Draws the head (with scarf) fitted into a `size`×`size` square at the current origin. */
-export function drawCatPortrait(ctx: Ctx, c: CatColors, scarf: string, size: number): void {
+export function drawCatPortrait(ctx: Ctx, c: CatColors, scarf: string, size: number, expression: Expression = 'idle'): void {
   ctx.save();
   const k = size / PORTRAIT_BOX.size;
   ctx.scale(k, k);
   ctx.translate(-PORTRAIT_BOX.x, -PORTRAIT_BOX.y);
-  drawCatHead(ctx, c, scarf, { blink: false, expression: 'idle', t: 0 });
+  drawCatHead(ctx, c, scarf, { blink: false, expression, t: 0 });
   ctx.restore();
 }
