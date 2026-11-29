@@ -1,9 +1,11 @@
 /**
- * Touch controls, "drag to aim" (spec 5.10): on the battlefield a touch within 70 px of the
- * yellow aim handle drags the aim (a second finger turns that into a pinch); anywhere else one
- * finger pans and two fingers pinch-zoom.
- * HUD buttons: ◀ ▶ walk while held, FIRE charges while held and fires on release, S1/S2/SS and
- * the item bar are taps (these work with a mouse too).
+ * Touch controls, "drag to aim" (spec 5.10) and "drag to fire": on the battlefield a touch within
+ * 70 px of the yellow aim handle drags the aim (a second finger turns that into a pinch); else, on
+ * my turn, a touch within 60 px of my cat starts a slingshot pull (release fires; a second finger
+ * cancels it and pinches); anywhere else one finger pans and two fingers pinch-zoom.
+ * HUD: ◀ ▶ walk while held, FIRE charges while held and fires on release, dragging the power bar
+ * sets the power and fires on release, S1/S2/SS and the item bar are taps (all of these work with
+ * a mouse too).
  *
  * Every HUD control is handled by one delegated listener per event type on the HUD root, so
  * buttons the HUD rebuilds (the item bar) need no rewiring. Mouse pointers on the battlefield
@@ -12,6 +14,8 @@
 import type { ShotSlot, Vec2 } from '@paw/shared';
 import { HANDLE_GRAB_PX, angleFromDrag } from './aim';
 import type { InputSink } from './controls';
+import { DirectDrag, onMyCat } from './drag';
+import { barPower } from './pull';
 
 /**
  * Where the aim is on screen (CSS px from the canvas's top-left): the barrel pivot, the handle,
@@ -24,7 +28,7 @@ export interface DragReadout { kind: 'pull' | 'bar'; pointer: Vec2; angle: numbe
 /** Where the readout goes; null clears it. */
 export interface DragFeedback { show(r: DragReadout | null): void }
 
-type Hold = { kind: 'walk'; el: HTMLElement } | { kind: 'fire'; el: HTMLElement };
+type Hold = { kind: 'walk' | 'fire' | 'bar'; el: HTMLElement };
 
 const dist = (a: Vec2, b: Vec2): number => Math.hypot(a.x - b.x, a.y - b.y);
 const mid = (a: Vec2, b: Vec2): Vec2 => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
@@ -42,13 +46,21 @@ export function installTouch(
   canvas: HTMLCanvasElement,
   hudRoot: HTMLElement,
   getAim: () => AimScreen | null,
+  feedback: DragFeedback,
+  now: () => number = () => performance.now(),
 ): () => void {
+  /** The slingshot pull or the power-bar drag (one at a time). */
+  const drag = new DirectDrag(sink, feedback, getAim, now);
+
   // ---- the battlefield ----
   /** Fingers down for panning and pinching, by pointer id. */
   const fingers = new Map<number, Vec2>();
   /** The finger on the aim handle, and where it is. */
   let aimId: number | null = null;
   let aimAt: Vec2 = { x: 0, y: 0 };
+  /** The finger pulling from my cat, and where it is. */
+  let pullId: number | null = null;
+  let pullAt: Vec2 = { x: 0, y: 0 };
 
   const at = (e: PointerEvent): Vec2 => {
     const r = canvas.getBoundingClientRect();
@@ -70,12 +82,24 @@ export function installTouch(
       // A second finger: that was the start of a pinch near my cat, not an aim.
       fingers.set(aimId, aimAt);
       aimId = null;
+    } else if (pullId !== null) {
+      // A second finger: no shot; the two pinch.
+      drag.cancel();
+      fingers.set(pullId, pullAt);
+      pullId = null;
     } else if (fingers.size === 0) {
       const aim = getAim();
       if (aim && dist(p, aim.handle) <= HANDLE_GRAB_PX) {
         // Grabbed; the aim follows once the finger moves.
         aimId = e.pointerId;
         aimAt = p;
+        capture(canvas, e.pointerId);
+        return;
+      }
+      if (onMyCat(p, aim) && drag.start('pull')) {
+        // Pulled back from my cat; the aim and power follow once the finger moves.
+        pullId = e.pointerId;
+        pullAt = p;
         capture(canvas, e.pointerId);
         return;
       }
@@ -91,6 +115,12 @@ export function installTouch(
     if (e.pointerId === aimId) {
       aimAt = p;
       return dragAim(p);
+    }
+    if (e.pointerId === pullId) {
+      pullAt = p;
+      // The turn ended: cancelled; the finger does nothing more until it lifts.
+      if (!drag.pullTo(p)) pullId = null;
+      return;
     }
     const last = fingers.get(e.pointerId);
     if (!last) return;
@@ -110,10 +140,24 @@ export function installTouch(
     if (before.d > 0 && d > 0 && d !== before.d) sink.zoom(d / before.d, m);
   };
 
+  const endPull = (e: PointerEvent, cancelled: boolean) => {
+    if (e.pointerId !== pullId) return;
+    pullId = null;
+    if (cancelled) drag.cancel();
+    else drag.release();
+  };
   const onUp = (e: PointerEvent) => {
     if (e.pointerId === aimId) aimId = null;
+    endPull(e, false);
     fingers.delete(e.pointerId);
   };
+  const onCancel = (e: PointerEvent) => {
+    if (e.pointerId === aimId) aimId = null;
+    endPull(e, true);
+    fingers.delete(e.pointerId);
+  };
+  // Capture lost without an up: the pull may not stay held.
+  const onLostCapture = (e: PointerEvent) => endPull(e, true);
 
   // ---- the HUD ----
   const holds = new Map<number, Hold>();
@@ -124,13 +168,26 @@ export function installTouch(
     holds.delete(e.pointerId);
     hold.el.classList.remove('held');
     if (hold.kind === 'walk') sink.move(0);
-    else if (cancelled) sink.chargeCancel();
+    else if (hold.kind === 'bar') {
+      if (cancelled) drag.cancel();
+      else drag.release();
+    } else if (cancelled) sink.chargeCancel();
     else sink.chargeRelease();
   };
 
   const onHudDown = (e: PointerEvent) => {
-    const el = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-walk], [data-fire]') : null;
+    const el = e.target instanceof Element
+      ? e.target.closest<HTMLElement>('[data-walk], [data-fire], [data-power-bar]')
+      : null;
     if (!el || holds.has(e.pointerId)) return;
+    if (el.dataset.powerBar !== undefined) {
+      // My turn only, and not during a pull; the power follows once the pointer moves.
+      if (!drag.start('bar')) return;
+      e.preventDefault();
+      capture(el, e.pointerId);
+      holds.set(e.pointerId, { kind: 'bar', el });
+      return;
+    }
     e.preventDefault(); // no focus, no emulated mouse events
     capture(el, e.pointerId);
     el.classList.add('held');
@@ -141,6 +198,14 @@ export function installTouch(
       holds.set(e.pointerId, { kind: 'fire', el });
       sink.chargeStart();
     }
+  };
+  const onHudMove = (e: PointerEvent) => {
+    const hold = holds.get(e.pointerId);
+    if (hold?.kind !== 'bar') return;
+    const r = hold.el.getBoundingClientRect();
+    if (r.width <= 0) return;
+    // The turn ended: cancelled; the pointer does nothing more until it lifts.
+    if (!drag.barTo(barPower(e.clientX, r.left, r.width), at(e))) holds.delete(e.pointerId);
   };
   const onHudUp = (e: PointerEvent) => release(e, false);
   const onHudCancel = (e: PointerEvent) => release(e, true);
@@ -161,9 +226,11 @@ export function installTouch(
     [canvas, 'pointerdown', onDown as EventListener],
     [canvas, 'pointermove', onMove as EventListener],
     [canvas, 'pointerup', onUp as EventListener],
-    [canvas, 'pointercancel', onUp as EventListener],
+    [canvas, 'pointercancel', onCancel as EventListener],
+    [canvas, 'lostpointercapture', onLostCapture as EventListener],
     [canvas, 'contextmenu', noMenu],
     [hudRoot, 'pointerdown', onHudDown as EventListener],
+    [hudRoot, 'pointermove', onHudMove as EventListener],
     [hudRoot, 'pointerup', onHudUp as EventListener],
     [hudRoot, 'pointercancel', onHudCancel as EventListener],
     // Capture lost without an up (the button was removed): nothing may stay held.
@@ -178,5 +245,7 @@ export function installTouch(
     holds.clear();
     fingers.clear();
     aimId = null;
+    pullId = null;
+    drag.cancel();
   };
 }

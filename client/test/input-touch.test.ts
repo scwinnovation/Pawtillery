@@ -4,6 +4,7 @@ import type { AimState, InputSink } from '../src/battle/controls';
 import { Hud, type HudState } from '../src/battle/hud';
 import { angleFromDrag } from '../src/battle/aim';
 import { installTouch, type AimScreen } from '../src/battle/input-touch';
+import { pullToShot } from '../src/battle/pull';
 import { pointer } from './pointer';
 
 function fakeSink() {
@@ -38,6 +39,8 @@ let sink: ReturnType<typeof fakeSink>;
 let canvas: HTMLCanvasElement;
 let hud: Hud;
 let aimScreen: AimScreen | null;
+let feedback: { show: ReturnType<typeof vi.fn> };
+let clock: number;
 let off: () => void;
 
 beforeEach(() => {
@@ -50,7 +53,9 @@ beforeEach(() => {
   sink = fakeSink();
   // Pivot at (200, 300); the handle 50 px out at 45°.
   aimScreen = { pivot: { x: 200, y: 300 }, handle: { x: 235, y: 265 }, body: { x: 200, y: 300 } };
-  off = installTouch(sink, canvas, hud.el, () => aimScreen);
+  feedback = { show: vi.fn() };
+  clock = 0;
+  off = installTouch(sink, canvas, hud.el, () => aimScreen, feedback, () => clock);
 });
 
 afterEach(() => {
@@ -198,5 +203,315 @@ describe('installTouch: the HUD buttons', () => {
     expect(sink.chargeStart).not.toHaveBeenCalled();
     expect(sink.selectShot).not.toHaveBeenCalled();
     expect(sink.pan).not.toHaveBeenCalled();
+  });
+});
+
+// On my cat (35 px from the body) but 85 px from the handle, so a press here starts a pull.
+const CAT = { x: 175, y: 325 };
+const PIVOT = { x: 200, y: 300 };
+const shotAt = (x: number, y: number, pivot = PIVOT) => pullToShot(pivot, { x, y }, 1, 10, 80)!;
+const at = (t: number, fn: () => void) => { clock = t; fn(); };
+
+describe('installTouch: the slingshot pull', () => {
+  test('pull from the cat fires once at the lift-off sample', () => {
+    on(canvas, 'pointerdown', CAT.x, CAT.y);
+    at(0, () => on(canvas, 'pointermove', 170, 330));
+    at(50, () => on(canvas, 'pointermove', 130, 370));
+    at(100, () => on(canvas, 'pointermove', 60, 370));
+    at(120, () => on(canvas, 'pointerup', 60, 370));
+    const sample = shotAt(130, 370);
+    const last = shotAt(60, 370);
+    expect(sample.angle).not.toBe(last.angle);
+    expect(sink.powerHold.mock.calls).toEqual([[shotAt(170, 330).power], [sample.power], [last.power]]);
+    expect(sink.fireAt.mock.calls).toEqual([[sample.power]]);
+    expect(sink.setAngle).toHaveBeenLastCalledWith(sample.angle);
+    expect(sink.setAngle.mock.invocationCallOrder.at(-1)!).toBeLessThan(sink.fireAt.mock.invocationCallOrder[0]!);
+    expect(sink.holdCancel).not.toHaveBeenCalled();
+    expect(sink.pan).not.toHaveBeenCalled();
+    on(canvas, 'pointermove', 0, 0);
+    expect(sink.powerHold).toHaveBeenCalledTimes(3);
+  });
+
+  test('a pull fired after flipping uses the sample\'s facing', () => {
+    on(canvas, 'pointerdown', CAT.x, CAT.y);
+    // Pulled down-right: the shot flies up-left.
+    at(0, () => on(canvas, 'pointermove', 300, 400));
+    expect(sink.face).toHaveBeenLastCalledWith(-1);
+    at(100, () => on(canvas, 'pointerup', 300, 400));
+    const want = pullToShot(PIVOT, { x: 300, y: 400 }, 1, 10, 80)!;
+    expect(want.facing).toBe(-1);
+    expect(sink.setAngle).toHaveBeenLastCalledWith(want.angle);
+    expect(sink.fireAt.mock.calls).toEqual([[want.power]]);
+  });
+
+  test('release in the dead zone cancels', () => {
+    on(canvas, 'pointerdown', CAT.x, CAT.y);
+    at(0, () => on(canvas, 'pointermove', 100, 400));
+    at(100, () => on(canvas, 'pointermove', 210, 310)); // 14 px from the pivot
+    expect(sink.powerHold).toHaveBeenLastCalledWith(0);
+    expect(sink.setAngle).toHaveBeenCalledTimes(1); // the dead zone leaves the aim alone
+    at(200, () => on(canvas, 'pointerup', 210, 310));
+    expect(sink.holdCancel).toHaveBeenCalledTimes(1);
+    expect(sink.fireAt).not.toHaveBeenCalled();
+  });
+
+  test('release at exactly the dead-zone edge (power 0) cancels', () => {
+    on(canvas, 'pointerdown', CAT.x, CAT.y);
+    at(0, () => on(canvas, 'pointermove', 200, 324)); // 24 px: a shot at power 0
+    expect(shotAt(200, 324).power).toBe(0);
+    at(100, () => on(canvas, 'pointerup', 200, 324));
+    expect(sink.holdCancel).toHaveBeenCalledTimes(1);
+    expect(sink.fireAt).not.toHaveBeenCalled();
+  });
+
+  test('tap on the cat does not fire or pan', () => {
+    on(canvas, 'pointerdown', CAT.x, CAT.y);
+    at(200, () => on(canvas, 'pointerup', CAT.x, CAT.y));
+    expect(sink.fireAt).not.toHaveBeenCalled();
+    expect(sink.pan).not.toHaveBeenCalled();
+    expect(sink.setAngle).not.toHaveBeenCalled();
+    expect(sink.holdCancel).toHaveBeenCalledTimes(1);
+    expect(feedback.show).toHaveBeenLastCalledWith(null);
+  });
+
+  test('press off the cat pans as before', () => {
+    on(canvas, 'pointerdown', 120, 380); // 113 px from the body
+    on(canvas, 'pointermove', 110, 390);
+    on(canvas, 'pointerup', 110, 390);
+    expect(sink.pan.mock.calls).toEqual([[-10, 10]]);
+    expect(sink.powerHold).not.toHaveBeenCalled();
+    expect(sink.fireAt).not.toHaveBeenCalled();
+    expect(sink.holdCancel).not.toHaveBeenCalled();
+  });
+
+  test('handle wins over the body where both are in range', () => {
+    on(canvas, 'pointerdown', 225, 275); // 14 px from the handle, 35 px from the body
+    on(canvas, 'pointermove', 260, 200);
+    const want = angleFromDrag(PIVOT, { x: 260, y: 200 }, 1, 10, 80);
+    expect(sink.setAngle).toHaveBeenLastCalledWith(want.angle);
+    on(canvas, 'pointerup', 260, 200);
+    expect(sink.powerHold).not.toHaveBeenCalled();
+    expect(sink.fireAt).not.toHaveBeenCalled();
+    expect(feedback.show).not.toHaveBeenCalled();
+  });
+
+  test('second finger cancels the pull and pinches', () => {
+    on(canvas, 'pointerdown', CAT.x, CAT.y, 1);
+    at(0, () => on(canvas, 'pointermove', 100, 400, 1));
+    at(100, () => on(canvas, 'pointerdown', 400, 400, 2));
+    expect(sink.holdCancel).toHaveBeenCalledTimes(1);
+    expect(feedback.show).toHaveBeenLastCalledWith(null);
+    on(canvas, 'pointermove', 500, 400, 2); // 300 → 400 px apart
+    expect(sink.zoom.mock.calls[0]![0]).toBeCloseTo(4 / 3);
+    on(canvas, 'pointermove', 90, 400, 1);
+    at(200, () => on(canvas, 'pointerup', 90, 400, 1));
+    on(canvas, 'pointerup', 500, 400, 2);
+    expect(sink.setAngle).toHaveBeenCalledTimes(1);
+    expect(sink.fireAt).not.toHaveBeenCalled();
+    expect(sink.holdCancel).toHaveBeenCalledTimes(1);
+  });
+
+  test('turn ending mid-pull cancels on the next move', () => {
+    on(canvas, 'pointerdown', CAT.x, CAT.y);
+    at(0, () => on(canvas, 'pointermove', 100, 400));
+    sink.myTurn.mockReturnValue(false);
+    at(100, () => on(canvas, 'pointermove', 90, 410));
+    expect(sink.holdCancel).toHaveBeenCalledTimes(1);
+    expect(feedback.show).toHaveBeenLastCalledWith(null);
+    expect(sink.powerHold).toHaveBeenCalledTimes(1);
+    at(200, () => on(canvas, 'pointerup', 90, 410));
+    expect(sink.fireAt).not.toHaveBeenCalled();
+    expect(sink.holdCancel).toHaveBeenCalledTimes(1);
+    expect(sink.pan).not.toHaveBeenCalled();
+  });
+
+  test('turn ending with no move since cancels on release', () => {
+    on(canvas, 'pointerdown', CAT.x, CAT.y);
+    at(0, () => on(canvas, 'pointermove', 100, 400));
+    sink.myTurn.mockReturnValue(false);
+    at(200, () => on(canvas, 'pointerup', 100, 400));
+    expect(sink.fireAt).not.toHaveBeenCalled();
+    expect(sink.holdCancel).toHaveBeenCalledTimes(1);
+    expect(feedback.show).toHaveBeenLastCalledWith(null);
+  });
+
+  test('pointercancel and lost capture mid-pull cancel', () => {
+    for (const type of ['pointercancel', 'lostpointercapture']) {
+      on(canvas, 'pointerdown', CAT.x, CAT.y);
+      at(0, () => on(canvas, 'pointermove', 100, 400));
+      at(200, () => on(canvas, type, 100, 400));
+      on(canvas, 'pointerup', 100, 400);
+    }
+    expect(sink.fireAt).not.toHaveBeenCalled();
+    expect(sink.holdCancel).toHaveBeenCalledTimes(2);
+    expect(feedback.show).toHaveBeenLastCalledWith(null);
+  });
+
+  test('uninstalling mid-pull cancels it', () => {
+    on(canvas, 'pointerdown', CAT.x, CAT.y);
+    at(0, () => on(canvas, 'pointermove', 100, 400));
+    off();
+    expect(sink.holdCancel).toHaveBeenCalledTimes(1);
+    expect(feedback.show).toHaveBeenLastCalledWith(null);
+  });
+
+  test('not my turn: pressing the cat pans', () => {
+    sink.myTurn.mockReturnValue(false);
+    on(canvas, 'pointerdown', CAT.x, CAT.y);
+    on(canvas, 'pointermove', CAT.x + 5, CAT.y);
+    on(canvas, 'pointerup', CAT.x + 5, CAT.y);
+    expect(sink.pan).toHaveBeenCalledWith(5, 0);
+    expect(sink.powerHold).not.toHaveBeenCalled();
+    expect(sink.fireAt).not.toHaveBeenCalled();
+    expect(sink.holdCancel).not.toHaveBeenCalled();
+  });
+
+  test('readout shown during the drag and cleared after', () => {
+    on(canvas, 'pointerdown', CAT.x, CAT.y);
+    at(0, () => on(canvas, 'pointermove', 100, 400));
+    const s = shotAt(100, 400);
+    expect(feedback.show).toHaveBeenLastCalledWith({ kind: 'pull', pointer: { x: 100, y: 400 }, angle: s.angle, power: s.power });
+    at(10, () => on(canvas, 'pointermove', 210, 310)); // the dead zone: the aim stays, power 0
+    expect(feedback.show).toHaveBeenLastCalledWith({ kind: 'pull', pointer: { x: 210, y: 310 }, angle: s.angle, power: 0 });
+    at(100, () => on(canvas, 'pointerup', 210, 310));
+    expect(feedback.show).toHaveBeenLastCalledWith(null);
+    expect(feedback.show).toHaveBeenCalledTimes(3);
+  });
+
+  test('holding a walk button does not cancel a pull', () => {
+    const left = q('[data-walk="-1"]');
+    on(left, 'pointerdown', 0, 0, 3);
+    on(canvas, 'pointerdown', CAT.x, CAT.y, 1);
+    at(0, () => on(canvas, 'pointermove', 100, 400, 1));
+    on(left, 'pointermove', 2, 0, 3);
+    at(100, () => on(canvas, 'pointermove', 90, 410, 1));
+    on(left, 'pointerup', 2, 0, 3);
+    on(left, 'pointerdown', 0, 0, 4); // pressed again mid-pull
+    at(200, () => on(canvas, 'pointerup', 90, 410, 1));
+    expect(sink.move.mock.calls).toEqual([[-1], [0], [-1]]);
+    expect(sink.holdCancel).not.toHaveBeenCalled();
+    expect(sink.zoom).not.toHaveBeenCalled();
+    expect(sink.fireAt.mock.calls).toEqual([[shotAt(90, 410).power]]);
+  });
+
+  test('the pull follows the cat while it walks', () => {
+    on(canvas, 'pointerdown', CAT.x, CAT.y);
+    at(0, () => on(canvas, 'pointermove', 100, 400));
+    const moved = { x: 160, y: 300 };
+    aimScreen = { pivot: moved, handle: { x: 195, y: 265 }, body: moved };
+    at(10, () => on(canvas, 'pointermove', 100, 360));
+    const want = shotAt(100, 360, moved);
+    expect(want.angle).not.toBe(shotAt(100, 360).angle);
+    expect(sink.setAngle).toHaveBeenLastCalledWith(want.angle);
+    expect(sink.powerHold).toHaveBeenLastCalledWith(want.power);
+  });
+});
+
+describe('installTouch: the power bar', () => {
+  let bar: HTMLElement;
+  beforeEach(() => {
+    bar = q<HTMLElement>('[data-power-bar]');
+    vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue(
+      { left: 100, width: 200, top: 500, height: 10, right: 300, bottom: 510, x: 100, y: 500, toJSON: () => ({}) } as DOMRect,
+    );
+  });
+
+  const dragBar = (kind: 'touch' | 'mouse') => {
+    on(bar, 'pointerdown', 150, 505, 5, kind);
+    at(0, () => on(bar, 'pointermove', 150, 505, 5, kind));
+    at(50, () => on(bar, 'pointermove', 200, 505, 5, kind));
+    at(100, () => on(bar, 'pointermove', 260, 505, 5, kind));
+    at(120, () => on(bar, 'pointerup', 260, 505, 5, kind));
+  };
+
+  test('power bar drag keeps the angle and fires', () => {
+    dragBar('touch');
+    expect(sink.powerHold.mock.calls).toEqual([[25], [50], [80]]);
+    expect(sink.fireAt.mock.calls).toEqual([[50]]);
+    expect(sink.setAngle).not.toHaveBeenCalled();
+    expect(sink.face).not.toHaveBeenCalled();
+    expect(sink.holdCancel).not.toHaveBeenCalled();
+  });
+
+  test('mouse on the power bar works too', () => {
+    dragBar('mouse');
+    expect(sink.fireAt.mock.calls).toEqual([[50]]);
+    expect(sink.setAngle).not.toHaveBeenCalled();
+  });
+
+  test('power bar drags past the ends clamp', () => {
+    on(bar, 'pointerdown', 150, 505, 5);
+    at(0, () => on(bar, 'pointermove', 400, 505, 5));
+    expect(sink.powerHold).toHaveBeenLastCalledWith(100);
+    at(10, () => on(bar, 'pointermove', 20, 505, 5));
+    expect(sink.powerHold).toHaveBeenLastCalledWith(0);
+  });
+
+  test('power bar release below 2 cancels', () => {
+    on(bar, 'pointerdown', 150, 505, 5);
+    at(0, () => on(bar, 'pointermove', 102, 505, 5)); // power 1
+    at(100, () => on(bar, 'pointerup', 102, 505, 5));
+    expect(sink.fireAt).not.toHaveBeenCalled();
+    expect(sink.holdCancel).toHaveBeenCalledTimes(1);
+    expect(feedback.show).toHaveBeenLastCalledWith(null);
+  });
+
+  test('a tap on the power bar does not fire', () => {
+    on(bar, 'pointerdown', 250, 505, 5);
+    at(100, () => on(bar, 'pointerup', 250, 505, 5));
+    expect(sink.fireAt).not.toHaveBeenCalled();
+    expect(sink.holdCancel).toHaveBeenCalledTimes(1);
+  });
+
+  test('pointercancel and lost capture cancel the bar drag', () => {
+    for (const type of ['pointercancel', 'lostpointercapture']) {
+      on(bar, 'pointerdown', 150, 505, 5);
+      at(0, () => on(bar, 'pointermove', 250, 505, 5));
+      at(100, () => on(bar, 'pointermove', 250, 505, 5));
+      at(200, () => on(bar, type, 250, 505, 5));
+    }
+    expect(sink.fireAt).not.toHaveBeenCalled();
+    expect(sink.holdCancel).toHaveBeenCalledTimes(2);
+  });
+
+  test('not my turn: pressing the bar does nothing', () => {
+    sink.myTurn.mockReturnValue(false);
+    on(bar, 'pointerdown', 150, 505, 5);
+    at(0, () => on(bar, 'pointermove', 250, 505, 5));
+    at(100, () => on(bar, 'pointerup', 250, 505, 5));
+    expect(sink.powerHold).not.toHaveBeenCalled();
+    expect(sink.fireAt).not.toHaveBeenCalled();
+    expect(sink.holdCancel).not.toHaveBeenCalled();
+    expect(feedback.show).not.toHaveBeenCalled();
+  });
+
+  test('turn ending mid-drag cancels the bar drag', () => {
+    on(bar, 'pointerdown', 150, 505, 5);
+    at(0, () => on(bar, 'pointermove', 250, 505, 5));
+    sink.myTurn.mockReturnValue(false);
+    at(100, () => on(bar, 'pointermove', 260, 505, 5));
+    at(200, () => on(bar, 'pointerup', 260, 505, 5));
+    expect(sink.powerHold).toHaveBeenCalledTimes(1);
+    expect(sink.fireAt).not.toHaveBeenCalled();
+    expect(sink.holdCancel).toHaveBeenCalledTimes(1);
+    expect(feedback.show).toHaveBeenLastCalledWith(null);
+  });
+
+  test('the bar readout is shown at the pointer and cleared after', () => {
+    on(bar, 'pointerdown', 150, 505, 5);
+    at(0, () => on(bar, 'pointermove', 250, 505, 5));
+    expect(feedback.show).toHaveBeenLastCalledWith({ kind: 'bar', pointer: { x: 250, y: 505 }, angle: 45, power: 75 });
+    at(100, () => on(bar, 'pointerup', 250, 505, 5));
+    expect(feedback.show).toHaveBeenLastCalledWith(null);
+  });
+
+  test('a pull cannot start during a bar drag (one direct drag at a time)', () => {
+    on(bar, 'pointerdown', 150, 505, 5);
+    at(0, () => on(bar, 'pointermove', 250, 505, 5));
+    on(canvas, 'pointerdown', CAT.x, CAT.y, 1);
+    on(canvas, 'pointermove', CAT.x + 5, CAT.y, 1);
+    expect(sink.pan).toHaveBeenCalledWith(5, 0);
+    at(100, () => on(bar, 'pointerup', 250, 505, 5));
+    expect(sink.fireAt.mock.calls).toEqual([[75]]);
   });
 });

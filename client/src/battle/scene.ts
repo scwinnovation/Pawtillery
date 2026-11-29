@@ -296,7 +296,7 @@ export class BattleScene implements DragFeedback {
     }, this.perfNow);
     this.s.add(() => this.controls.dispose());
     this.s.add(installKeyboard(this.controls, window));
-    this.s.add(installTouch(this.controls, this.canvas, this.hud.el, () => this.aimScreen(this.cam)));
+    this.s.add(installTouch(this.controls, this.canvas, this.hud.el, () => this.aimScreen(this.cam), this.feedback));
 
     this.resize();
     this.s.on(window, 'resize', () => this.resize());
