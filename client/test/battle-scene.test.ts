@@ -972,6 +972,8 @@ describe('BattleScene', () => {
       expect(fx.particles.count).toBeGreaterThan(0);
       poses.length = 0;
       scene.tick(t0 + 5300); // the tab was hidden for 5 s
+      // The warp did not stall: presentation has caught up with real time.
+      expect(inner(scene).shotMs).toBeCloseTo(5300, 3);
       expect(fx.particles.count).toBeLessThanOrEqual(MAX_PARTICLES);
       expect(fx.lettering).toBeNull();
       for (const u of inner(scene).units) expect(Number.isFinite(u.x) && Number.isFinite(u.y)).toBe(true);
@@ -981,19 +983,26 @@ describe('BattleScene', () => {
       expect(fx.particles.count).toBeLessThanOrEqual(MAX_PARTICLES);
     });
 
-    test('joining mid-shot (elapsed 1500 ms) starts the warp at the right presentation time', () => {
+    test('joining mid-shot starts the warp at the right presentation time: bends behind the join are not applied', () => {
       const { scene, fire } = setup();
       const { msg } = fire(70);
-      expect(msg.durationMs).toBeGreaterThan(1700);
+      const boom = msg.events.find((e) => e.type === 'explosion')!;
+      // Join 100 ms after the impact: had its freeze (and the catch-up after it) been kept, the
+      // presentation would still lag real time here.
+      const freeze = planBends(findImpacts(msg.events), []).find((b) => b.kind === 'freeze' && b.at === boom.t);
+      expect(freeze).toBeDefined();
+      const joinAt = boom.t + 100;
+      expect(msg.durationMs - 150).toBeGreaterThan(joinAt);
       const apply = vi.spyOn(TerrainLayer.prototype, 'apply');
       const t0 = performance.now();
       scene.tick(t0);
-      scene.onShot({ ...msg, serverNow: elapsedAt(1500) });
+      scene.onShot({ ...msg, serverNow: elapsedAt(joinAt) });
       scene.tick(t0);
-      // Bends behind the join point are not replayed: presentation starts at real time.
-      expect(inner(scene).shotMs).toBeCloseTo(1500, 3);
-      expect(apply).toHaveBeenCalledTimes(msg.events.filter((e) => e.type === 'terrain' && e.t <= 1500).length);
-      scene.tick(t0 + msg.durationMs - 1500 - 150);
+      expect(inner(scene).shotMs).toBeCloseTo(joinAt, 3);
+      expect(apply).toHaveBeenCalledTimes(msg.events.filter((e) => e.type === 'terrain' && e.t <= joinAt).length);
+      scene.tick(t0 + 20);
+      expect(inner(scene).shotMs).toBeCloseTo(joinAt + 20, 3); // no held time to catch up
+      scene.tick(t0 + msg.durationMs - joinAt - 150);
       expect(inner(scene).shotMs).toBeCloseTo(msg.durationMs - 150, 3);
     });
 
