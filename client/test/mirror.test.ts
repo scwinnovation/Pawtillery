@@ -10,9 +10,9 @@ const config = (seed: number): MatchConfig => ({
   seed,
   mode: 'teamDeathmatch',
   players: [
-    { playerId: 'p1', nickname: 'Mochi', team: 'A', vehicle: 'crate-tank', look: { coat: 'orange', scarf: 'red' }, items: [...items] },
-    { playerId: 'p2', nickname: 'Tofu', team: 'B', vehicle: 'salad-slinger', look: { coat: 'grey', scarf: 'blue' }, items: [...items] },
-    { playerId: 'p3', nickname: 'Miso', team: 'A', vehicle: 'pod-launcher', look: { coat: 'cream', scarf: 'green' }, items: [] },
+    { playerId: 'p1', nickname: 'Mochi', team: 'A', vehicle: 'crate-tank', look: { character: 'tomato' }, items: [...items] },
+    { playerId: 'p2', nickname: 'Tofu', team: 'B', vehicle: 'salad-slinger', look: { character: 'avocado' }, items: [...items] },
+    { playerId: 'p3', nickname: 'Miso', team: 'A', vehicle: 'pod-launcher', look: { character: 'mushroom' }, items: [] },
   ],
 });
 

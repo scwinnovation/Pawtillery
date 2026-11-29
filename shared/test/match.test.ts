@@ -8,7 +8,7 @@ import { ofType } from './shot-helpers';
 
 const player = (playerId: string, team: 'A' | 'B', over: Partial<MatchPlayerConfig> = {}): MatchPlayerConfig => ({
   playerId, nickname: `cat_${playerId}`, team, vehicle: 'crate-tank',
-  look: { coat: 'orange', scarf: 'red' },
+  look: { character: 'tomato' },
   items: ['double-shot', 'herb-heal', 'power-spice', 'teleport'],
   ...over,
 });

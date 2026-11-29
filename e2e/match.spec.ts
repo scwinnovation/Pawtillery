@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { E2E_MAP } from '@game/shared';
-import { playToTheEnd, type Player } from './helpers';
+import { E2E_MAP, type CharacterId } from '@game/shared';
+import { pickCharacter, playToTheEnd, type Player } from './helpers';
 
 /**
  * Two real browsers play a whole 1v1 through the UI: nickname, lobby, room, battle, results.
@@ -11,19 +11,20 @@ import { playToTheEnd, type Player } from './helpers';
 /** A phone in landscape: at its default zoom the aim handle sits on the unit. */
 const PHONE = { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true };
 
-async function enterLobby(browser: Browser, nickname: string, phone = false): Promise<Page> {
+async function enterLobby(browser: Browser, nickname: string, character: CharacterId, phone = false): Promise<Page> {
   const page = await (await browser.newContext(phone ? PHONE : {})).newPage();
   // The query flag lets the room form offer the e2e map (the server only accepts it in e2e mode).
   await page.goto('/?e2e');
   await page.locator('#nickname').fill(nickname);
+  await pickCharacter(page, character, 'Play!');
   await page.getByRole('button', { name: 'Play!' }).click();
   await expect(page.locator('.lobby-screen')).toBeVisible();
   return page;
 }
 
 test('two browsers play a 1v1 to the end', async ({ browser }) => {
-  const host = await enterLobby(browser, 'Mochi');
-  const guest = await enterLobby(browser, 'Tofu', true);
+  const host = await enterLobby(browser, 'Mochi', 'tomato');
+  const guest = await enterLobby(browser, 'Tofu', 'mushroom', true);
 
   // Mochi creates a 1v1 room on the flat e2e map.
   await host.getByRole('button', { name: /Create Room/ }).click();

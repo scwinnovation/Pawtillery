@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Database, Statement } from 'better-sqlite3';
 import {
-  VEHICLE_IDS, type AccountStats, type CatLook, type HistoryRow, type MapId, type TeamId, type VehicleId,
+  VEHICLE_IDS, type AccountStats, type CharacterId, type HistoryRow, type Look, type MapId, type TeamId, type VehicleId,
 } from '@game/shared';
 
 export type { AccountStats, HistoryRow };
@@ -9,7 +9,7 @@ export type { AccountStats, HistoryRow };
 export interface AccountRow {
   id: string;
   nickname: string;
-  look: CatLook;
+  look: Look;
   rating: number;
   rankedPlayed: number;
   gold: number;
@@ -24,7 +24,7 @@ export interface AccountRow {
 export interface LeaderboardRow {
   id: string;
   nickname: string;
-  look: CatLook;
+  look: Look;
   rating: number;
   rankedPlayed: number;
 }
@@ -70,7 +70,7 @@ function parseStats(json: string): AccountStats {
 }
 
 interface AccountDbRow {
-  id: string; nickname: string; coat: string; scarf: string; rating: number; ranked_played: number;
+  id: string; nickname: string; character: string; rating: number; ranked_played: number;
   gold: number; gold_day: string | null; gold_today: number; renamed_at: number | null;
   created_at: number; last_seen_at: number; stats: string;
 }
@@ -79,7 +79,7 @@ function toAccount(r: AccountDbRow): AccountRow {
   return {
     id: r.id,
     nickname: r.nickname,
-    look: { coat: r.coat, scarf: r.scarf } as CatLook,
+    look: { character: r.character as CharacterId },
     rating: r.rating,
     rankedPlayed: r.ranked_played,
     gold: r.gold,
@@ -104,7 +104,7 @@ function isPrimaryKeyViolation(e: unknown): boolean {
 const key = (nickname: string) => nickname.toLowerCase();
 
 /** The top of the ladder: `(minRanked, limit)`. Its order is the `accounts_ladder` index's. */
-export const LEADERBOARD_SQL = `SELECT id, nickname, coat, scarf, rating, ranked_played FROM accounts WHERE ranked_played >= ?
+export const LEADERBOARD_SQL = `SELECT id, nickname, character, rating, ranked_played FROM accounts WHERE ranked_played >= ?
   ORDER BY rating DESC, ranked_played DESC, created_at ASC, id ASC LIMIT ?`;
 
 /** How many ranked accounts are ahead of one: `(minRanked, rating, rating, played, played, created, created, id)`. */
@@ -131,13 +131,13 @@ export class Store {
 
   // accounts
 
-  createAccount(a: { nickname: string; look: CatLook }, now: number): AccountRow {
+  createAccount(a: { nickname: string; look: Look }, now: number): AccountRow {
     const id = randomUUID();
     try {
       this.stmt(
-        `INSERT INTO accounts (id, nickname, nickname_key, coat, scarf, created_at, last_seen_at, stats)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(id, a.nickname, key(a.nickname), a.look.coat, a.look.scarf, now, now, JSON.stringify(emptyStats()));
+        `INSERT INTO accounts (id, nickname, nickname_key, character, created_at, last_seen_at, stats)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ).run(id, a.nickname, key(a.nickname), a.look.character, now, now, JSON.stringify(emptyStats()));
     } catch (e) {
       if (isUniqueViolation(e)) throw new NicknameTakenError(a.nickname);
       throw e;
@@ -163,8 +163,8 @@ export class Store {
     }
   }
 
-  setLook(id: string, look: CatLook): void {
-    this.stmt('UPDATE accounts SET coat = ?, scarf = ? WHERE id = ?').run(look.coat, look.scarf, id);
+  setLook(id: string, look: Look): void {
+    this.stmt('UPDATE accounts SET character = ? WHERE id = ?').run(look.character, id);
   }
 
   /** Records that the account was just seen (a signed-in hello). */
@@ -293,9 +293,9 @@ export class Store {
   // ladder
 
   leaderboard(limit = 100, minRanked = 5): LeaderboardRow[] {
-    const rows = this.stmt(LEADERBOARD_SQL).all(minRanked, limit) as Pick<AccountDbRow, 'id' | 'nickname' | 'coat' | 'scarf' | 'rating' | 'ranked_played'>[];
+    const rows = this.stmt(LEADERBOARD_SQL).all(minRanked, limit) as Pick<AccountDbRow, 'id' | 'nickname' | 'character' | 'rating' | 'ranked_played'>[];
     return rows.map((r) => ({
-      id: r.id, nickname: r.nickname, look: { coat: r.coat, scarf: r.scarf } as CatLook, rating: r.rating, rankedPlayed: r.ranked_played,
+      id: r.id, nickname: r.nickname, look: { character: r.character as CharacterId }, rating: r.rating, rankedPlayed: r.ranked_played,
     }));
   }
 

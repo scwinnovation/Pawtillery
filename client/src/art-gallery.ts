@@ -1,14 +1,13 @@
 /**
- * Dev-only gallery for the art kit (client/art.html). Shows every vehicle in every coat, the
- * vegetable characters (every expression, the reference outfit, every vehicle, phone scale and
- * portraits), the projectiles, blast and lettering frames, the three backgrounds, the menu portraits
- * and the rank badges.
+ * Dev-only gallery for the art kit (client/art.html). Shows every vehicle with every character, the
+ * characters close up (every expression, the reference outfit, every vehicle, phone scale and
+ * portraits), the projectiles, blast and lettering frames, the three backgrounds and the rank badges.
  * `?debug` overlays hitboxes, barrel tips and hat fits; `?t=<seconds>` freezes time.
  */
 import {
-  CHARACTER_NAMES, CHARACTERS, COATS, GAME_NAME, RANK_TIERS, UNIT_COLLISION_HEIGHT, VEHICLE_IDS, VEHICLES,
+  CHARACTER_NAMES, CHARACTERS, GAME_NAME, RANK_TIERS, UNIT_COLLISION_HEIGHT, VEHICLE_IDS, VEHICLES,
   WEAPON_IDS, WEAPONS, barrelTip,
-  type CatLook, type CharacterId, type MapTheme, type RankBadge, type ScarfId, type VehicleId,
+  type CharacterId, type Look, type MapTheme, type RankBadge, type VehicleId,
 } from '@game/shared';
 import { art, isBlinking, rankBadgeLabel, UNIT_VISUAL_TOP, type UnitPose } from './art';
 import { CHARACTER_ART, drawCharacterPortrait } from './art/characters';
@@ -20,7 +19,6 @@ import { rankBadgeEl } from './rank-badge';
 const params = new URLSearchParams(location.search);
 const DEBUG = params.has('debug');
 const FROZEN = params.has('t') ? Number(params.get('t')) : null;
-const SCARF_FOR: Record<string, ScarfId> = { orange: 'red', grey: 'blue', tuxedo: 'yellow', cream: 'purple' };
 const INK = '#2a1a10';
 
 document.title = `${GAME_NAME} art kit`;
@@ -107,13 +105,13 @@ function debugUnit(ctx: CanvasRenderingContext2D, p: UnitPose): void {
   ctx.restore();
 }
 
-// ---- Vehicles × coats on the sunny sky ----
+// ---- Vehicles × characters on the sunny sky ----
 const CELL_W = 330;
 const CELL_H = 196;
 const UNIT_ZOOM = 1.3;
 addPanels([{
-  title: 'Vehicles × coats',
-  note: 'Facing right, angle 40, on the sunny background. Blink, tail swish and scarf flutter animate.',
+  title: 'Vehicles × characters',
+  note: 'Through art.drawUnit, as the game draws them: facing right, angle 40, on the sunny background. Blink and bob animate.',
   w: CELL_W * 4,
   h: CELL_H * VEHICLE_IDS.length,
   draw(ctx, t) {
@@ -121,8 +119,8 @@ addPanels([{
     VEHICLE_IDS.forEach((vehicle, row) => {
       const gy = row * CELL_H + CELL_H - 30;
       ground(ctx, 0, CELL_W * 4, gy, 'sunny');
-      COATS.forEach((coat, col) => {
-        const look: CatLook = { coat, scarf: SCARF_FOR[coat]! };
+      CHARACTERS.forEach((character, col) => {
+        const look: Look = { character };
         const cx = col * CELL_W + CELL_W / 2 - 10;
         ctx.save();
         ctx.translate(cx, gy);
@@ -138,20 +136,20 @@ addPanels([{
 }]);
 
 // ---- Poses ----
-const POSES: { vehicle: (typeof VEHICLE_IDS)[number]; look: CatLook; over: Partial<UnitPose>; text: string }[] = [
-  { vehicle: 'crate-tank', look: { coat: 'grey', scarf: 'green' }, over: { facing: -1, angle: 20 }, text: 'facing left, 20°' },
-  { vehicle: 'pod-launcher', look: { coat: 'orange', scarf: 'pink' }, over: { angle: 75, recoil: 14 }, text: 'recoil 14, 75°' },
-  { vehicle: 'popcorn-mortar', look: { coat: 'cream', scarf: 'yellow' }, over: { angle: 85, blink: true }, text: 'blink, 85°' },
-  { vehicle: 'chili-blaster', look: { coat: 'tuxedo', scarf: 'red' }, over: { angle: 0, charge: 1, expression: 'focus' }, text: 'charge 1, 0°' },
-  { vehicle: 'salad-slinger', look: { coat: 'grey', scarf: 'purple' }, over: { facing: -1, angle: 89, squashX: 1.08, squashY: 0.92 }, text: 'squash 1.08/0.92, 89°' },
-  { vehicle: 'root-drill', look: { coat: 'orange', scarf: 'blue' }, over: { facing: -1, angle: 10, tint: 0.6 }, text: 'tint 0.6, 10°' },
+const POSES: { vehicle: (typeof VEHICLE_IDS)[number]; look: Look; over: Partial<UnitPose>; text: string }[] = [
+  { vehicle: 'crate-tank', look: { character: 'avocado' }, over: { facing: -1, angle: 20 }, text: 'facing left, 20°' },
+  { vehicle: 'pod-launcher', look: { character: 'tomato' }, over: { angle: 75, recoil: 14 }, text: 'recoil 14, 75°' },
+  { vehicle: 'popcorn-mortar', look: { character: 'corn' }, over: { angle: 85, blink: true }, text: 'blink, 85°' },
+  { vehicle: 'chili-blaster', look: { character: 'mushroom' }, over: { angle: 0, charge: 1, expression: 'focus' }, text: 'charge 1, 0°' },
+  { vehicle: 'salad-slinger', look: { character: 'avocado' }, over: { facing: -1, angle: 89, squashX: 1.08, squashY: 0.92 }, text: 'squash 1.08/0.92, 89°' },
+  { vehicle: 'root-drill', look: { character: 'tomato' }, over: { facing: -1, angle: 10, tint: 0.6 }, text: 'tint 0.6, 10°' },
 ];
-const EXPRESSIONS: { expression: UnitPose['expression']; look: CatLook }[] = [
-  { expression: 'idle', look: { coat: 'orange', scarf: 'red' } },
-  { expression: 'focus', look: { coat: 'grey', scarf: 'blue' } },
-  { expression: 'shout', look: { coat: 'tuxedo', scarf: 'yellow' } },
-  { expression: 'hurt', look: { coat: 'cream', scarf: 'purple' } },
-  { expression: 'dizzy', look: { coat: 'orange', scarf: 'green' } },
+const EXPRESSIONS: { expression: UnitPose['expression']; look: Look }[] = [
+  { expression: 'idle', look: { character: 'tomato' } },
+  { expression: 'focus', look: { character: 'avocado' } },
+  { expression: 'shout', look: { character: 'corn' } },
+  { expression: 'hurt', look: { character: 'mushroom' } },
+  { expression: 'dizzy', look: { character: 'tomato' } },
 ];
 /** Phone scale: the head (about 54 world units tall) comes out about 30 px. */
 const PHONE_ZOOM = 0.55;
@@ -547,42 +545,6 @@ addPanels(THEMES.map((theme) => ({
     ctx.restore();
   },
 })));
-
-// ---- Portraits ----
-addPanels([{
-  title: 'Portraits',
-  note: 'drawPortrait at 128, 64 and 34 px (menus).',
-  w: 1320,
-  h: 150,
-  draw(ctx) {
-    ctx.fillStyle = '#fff9ec';
-    ctx.fillRect(0, 0, 1320, 150);
-    COATS.forEach((coat, i) => {
-      const x0 = 20 + i * 330;
-      for (const [size, dx] of [[128, 0], [64, 150], [34, 230]] as const) {
-        const y0 = 75 - size / 2;
-        const g = ctx.createRadialGradient(x0 + dx + size / 2, y0 + size * 0.4, 0, x0 + dx + size / 2, y0 + size / 2, size / 2);
-        g.addColorStop(0, '#fff7d6');
-        g.addColorStop(1, '#ffd98a');
-        ctx.fillStyle = g;
-        ctx.strokeStyle = INK;
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(x0 + dx + size / 2, 75, size / 2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.save();
-        ctx.clip();
-        ctx.translate(x0 + dx, y0);
-        art.drawPortrait(ctx, { coat, scarf: SCARF_FOR[coat]! }, size);
-        ctx.restore();
-        // The current path is not part of save/restore: rebuild the frame before inking it.
-        ctx.beginPath();
-        ctx.arc(x0 + dx + size / 2, 75, size / 2, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-    });
-  },
-}]);
 
 // ---- Rank badges ----
 const BADGES: RankBadge[] = [

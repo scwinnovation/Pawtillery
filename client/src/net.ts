@@ -2,7 +2,7 @@ import { io, type ManagerOptions, type Socket, type SocketOptions } from 'socket
 import {
   isValidLook,
   type AckResult,
-  type CatLook,
+  type Look,
   type ClientToServer,
   type ErrorCode,
   type ServerToClient,
@@ -96,7 +96,7 @@ export function errorText(code: ErrorCode | 'timeout'): string {
 const TOKEN_KEY = 'game.token';
 const PROFILE_KEY = 'game.profile';
 
-export interface SavedProfile { nickname: string; look: CatLook }
+export interface SavedProfile { nickname: string; look: Look }
 
 export function read(key: string): string | null {
   try {
@@ -115,6 +115,10 @@ export function write(key: string, value: string | null): void {
   }
 }
 
+/**
+ * The saved nickname and character, or null. A profile whose look is not exactly a known character
+ * (an old build's look, a character since removed) counts as none: nothing is pre-selected.
+ */
 export function loadProfile(): SavedProfile | null {
   const raw = read(PROFILE_KEY);
   if (raw === null) return null;
@@ -123,7 +127,7 @@ export function loadProfile(): SavedProfile | null {
     if (typeof p !== 'object' || p === null) return null;
     const { nickname, look } = p as Record<string, unknown>;
     if (typeof nickname !== 'string' || !isValidLook(look)) return null;
-    return { nickname, look: { coat: look.coat, scarf: look.scarf } };
+    return { nickname, look: { character: look.character } };
   } catch {
     return null;
   }

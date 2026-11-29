@@ -17,7 +17,7 @@ export const SLAB = (() => {
 export function makeUnit(id: string, team: TeamId, x: number, over: Partial<UnitState> = {}): UnitState {
   return {
     id, playerId: `p-${id}`, nickname: `cat_${id}`, team, vehicle: 'crate-tank',
-    look: { coat: 'orange', scarf: 'red' },
+    look: { character: 'tomato' },
     x, y: 0, facing: team === 'A' ? 1 : -1, angle: 45,
     hp: 1000, maxHp: 1000, alive: true, delay: 0, ss: 0, items: [], lastTurnIndex: 0,
     stats: { damageDealt: 0, kills: 0, shotsFired: 0 }, connected: true, forfeited: false,

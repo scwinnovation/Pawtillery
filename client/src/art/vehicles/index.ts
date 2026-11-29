@@ -1,10 +1,9 @@
 /**
  * Draws a rider on its vehicle. Each vehicle is a layered `VehicleArt` in rig units; the rider (the
- * cat today, a vegetable character from Task 5) is a `Rider` layered around it.
+ * player's vegetable character) is a `Rider` layered around it.
  */
-import { CHARACTERS, type CatLook, type CoatId, type ScarfId, type VehicleId } from '@game/shared';
-import { C, COAT_COLORS, SCARF_COLORS } from '../palette';
-import { EAR_TIP_Y, drawCatBack, drawCatHead, drawCatPaws } from '../cat';
+import { CHARACTERS, type Look, type VehicleId } from '@game/shared';
+import { C } from '../palette';
 import { CHARACTER_ART } from '../characters';
 import type { Face } from '../characters/face';
 import { circle, ellipse, TAU, withAlpha } from '../draw';
@@ -44,8 +43,8 @@ export interface Rider {
   front(ctx: Ctx): void;
 }
 
-/** World units above the seat floor of the highest point any rider draws: ear tips or decorations. */
-const RIDER_TOP = Math.max(-EAR_TIP_Y * RIG_SCALE, ...CHARACTERS.map((id) => CHARACTER_ART[id].decorationTop));
+/** World units above the seat floor of the highest point any rider draws (its tallest decoration). */
+const RIDER_TOP = Math.max(...CHARACTERS.map((id) => CHARACTER_ART[id].decorationTop));
 
 /** Rig y of the highest seat (y is down). */
 const HIGHEST_SEAT_Y = Math.min(...Object.values(VEHICLE_ART).map((v) => v.seat.y));
@@ -74,11 +73,11 @@ const CHARGE_HZ = 27;
 /** Charge: muzzle glow radius at charge 1, world units. */
 const GLOW_R = 10;
 
-export function drawUnit(ctx: CanvasRenderingContext2D, vehicle: VehicleId, look: CatLook, pose: UnitPose): void {
-  drawRiderUnit(ctx, vehicle, catRider(look.coat, look.scarf), pose);
+export function drawUnit(ctx: CanvasRenderingContext2D, vehicle: VehicleId, look: Look, pose: UnitPose): void {
+  drawRiderUnit(ctx, vehicle, CHARACTER_ART[look.character], pose);
 }
 
-/** `rider` on `vehicle`; `pose.x, y` is the feet in world units. Task 5 passes a `CharacterArt`. */
+/** `rider` on `vehicle`; `pose.x, y` is the feet in world units. */
 export function drawRiderUnit(ctx: Ctx, vehicle: VehicleId, rider: Rider, pose: UnitPose): void {
   const v = VEHICLE_ART[vehicle];
   ctx.save();
@@ -86,21 +85,6 @@ export function drawRiderUnit(ctx: Ctx, vehicle: VehicleId, rider: Rider, pose: 
   drawRig(ctx, v, rider, pose, true);
   ctx.restore();
   if (pose.tint > 0) drawTint(ctx, v, rider, pose);
-}
-
-const catRiders: Partial<Record<CoatId, Partial<Record<ScarfId, Rider>>>> = {};
-
-/** The cat as a Rider (its paws go under the head and scarf), one per coat and scarf. */
-function catRider(coat: CoatId, scarf: ScarfId): Rider {
-  const byScarf = (catRiders[coat] ??= {});
-  return (byScarf[scarf] ??= {
-    back: (ctx, t) => drawCatBack(ctx, COAT_COLORS[coat], t),
-    body(ctx, face) {
-      drawCatPaws(ctx, COAT_COLORS[coat]);
-      drawCatHead(ctx, COAT_COLORS[coat], SCARF_COLORS[scarf], face);
-    },
-    front: () => {},
-  });
 }
 
 /** The unit with its feet at the current origin (world units). `shadow` adds the ground shadow. */

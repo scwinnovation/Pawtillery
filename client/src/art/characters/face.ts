@@ -1,7 +1,7 @@
 /**
- * The one face every rider shares: eyes, brows, mouths and blush for each expression, lifted from
- * the cat so every character has the same expression set. Shapes are authored for a cat-size eye
- * (10.5 units tall radius) around each eye's centre and scaled by `eyeRadius / 10.5`, ink included.
+ * The one face every rider shares: eyes, brows, mouths and blush for each expression, so every
+ * character has the same expression set. Shapes are authored for a reference eye (10.5 units tall
+ * radius) around each eye's centre and scaled by `eyeRadius / 10.5`, ink included.
  */
 import type { Vec2 } from '@game/shared';
 import { C, OUTLINE } from '../palette';
@@ -27,7 +27,7 @@ export interface Face {
 export interface FaceLayout {
   eyeL: Vec2;
   eyeR: Vec2;
-  /** The open eye's vertical radius; 10.5 is the cat's. Every face part scales with it. */
+  /** The open eye's vertical radius; 10.5 is the reference size. Every face part scales with it. */
   eyeRadius: number;
   /** The mouth's centre line. */
   mouth: Vec2;
@@ -119,8 +119,8 @@ export function drawFace(ctx: Ctx, layout: FaceLayout, face: Face): void {
   }
 }
 
-/** The eyes and brows alone (the cat draws its own muzzle and mouth). */
-export function drawEyes(ctx: Ctx, layout: FaceLayout, face: Face): void {
+/** The eyes and brows alone. */
+function drawEyes(ctx: Ctx, layout: FaceLayout, face: Face): void {
   const s = layout.eyeRadius / EYE_R;
   eye(ctx, layout.eyeL, s, 1, layout.iris, face);
   eye(ctx, layout.eyeR, s, -1, layout.iris, face);

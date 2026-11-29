@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { E2E_MAP, matchGold, type AccountSummary } from '@game/shared';
-import { playToTheEnd, type Player } from './helpers';
+import { pickCharacter, playToTheEnd, type Player } from './helpers';
 
 /**
  * A ranked 1v1 between two signed-in accounts, through the real UI, and its rewards surviving a
@@ -120,6 +120,7 @@ async function signUp(browser: Browser, user: string, nickname: string): Promise
   await page.getByRole('button', { name: 'Dev sign-in' }).click();
   await expect(page.locator('.signup-screen')).toBeVisible();
   await page.locator('#signup-nickname').fill(nickname);
+  await pickCharacter(page, 'corn', 'Save my unit!');
   await page.getByRole('button', { name: 'Save my unit!' }).click();
   await expect(page.locator('.lobby-screen')).toBeVisible();
   await expect(page.locator('.me-badge .me-name')).toHaveText(nickname);

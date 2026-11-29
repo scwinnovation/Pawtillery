@@ -1,40 +1,9 @@
-import type { CoatId, ScarfId } from '@game/shared';
-
 /** The one outline colour used for every inked edge. */
 export const OUTLINE = '#2a1a10';
-
-export interface CatColors {
-  fur: string;
-  shade: string;
-  light: string;
-  stripe: string;
-  iris: string;
-  muzzle: string;
-  paw: string;
-}
-
-export const COAT_COLORS: Record<CoatId, CatColors> = {
-  orange: { fur: '#ff9a2a', shade: '#e0741a', light: '#ffc777', stripe: '#d96a10', iris: '#29b8a3', muzzle: '#fff4e6', paw: '#fff4e6' },
-  grey: { fur: '#9aa3b5', shade: '#717a8e', light: '#cdd4e2', stripe: '#626a7e', iris: '#ffc93a', muzzle: '#f2f4fa', paw: '#f2f4fa' },
-  tuxedo: { fur: '#3b3546', shade: '#26212f', light: '#5e576c', stripe: '#3b3546', iris: '#b6f03a', muzzle: '#ffffff', paw: '#ffffff' },
-  cream: { fur: '#f7ead2', shade: '#dcc6a2', light: '#fffaf0', stripe: '#e8d3b0', iris: '#4a8dff', muzzle: '#ffffff', paw: '#ffffff' },
-};
-
-export const SCARF_COLORS: Record<ScarfId, string> = {
-  red: '#ff4d5e',
-  blue: '#3ea8ff',
-  yellow: '#ffcf3a',
-  purple: '#b05cff',
-  green: '#4fbf3c',
-  pink: '#ff7ab0',
-};
 
 /** Shared material swatches: each is base, shade, highlight. */
 export const C = {
   eye: '#1d1a2e',
-  earPink: '#ffb3c6',
-  blush: '#ff8fb4',
-  nose: '#ff6f8e',
   strap: '#3a2a20',
   lens: '#8fe3ff',
   gold: '#ffcf3a',

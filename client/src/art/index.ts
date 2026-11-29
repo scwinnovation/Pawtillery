@@ -2,11 +2,11 @@
  * The art kit: everything the game shows is drawn here in Canvas 2D. Game code draws only
  * through `art`, so the look can later be swapped for sprite sheets without touching game logic.
  */
-import type { CatLook, MapTheme, RankBadge, VehicleId, WeaponId } from '@game/shared';
+import type { Look, MapTheme, RankBadge, VehicleId, WeaponId } from '@game/shared';
 import { BASE_BLAST, drawBlast, type BlastStyle } from './fx/blast';
 import { drawLettering } from './fx/lettering';
-import { COAT_COLORS, SCARF_COLORS } from './palette';
-import { drawCatPortrait, type Expression } from './cat';
+import { drawCharacterPortrait } from './characters';
+import type { Expression } from './characters/face';
 import { drawUnit, type UnitPose } from './vehicles';
 import { drawProjectile } from './projectiles';
 import { drawStrike } from './effects';
@@ -15,8 +15,8 @@ import { drawRankBadge } from './rank';
 
 export { UNIT_VISUAL_TOP, type UnitPose } from './vehicles';
 export type { Cam, TerrainStyle } from './background';
-export { COAT_COLORS, SCARF_COLORS, OUTLINE, type CatColors } from './palette';
-export { isBlinking } from './cat';
+export { OUTLINE } from './palette';
+export { isBlinking } from './characters/face';
 export { rankBadgeCanvas, rankBadgeLabel, rankBadgeTitle } from './rank';
 
 type Ctx = CanvasRenderingContext2D;
@@ -28,10 +28,10 @@ type Ctx = CanvasRenderingContext2D;
  */
 export interface ArtKit {
   /**
-   * A cat riding its vehicle; `pose.x, y` is the feet (bottom-centre of the hitbox) in world units.
+   * The player's character riding its vehicle; `pose.x, y` is the feet (bottom-centre of the hitbox) in world units.
    * The drawing reaches `UNIT_VISUAL_TOP` above the feet.
    */
-  drawUnit(ctx: Ctx, vehicle: VehicleId, look: CatLook, pose: UnitPose): void;
+  drawUnit(ctx: Ctx, vehicle: VehicleId, look: Look, pose: UnitPose): void;
   /** `t` is seconds since launch (spin, flicker); `vx, vy` orient the shot and its speed lines. */
   drawProjectile(ctx: Ctx, weapon: WeaponId, x: number, y: number, vx: number, vy: number, t: number): void;
   /**
@@ -51,8 +51,8 @@ export interface ArtKit {
    */
   drawBackground(ctx: Ctx, theme: MapTheme, cam: Cam, w: number, h: number, t: number): void;
   terrainStyle(theme: MapTheme): TerrainStyle;
-  /** The cat's head and scarf fitted to a `size`×`size` square at the current origin (idle face by default). */
-  drawPortrait(ctx: Ctx, look: CatLook, size: number, expression?: Expression): void;
+  /** The character's head and shoulders fitted to a `size`×`size` square at the current origin (idle face by default). */
+  drawPortrait(ctx: Ctx, look: Look, size: number, expression?: Expression): void;
   /**
    * The rank insignia for `badge` (the grey "?" tag when `badge.unranked`), centred on (x, y) and
    * `size` px tall. Below 28 px it drops fine detail so the silhouette reads at name-plate size.
@@ -69,6 +69,6 @@ export const art: ArtKit = {
   drawStrike,
   drawBackground,
   terrainStyle,
-  drawPortrait: (ctx, look, size, expression) => drawCatPortrait(ctx, COAT_COLORS[look.coat], SCARF_COLORS[look.scarf], size, expression),
+  drawPortrait: (ctx, look, size, expression) => drawCharacterPortrait(ctx, look.character, size, expression),
   drawRankBadge,
 };

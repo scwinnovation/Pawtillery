@@ -15,7 +15,7 @@ import {
 } from '@game/shared';
 import { enabledProviders } from '../account';
 import { muteButton } from '../audio/mute-button';
-import { catPortrait } from '../cat-portrait';
+import { characterPortrait } from '../portrait';
 import { h, openModal, replaceChildren, toast } from '../dom';
 import { ITEM_ICON } from '../items-ui';
 import { errorText, listen, request, type RequestResult } from '../net';
@@ -112,7 +112,7 @@ export function roomScreen(): Screen {
         return h('li', { class: `member team-${m.team}${isMe ? ' me' : ''}${m.connected ? '' : ' offline'}` },
           // A signed-in unit's rank badge sits on its portrait's corner.
           h('span', { class: 'member-portrait' },
-            h('span', { class: 'portrait-frame small' }, catPortrait(m.look)),
+            h('span', { class: 'portrait-frame small' }, characterPortrait(m.look.character)),
             m.rank ? rankBadgeEl(m.rank) : null),
           h('div', { class: 'member-info' },
             h('span', { class: 'member-name' },

@@ -6,12 +6,12 @@ import { battleScreen } from '../src/screens/battle';
 import { FakeSocket } from './fake-socket';
 import { installFakePath2D, mockContext } from './mock-canvas';
 
-const me: PlayerProfile = { id: 'p1', nickname: 'Mochi', look: { coat: 'orange', scarf: 'red' } };
+const me: PlayerProfile = { id: 'p1', nickname: 'Mochi', look: { character: 'tomato' } };
 const snapshot = () => new Match({
   mapId: 'garden-fence', seed: 2, mode: 'teamDeathmatch',
   players: [
     { playerId: 'p1', nickname: 'Mochi', team: 'A', vehicle: 'crate-tank', look: me.look, items: [] },
-    { playerId: 'p2', nickname: 'Tofu', team: 'B', vehicle: 'root-drill', look: { coat: 'grey', scarf: 'blue' }, items: [] },
+    { playerId: 'p2', nickname: 'Tofu', team: 'B', vehicle: 'root-drill', look: { character: 'avocado' }, items: [] },
   ],
 }, Date.now()).snapshot();
 
@@ -83,7 +83,7 @@ describe('battle screen', () => {
     frames.at(-1)!(t0);
     expect(shown).toEqual([]);
     frames.at(-1)!(t0 + END_BEAT_MS + 10);
-    expect(shown).toEqual([{ name: 'results', data: { result, looks: { p1: me.look, p2: { coat: 'grey', scarf: 'blue' } }, accounts: {} } }]);
+    expect(shown).toEqual([{ name: 'results', data: { result, looks: { p1: me.look, p2: { character: 'avocado' } }, accounts: {} } }]);
   });
 
   test('the results know who played signed in, with the badge they started with', () => {

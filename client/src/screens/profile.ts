@@ -9,7 +9,7 @@ import {
   type VehicleId,
 } from '@game/shared';
 import { rankBadgeLabel } from '../art';
-import { catPortrait } from '../cat-portrait';
+import { characterPortrait } from '../portrait';
 import { h, openModal, replaceChildren } from '../dom';
 import { errorText, request } from '../net';
 import { rankBadgeEl } from '../rank-badge';
@@ -130,7 +130,7 @@ export function openProfile(ctx: AppContext, accountId: string, onClose?: () => 
   const s = scope();
   const body = h('div', { class: 'profile' }, h('p', { class: 'modal-loading', role: 'status' }, 'Loading…'));
   const closeBtn = h('button', { type: 'button', class: 'btn btn-plain', on: { click: () => close() } }, 'Close');
-  const close = openModal('Cat profile', [body, h('div', { class: 'form-actions modal-foot' }, closeBtn)], () => {
+  const close = openModal('Player profile', [body, h('div', { class: 'form-actions modal-foot' }, closeBtn)], () => {
     s.dispose();
     onClose?.();
   }, { panelClass: 'profile-modal' });
@@ -148,7 +148,7 @@ export function openProfile(ctx: AppContext, accountId: string, onClose?: () => 
     const name = h('h3', { class: 'profile-name' }, v.nickname);
     replaceChildren(body,
       h('header', { class: 'profile-head' },
-        h('span', { class: 'portrait-frame profile-portrait' }, catPortrait(v.look)),
+        h('span', { class: 'portrait-frame profile-portrait' }, characterPortrait(v.look.character)),
         h('div', { class: 'profile-id' },
           name,
           h('div', { class: 'profile-rank' },

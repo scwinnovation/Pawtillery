@@ -6,8 +6,8 @@ import { SETTLE_MS, SNAP_UNITS, WalkPredictor } from '../src/battle/walk-predict
 const config: MatchConfig = {
   mapId: 'sunny-isles', seed: 4, mode: 'teamDeathmatch',
   players: [
-    { playerId: 'p1', nickname: 'Mochi', team: 'A', vehicle: 'crate-tank', look: { coat: 'orange', scarf: 'red' }, items: [] },
-    { playerId: 'p2', nickname: 'Tofu', team: 'B', vehicle: 'crate-tank', look: { coat: 'grey', scarf: 'blue' }, items: [] },
+    { playerId: 'p1', nickname: 'Mochi', team: 'A', vehicle: 'crate-tank', look: { character: 'tomato' }, items: [] },
+    { playerId: 'p2', nickname: 'Tofu', team: 'B', vehicle: 'crate-tank', look: { character: 'avocado' }, items: [] },
   ],
 };
 

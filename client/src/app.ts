@@ -54,7 +54,7 @@ export async function createApp(
   /** The account changed: keep our own profile (nickname, look, rank) in step with it. */
   const setAccount = (a: AccountSummary) => {
     ctx.account = a;
-    if (ctx.me) ctx.me = { ...ctx.me, nickname: a.nickname, look: { coat: a.look.coat, scarf: a.look.scarf }, accountId: a.id, rank: a.rank };
+    if (ctx.me) ctx.me = { ...ctx.me, nickname: a.nickname, look: { character: a.look.character }, accountId: a.id, rank: a.rank };
   };
 
   /** Drops the socket and opens a fresh one, whose handshake carries the browser's cookie as it is now. */
@@ -335,7 +335,7 @@ export async function createApp(
   /** Signed in: no nickname form. The server takes the account's nickname and look, whatever we send. */
   const signedInHello = async (a: AccountSummary) => {
     const token = loadToken();
-    const look = { coat: a.look.coat, scarf: a.look.scarf };
+    const look = { character: a.look.character };
     const res = await request(socket, 'hello', token ? { nickname: a.nickname, look, token } : { nickname: a.nickname, look });
     if (!res.ok) helloFailed(res.error, true); // on success `welcome` routes
   };

@@ -1,7 +1,7 @@
-import { GAME_NAME, validateNickname, type CatLook } from '@game/shared';
+import { GAME_NAME, validateNickname, type CharacterId, type Look } from '@game/shared';
 import { enabledProviders } from '../account';
 import { h } from '../dom';
-import { DEFAULT_LOOK, lookPicker } from '../look-picker';
+import { lookPicker } from '../look-picker';
 import { errorText, loadProfile, loadToken, request, saveToken } from '../net';
 import type { AppContext, Screen } from '../router';
 import { signInButtons } from '../sign-in-buttons';
@@ -14,8 +14,9 @@ export interface NicknameData {
 }
 
 /**
- * Nickname, coat and scarf, prefilled from the saved profile, with the enabled providers' sign-in
- * buttons below Play. On boot with a saved token it resumes the session automatically; if the
+ * Nickname and character, prefilled from the saved profile, with the enabled providers' sign-in
+ * buttons below Play. A first-time player has no character picked: Play stays disabled, with the
+ * hint "Pick your character", until they pick one. On boot with a saved token it resumes the session automatically; if the
  * server no longer knows the token it forgets it and leaves the form to the player. Routing
  * happens in app.ts on `welcome`; this screen only shows errors.
  */
@@ -25,9 +26,7 @@ export function nicknameScreen(): Screen {
     mount(root, ctx: AppContext, data?: unknown) {
       const opts = (data ?? {}) as NicknameData;
       const saved = loadProfile();
-      const look: CatLook = { ...(saved?.look ?? DEFAULT_LOOK) };
-
-      const { preview, coatRow, scarfRow } = lookPicker(look);
+      let character: CharacterId | null = saved?.look.character ?? null;
 
       const input = h('input', {
         id: 'nickname',
@@ -46,14 +45,23 @@ export function nicknameScreen(): Screen {
       });
       const error = h('p', { id: 'nickname-error', class: 'form-error', role: 'alert' });
       const play = h('button', { type: 'submit', class: 'btn btn-yellow btn-big' }, 'Play!');
+      const hint = h('p', { class: 'pick-hint' }, 'Pick your character');
 
+      let busy = false;
+      const sync = () => {
+        play.disabled = busy || character === null;
+        hint.hidden = character !== null;
+      };
       const setError = (msg: string) => { error.textContent = msg; };
-      const setBusy = (busy: boolean, label = 'Play!') => {
-        play.disabled = busy;
+      const setBusy = (on: boolean, label = 'Play!') => {
+        busy = on;
         play.textContent = label;
+        sync();
       };
 
-      const hello = async (nickname: string, token?: string) => {
+      const picker = lookPicker({ selected: character, onPick: (id) => { character = id; sync(); } });
+
+      const hello = async (nickname: string, look: Look, token?: string) => {
         setError('');
         setBusy(true, token ? 'Finding your seat…' : 'Joining…');
         const res = await request(ctx.socket, 'hello', token ? { nickname, look, token } : { nickname, look });
@@ -71,34 +79,34 @@ export function nicknameScreen(): Screen {
 
       const submit = (e: Event) => {
         e.preventDefault();
+        // Enter in the name field submits too: nothing goes out until a character is picked.
+        if (play.disabled || character === null) return;
         const nickname = validateNickname(input.value);
         if (!nickname) {
           setError(errorText('nickname-invalid'));
           input.focus();
           return;
         }
-        void hello(nickname, loadToken() ?? undefined);
+        void hello(nickname, { character }, loadToken() ?? undefined);
       };
 
       // Below Play (the primary action): sign in to a saved unit, carrying this browser's guest.
       const signIn = signInButtons(enabledProviders(), loadToken);
 
       setError(opts.error ?? '');
+      sync();
 
       root.appendChild(h('main', { class: 'screen nickname-screen' },
         h('form', { class: 'panel nickname-card', novalidate: true, on: { submit } },
           h('div', { class: 'nickname-hero' },
             h('h1', { class: 'logo' }, GAME_NAME),
-            preview,
+            picker,
             h('p', { class: 'tagline' }, 'Units. Cardboard tanks. Big booms.')),
           h('div', { class: 'nickname-form' },
             h('label', { class: 'field-label', for: 'nickname' }, 'Your name'),
             input,
-            h('span', { class: 'field-label' }, 'Coat'),
-            coatRow,
-            h('span', { class: 'field-label' }, 'Scarf'),
-            scarfRow,
             error,
+            hint,
             h('div', { class: 'nickname-actions' },
               play,
               signIn && h('div', { class: 'sign-in-block' },
@@ -106,7 +114,7 @@ export function nicknameScreen(): Screen {
                 signIn))))));
 
       const token = loadToken();
-      if (token && saved && !opts.noResume) void hello(saved.nickname, token);
+      if (token && saved && !opts.noResume) void hello(saved.nickname, saved.look, token);
       else input.focus();
     },
     unmount() {

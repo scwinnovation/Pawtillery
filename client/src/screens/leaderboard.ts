@@ -1,5 +1,5 @@
-import { RANKED_MIN_GAMES, type CatLook, type LeaderboardView, type RankBadge } from '@game/shared';
-import { catPortrait } from '../cat-portrait';
+import { RANKED_MIN_GAMES, type Look, type LeaderboardView, type RankBadge } from '@game/shared';
+import { characterPortrait } from '../portrait';
 import { h, openModal, replaceChildren } from '../dom';
 import { errorText, request } from '../net';
 import { rankBadgeEl } from '../rank-badge';
@@ -11,7 +11,7 @@ interface Row {
   position: number | null;
   accountId: string;
   nickname: string;
-  look: CatLook;
+  look: Look;
   rank: RankBadge;
   rating?: number;
   me: boolean;
@@ -33,7 +33,7 @@ export function openLeaderboard(ctx: AppContext): () => void {
     h('li', { class: `lb-row${r.me ? ' me' : ''}${r.pinned ? ' pinned' : ''}${r.position !== null && r.position <= 3 ? ` podium p${r.position}` : ''}` },
       h('span', { class: 'lb-pos' }, r.position === null ? '—' : String(r.position)),
       rankBadgeEl(r.rank),
-      h('span', { class: 'portrait-frame tiny' }, catPortrait(r.look)),
+      h('span', { class: 'portrait-frame tiny' }, characterPortrait(r.look.character)),
       nameLink(ctx, s, r.nickname, r.accountId, 'lb-name'),
       r.me && r.position === null ? h('span', { class: 'lb-unplaced muted' }, 'Unplaced') : null,
       r.me && r.rating !== undefined ? h('span', { class: 'lb-rating' }, `Rating ${r.rating}`) : null);

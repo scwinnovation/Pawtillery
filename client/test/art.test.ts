@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, test } from 'vitest';
-import { COATS, MAP_IDS, MAPS, SCARVES, VEHICLE_IDS, WEAPON_IDS } from '@game/shared';
+import { CHARACTERS, MAP_IDS, MAPS, VEHICLE_IDS, WEAPON_IDS } from '@game/shared';
 import type { ArtKit, UnitPose } from '../src/art';
 
 /**
@@ -62,24 +62,15 @@ const pose = (over: Partial<UnitPose> = {}): UnitPose => ({
 });
 
 describe('palette', () => {
-  test('has colors for every coat and scarf', () => {
-    const hex = /^#[0-9a-f]{6}$/i;
-    for (const coat of COATS) {
-      const c = palette.COAT_COLORS[coat];
-      expect(c, coat).toBeDefined();
-      for (const k of ['fur', 'shade', 'light', 'stripe', 'iris', 'muzzle', 'paw'] as const) expect(c[k]).toMatch(hex);
-    }
-    for (const s of SCARVES) expect(palette.SCARF_COLORS[s]).toMatch(hex);
+  test('outlines in the shared ink', () => {
     expect(palette.OUTLINE).toBe('#2a1a10');
-    expect(palette.COAT_COLORS.tuxedo.muzzle).toBe('#ffffff');
-    expect(palette.COAT_COLORS.tuxedo.paw).toBe('#ffffff');
   });
 });
 
 describe('drawUnit', () => {
-  test.each(VEHICLE_IDS.flatMap((v) => COATS.map((c) => [v, c] as const)))('%s / %s draws a full unit', (vehicle, coat) => {
+  test.each(VEHICLE_IDS.flatMap((v) => CHARACTERS.map((c) => [v, c] as const)))('%s / %s draws a full unit', (vehicle, character) => {
     const { ctx, calls } = mockContext();
-    art.drawUnit(ctx, vehicle, { coat, scarf: 'red' }, pose());
+    art.drawUnit(ctx, vehicle, { character }, pose());
     expect(paintCount(calls)).toBeGreaterThan(50);
     expect(balanced(calls)).toBe(true);
   });
@@ -105,7 +96,7 @@ describe('drawUnit', () => {
     const scales: [number, number][] = [];
     const { ctx } = mockContext();
     (ctx as unknown as Record<string, unknown>).scale = (sx: number, sy: number) => scales.push([sx, sy]);
-    art.drawUnit(ctx, 'crate-tank', { coat: 'grey', scarf: 'blue' }, pose({ facing: -1 }));
+    art.drawUnit(ctx, 'crate-tank', { character: 'avocado' }, pose({ facing: -1 }));
     expect(scales.some(([sx, sy]) => sx < 0 && sy > 0)).toBe(true);
   });
 
@@ -116,7 +107,7 @@ describe('drawUnit', () => {
         pose({ squashX: 1.15, squashY: 0.82, charge: 1, facing: -1 }),
       ]) {
         const { ctx, calls } = mockContext();
-        expect(() => art.drawUnit(ctx, vehicle, { coat: 'tuxedo', scarf: 'pink' }, p)).not.toThrow();
+        expect(() => art.drawUnit(ctx, vehicle, { character: 'mushroom' }, p)).not.toThrow();
         expect(balanced(calls)).toBe(true);
       }
     }
@@ -125,7 +116,7 @@ describe('drawUnit', () => {
 
 describe('unit pose: expressions, recoil, squash, charge, tint', () => {
   const EXPRESSIONS = ['idle', 'focus', 'shout', 'hurt', 'dizzy'] as const;
-  const look = { coat: 'orange', scarf: 'red' } as const;
+  const look = { character: 'corn' } as const;
 
   test('draws every expression for every vehicle without throwing', () => {
     for (const vehicle of VEHICLE_IDS) {
@@ -331,7 +322,7 @@ describe('backgrounds and terrain', () => {
     }
   });
 
-  test('UNIT_VISUAL_TOP sits at the ear tips, above the collision box', async () => {
+  test('UNIT_VISUAL_TOP sits above the collision box', async () => {
     const { UNIT_VISUAL_TOP } = await import('../src/art');
     const { UNIT_COLLISION_HEIGHT } = await import('@game/shared');
     expect(UNIT_VISUAL_TOP).toBeLessThan(-UNIT_COLLISION_HEIGHT);
@@ -345,23 +336,23 @@ describe('backgrounds and terrain', () => {
     for (const v of Object.values(s)) expect(v).toMatch(/^#[0-9a-f]{6}$/i);
   });
 
-  test('catPortrait gives the menus a labelled canvas', async () => {
-    const { catPortrait } = await import('../src/cat-portrait');
+  test('characterPortrait gives the menus a labelled canvas', async () => {
+    const { characterPortrait } = await import('../src/portrait');
     // Without Path2D the portrait skips drawing (jsdom has no 2D context to draw into).
     const g = globalThis as { Path2D?: unknown };
     const saved = g.Path2D;
     delete g.Path2D;
-    const el = catPortrait({ coat: 'tuxedo', scarf: 'green' });
+    const el = characterPortrait('tomato');
     g.Path2D = saved;
     expect(el.tagName).toBe('CANVAS');
-    expect(el.classList.contains('cat-portrait')).toBe(true);
+    expect(el.classList.contains('portrait')).toBe(true);
     expect(el.getAttribute('role')).toBe('img');
-    expect(el.getAttribute('aria-label')).toBe('Tuxedo cat');
+    expect(el.getAttribute('aria-label')).toBe('Tomato');
   });
 
-  test('drawPortrait paints a unit head', () => {
+  test.each(CHARACTERS)('drawPortrait paints the %s', (character) => {
     const { ctx, calls } = mockContext();
-    art.drawPortrait(ctx, { coat: 'cream', scarf: 'purple' }, 64);
+    art.drawPortrait(ctx, { character }, 64);
     expect(paintCount(calls)).toBeGreaterThan(25);
     expect(balanced(calls)).toBe(true);
   });

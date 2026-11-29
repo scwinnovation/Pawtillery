@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import type { CatLook, PlayerProfile, WelcomeMessage } from '@game/shared';
+import type { Look, PlayerProfile, WelcomeMessage } from '@game/shared';
 import { createApp } from '../src/app';
 import { loadToken, saveProfile, saveToken } from '../src/net';
 import { signedOut, stubAuthFetch } from './auth-fetch';
@@ -7,10 +7,10 @@ import { FakeSocket } from './fake-socket';
 
 /**
  * The returning-player flows on the real nickname and lobby screens: an expired session and
- * "Change unit" both land on a nickname form prefilled with the saved name and look.
+ * "Change character" both land on a nickname form prefilled with the saved name and character.
  */
 
-const look: CatLook = { coat: 'grey', scarf: 'blue' };
+const look: Look = { character: 'avocado' };
 const you: PlayerProfile = { id: 'p1', nickname: 'Mochi', look };
 const welcome: WelcomeMessage = { token: 'tok-1', you, resume: 'lobby' };
 const EXPIRED_TEXT = 'Welcome back! Pick your unit and jump in.';
@@ -29,8 +29,8 @@ async function setup() {
 
 const nicknameInput = () => document.querySelector<HTMLInputElement>('#nickname')!;
 const formError = () => document.querySelector('#nickname-error')!.textContent;
-const checked = (group: string) =>
-  document.querySelector(`[aria-label="${group}"] [aria-checked="true"]`)!.getAttribute('title');
+const pressed = () =>
+  [...document.querySelectorAll('.nickname-screen button[aria-pressed="true"]')].map((b) => b.getAttribute('data-character'));
 const submitForm = () => document.querySelector('form.nickname-card')!.dispatchEvent(new Event('submit', { cancelable: true }));
 const hellos = (sock: FakeSocket) => sock.sent.filter((s) => s.event === 'hello');
 
@@ -38,8 +38,7 @@ const hellos = (sock: FakeSocket) => sock.sent.filter((s) => s.event === 'hello'
 function expectPrefilledForm(sock: FakeSocket, sentBefore: number) {
   expect(document.querySelector('.nickname-screen')).not.toBeNull();
   expect(nicknameInput().value).toBe('Mochi');
-  expect(checked('Coat')).toBe('Grey tabby');
-  expect(checked('Scarf')).toBe('Blue scarf');
+  expect(pressed()).toEqual(['avocado']);
   expect(document.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(false);
   expect(sock.sent).toHaveLength(sentBefore);
 }
@@ -94,13 +93,13 @@ describe('session-expired', () => {
   });
 });
 
-describe('Change cat', () => {
+describe('Change character', () => {
   test('ends the session, forgets the token and reconnects to a prefilled form, with no takeover overlay', async () => {
     const { sock, ctx, root } = await setup();
     sock.fire('welcome', welcome);
     expect(loadToken()).toBe('tok-1');
     const button = [...document.querySelectorAll<HTMLButtonElement>('.lobby-screen header button')]
-      .find((b) => b.textContent === 'Change cat')!;
+      .find((b) => b.textContent === 'Change character')!;
     expect(button).toBeDefined();
 
     button.click();
@@ -124,10 +123,11 @@ describe('Change cat', () => {
     sock.fire('connect');
     expect(sock.sent).toHaveLength(1); // no automatic hello
 
-    // A new look, then Play: a fresh session without a token.
-    document.querySelector<HTMLButtonElement>('[aria-label="Coat"] [title="Tuxedo"]')!.click();
+    // A new character, then Play: a fresh session without a token.
+    document.querySelector<HTMLButtonElement>('.nickname-screen button[data-character="mushroom"]')!.click();
+    expect(pressed()).toEqual(['mushroom']);
     submitForm();
-    expect(sock.sent[1]).toMatchObject({ event: 'hello', payload: { nickname: 'Mochi', look: { coat: 'tuxedo', scarf: 'blue' } } });
+    expect(sock.sent[1]).toMatchObject({ event: 'hello', payload: { nickname: 'Mochi', look: { character: 'mushroom' } } });
     expect((sock.sent[1]!.payload as { token?: string }).token).toBeUndefined();
 
     // A later takeover still shows the overlay.
@@ -139,7 +139,7 @@ describe('Change cat', () => {
     const { sock, ctx } = await setup();
     sock.fire('welcome', welcome);
     [...document.querySelectorAll<HTMLButtonElement>('.lobby-screen header button')]
-      .find((b) => b.textContent === 'Change cat')!.click();
+      .find((b) => b.textContent === 'Change character')!.click();
     sock.sent[0]!.ack(null, { ok: false, error: 'rate-limited' });
     await flush();
     expect(document.querySelector('.lobby-screen')).not.toBeNull();

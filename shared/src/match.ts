@@ -2,7 +2,7 @@ import { clamp } from './math';
 import { type Rng, createRng, randInt } from './rng';
 import type { Terrain, TerrainChange } from './terrain';
 import { MAPS, type MapId, terrainFromMap } from './maps';
-import type { CatLook } from './look';
+import type { Look } from './look';
 import { VEHICLES, type ShotSlot, type VehicleId } from './vehicles';
 import { ITEMS, type ItemId } from './items';
 import type { Wind } from './physics';
@@ -21,7 +21,7 @@ export interface MatchPlayerConfig {
   nickname: string;
   team: TeamId;
   vehicle: VehicleId;
-  look: CatLook;
+  look: Look;
   items: ItemId[];
 }
 

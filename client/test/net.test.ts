@@ -13,9 +13,9 @@ beforeEach(() => localStorage.clear());
 
 describe('profile storage', () => {
   test('round-trips nickname and look', () => {
-    saveProfile({ nickname: 'Mochi', look: { coat: 'tuxedo', scarf: 'green' } });
+    saveProfile({ nickname: 'Mochi', look: { character: 'corn' } });
     expect(localStorage.getItem(PROFILE_KEY)).not.toBeNull();
-    expect(loadProfile()).toEqual({ nickname: 'Mochi', look: { coat: 'tuxedo', scarf: 'green' } });
+    expect(loadProfile()).toEqual({ nickname: 'Mochi', look: { character: 'corn' } });
   });
 
   test('returns null when nothing is saved', () => {
@@ -28,9 +28,11 @@ describe('profile storage', () => {
   });
 
   test('returns null for JSON with the wrong shape', () => {
-    localStorage.setItem(PROFILE_KEY, JSON.stringify({ nickname: 'Mochi', look: { coat: 'plaid', scarf: 'red' } }));
+    localStorage.setItem(PROFILE_KEY, JSON.stringify({ nickname: 'Mochi', look: { character: 'cat' } }));
     expect(loadProfile()).toBeNull();
-    localStorage.setItem(PROFILE_KEY, JSON.stringify({ nickname: 42, look: { coat: 'grey', scarf: 'red' } }));
+    localStorage.setItem(PROFILE_KEY, JSON.stringify({ nickname: 'Mochi', look: { coat: 'orange', scarf: 'red' } }));
+    expect(loadProfile()).toBeNull();
+    localStorage.setItem(PROFILE_KEY, JSON.stringify({ nickname: 42, look: { character: 'corn' } }));
     expect(loadProfile()).toBeNull();
     localStorage.setItem(PROFILE_KEY, 'null');
     expect(loadProfile()).toBeNull();

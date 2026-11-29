@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { E2E_MAP, MAPS, MAP_IDS, MAT, isValidLook, terrainFromMap } from '../src/index';
+import { E2E_MAP, MAPS, MAP_IDS, MAT, terrainFromMap } from '../src/index';
 
 test.each(MAP_IDS)('%s: every spawn x has ground below', (id) => {
   const t = terrainFromMap(MAPS[id]);
@@ -60,10 +60,4 @@ test('the e2e map: level dirt, first spawns 300 apart, never offered or drawn', 
   expect(E2E_MAP.spawnXs.B[0]! - E2E_MAP.spawnXs.A[0]!).toBe(300);
   expect(E2E_MAP.spawnXs.A.every((x) => x < 1200)).toBe(true);
   expect(E2E_MAP.spawnXs.B.every((x) => x > 1200)).toBe(true);
-});
-
-test('isValidLook', () => {
-  expect(isValidLook({ coat: 'grey', scarf: 'red' })).toBe(true);
-  expect(isValidLook({ coat: 'tiger', scarf: 'red' })).toBe(false);
-  expect(isValidLook(null)).toBe(false);
 });

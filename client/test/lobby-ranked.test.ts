@@ -5,7 +5,7 @@ import { loadProfile, loadToken, saveProfile, saveToken } from '../src/net';
 import { account, flush, signedIn, signedOut, stubAuthFetch } from './auth-fetch';
 import { FakeSocket } from './fake-socket';
 
-const look = { coat: 'grey', scarf: 'blue' } as const;
+const look = { character: 'avocado' } as const;
 const guest: PlayerProfile = { id: 'p1', nickname: 'Mochi', look };
 const member = (a: AccountSummary): PlayerProfile => ({ id: 'p1', nickname: a.nickname, look: a.look, accountId: a.id, rank: a.rank });
 const welcome = (you: PlayerProfile): WelcomeMessage => ({ token: 'tok-1', you, resume: 'lobby' });
@@ -109,14 +109,14 @@ describe('lobby: profile and leaderboard', () => {
     expect(document.querySelector('.lobby-screen header .me-name')!.textContent).toBe('Mochi');
   });
 
-  test('the Me menu holds Profile, Change unit and Sign out', async () => {
+  test('the Me menu holds Profile, Change character and Sign out', async () => {
     const { sock } = await boot(account());
     const menuButton = document.querySelector<HTMLButtonElement>('.lobby-screen header .me-menu-btn')!;
     expect(menuButton.getAttribute('aria-expanded')).toBe('false');
     menuButton.click();
     expect(menuButton.getAttribute('aria-expanded')).toBe('true');
     const menu = document.querySelector<HTMLElement>('.me-menu')!;
-    expect([...menu.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Profile', 'Change cat', 'Sign out']);
+    expect([...menu.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Profile', 'Change character', 'Sign out']);
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     expect(document.querySelector('.me-menu')).toBeNull();
     menuButton.click();
@@ -176,7 +176,7 @@ describe('app: rewards and account deletion', () => {
   test('a delete that times out keeps the session but forgets the saved name and look', async () => {
     const a = account();
     const { sock, ctx } = await boot(a);
-    saveProfile({ nickname: 'Mochi', look: { coat: 'tuxedo', scarf: 'pink' } });
+    saveProfile({ nickname: 'Mochi', look: { character: 'corn' } });
     const done = ctx.deleteAccount!();
     sock.sent[0]!.ack(new Error('operation has timed out'));
     expect(await done).toEqual({ ok: false, error: 'timeout' });
@@ -188,7 +188,7 @@ describe('app: rewards and account deletion', () => {
     const a = account();
     saveToken('tok-1');
     const { sock, ctx, root } = await boot(a);
-    saveProfile({ nickname: 'Mochi', look: { coat: 'tuxedo', scarf: 'pink' } });
+    saveProfile({ nickname: 'Mochi', look: { character: 'corn' } });
     const done = ctx.deleteAccount!();
     expect(sock.sent[0]).toMatchObject({ event: 'account.delete', payload: { confirm: 'DELETE' } });
     sock.sent[0]!.ack(null, { ok: true });
@@ -227,7 +227,7 @@ describe('app: signed out by the server', () => {
     const a = account();
     saveToken('tok-1');
     const { sock, ctx, root } = await boot(a);
-    saveProfile({ nickname: 'Mochi', look: { coat: 'tuxedo', scarf: 'pink' } });
+    saveProfile({ nickname: 'Mochi', look: { character: 'corn' } });
     sock.fire('session.revoked', { reason: 'signed-out' });
     sock.fire('disconnect', 'io server disconnect');
     await flush();
@@ -239,7 +239,7 @@ describe('app: signed out by the server', () => {
     expect(ctx.me).toBeNull();
     // The account's session token and its reserved name go; the look stays for the guest form.
     expect(loadToken()).toBeNull();
-    expect(loadProfile()).toEqual({ nickname: '', look: { coat: 'tuxedo', scarf: 'pink' } });
+    expect(loadProfile()).toEqual({ nickname: '', look: { character: 'corn' } });
     expect(document.querySelector<HTMLInputElement>('#nickname')!.value).toBe('');
     // A fresh socket for the next hello, which the player starts from the form.
     expect(sock.connectCalls).toBe(1);

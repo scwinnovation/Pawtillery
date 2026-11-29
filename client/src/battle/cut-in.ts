@@ -293,7 +293,7 @@ export class CutIn {
     ctx.arc(cx, cy, disc, 0, Math.PI * 2);
     ctx.fillStyle = this.color;
     ctx.fill();
-    // Paled, so a unit whose coat matches its team still stands out.
+    // Paled, so a unit whose colours match its team still stands out.
     ctx.save();
     ctx.globalAlpha *= 0.55;
     ctx.fillStyle = '#ffffff';

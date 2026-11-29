@@ -1,5 +1,5 @@
 import type { Terrain } from './terrain';
-import type { CatLook } from './look';
+import type { Look } from './look';
 import type { VehicleId } from './vehicles';
 import type { ItemId } from './items';
 
@@ -13,7 +13,7 @@ export interface UnitState {
   nickname: string;
   team: TeamId;
   vehicle: VehicleId;
-  look: CatLook;
+  look: Look;
   /** Feet: bottom-center of the hitbox. y is down. */
   x: number;
   y: number;

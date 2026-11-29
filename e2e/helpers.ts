@@ -9,6 +9,7 @@ import {
   launchVelocity,
   stepBody,
   terrainFromMap,
+  type CharacterId,
   type TeamId,
   type Vec2,
   type Wind,
@@ -20,6 +21,21 @@ import { CHARGE_MS } from '../client/src/battle/charge';
  * mode, GAME_E2E=1): the two units stand 300 units apart on level dirt, so the shooter can work out
  * its shot from the wind shown in the HUD.
  */
+
+/**
+ * Picks `character` on a first-time screen (nickname or signup): nothing is picked there, and the
+ * primary button stays disabled with "Pick your character" until a pick. Checks both sides of that.
+ */
+export async function pickCharacter(page: Page, character: CharacterId, primary: string): Promise<void> {
+  const button = page.getByRole('button', { name: primary });
+  await expect(button).toBeDisabled();
+  await expect(page.getByText('Pick your character')).toBeVisible();
+  const card = page.getByRole('group', { name: 'Character' }).locator(`button[data-character="${character}"]`);
+  await card.click();
+  await expect(card).toHaveAttribute('aria-pressed', 'true');
+  await expect(button).toBeEnabled();
+  await expect(page.getByText('Pick your character')).toBeHidden();
+}
 
 export const MAX_TURNS = 60;
 const ANGLE = 45;

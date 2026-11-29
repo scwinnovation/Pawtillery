@@ -19,7 +19,7 @@ const row = (over: Partial<HistoryRow> = {}): HistoryRow => ({
 });
 
 const view = (over: Partial<ProfileView> = {}): ProfileView => ({
-  accountId: 'acc-2', nickname: 'Tofu', look: { coat: 'cream', scarf: 'green' },
+  accountId: 'acc-2', nickname: 'Tofu', look: { character: 'mushroom' },
   rank: { tier: 'sapling', unranked: false }, stats: stats(),
   history: [row(), row({ ranked: false, result: 'loss', gold: 25, damage: 120 })],
   position: 12, isSelf: false, ...over,
@@ -63,7 +63,7 @@ describe('profile modal', () => {
     const m = modal();
     expect(m.querySelector('.profile-name')!.textContent).toBe('Tofu');
     expect(m.querySelector('.rank-badge canvas')!.getAttribute('aria-label')).toBe('Sapling');
-    expect(m.querySelector('.cat-portrait')).not.toBeNull();
+    expect(m.querySelector('.portrait')).not.toBeNull();
     expect(m.querySelector('.profile-rating')).toBeNull();
     expect(m.textContent).not.toMatch(/Rating/);
     // No own-profile actions.

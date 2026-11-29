@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { AccountSummary, CatLook, MatchResult, MatchRewardsMessage, PlayerProfile, RoomState } from '@game/shared';
+import type { AccountSummary, Look, MatchResult, MatchRewardsMessage, PlayerProfile, RoomState } from '@game/shared';
 import type { AppContext, Router, ScreenName } from '../src/router';
 import { RESULTS_MIN_MS, REWARDS_WAIT_MS, resultsScreen, type ResultsData } from '../src/screens/results';
 import { account } from './auth-fetch';
 import { FakeSocket } from './fake-socket';
 
-const me: PlayerProfile = { id: 'p1', nickname: 'Mochi', look: { coat: 'orange', scarf: 'red' } };
+const me: PlayerProfile = { id: 'p1', nickname: 'Mochi', look: { character: 'tomato' } };
 const result: MatchResult = {
   winner: 'A',
   turns: 12,
@@ -16,8 +16,8 @@ const result: MatchResult = {
     { playerId: 'p4', nickname: '<b>Noodle</b>', team: 'B', damageDealt: 120, kills: 0, shotsFired: 5 },
   ],
 };
-const looks: Record<string, CatLook> = {
-  p1: me.look, p2: { coat: 'grey', scarf: 'blue' }, p3: { coat: 'cream', scarf: 'green' }, p4: { coat: 'tuxedo', scarf: 'yellow' },
+const looks: Record<string, Look> = {
+  p1: me.look, p2: { character: 'avocado' }, p3: { character: 'mushroom' }, p4: { character: 'corn' },
 };
 const room = (status: RoomState['status']): RoomState => ({
   id: 'r1', name: 'Den', teamSize: 2, mapId: 'sunny-isles', hostId: 'p1', status, members: [], mode: 'teamDeathmatch', ranked: false,
@@ -94,7 +94,7 @@ describe('results screen', () => {
     const mvp = q('.results-mvp')!;
     expect(mvp.textContent).toMatch(/Tofu/);
     expect(mvp.textContent).toMatch(/910/);
-    expect(mvp.querySelector('canvas.cat-portrait')!.getAttribute('aria-label')).toMatch(/Grey tabby/);
+    expect(mvp.querySelector('canvas.portrait')!.getAttribute('aria-label')).toBe('Avocado');
   });
 
   test('a waiting room returns to the room, but not before the results have been up a while', () => {

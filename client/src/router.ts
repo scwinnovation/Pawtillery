@@ -1,5 +1,5 @@
 import type {
-  AccountSummary, CatLook, LobbyStateMessage, MatchRewardsMessage, MatchSnapshotMessage, PlayerProfile, RoomState,
+  AccountSummary, Look, LobbyStateMessage, MatchRewardsMessage, MatchSnapshotMessage, PlayerProfile, RoomState,
 } from '@game/shared';
 import type { SoundBoard } from './audio/sfx';
 import type { GameSocket, RequestResult } from './net';
@@ -41,7 +41,7 @@ export interface AppContext {
    * `account.finishSignup`, then routes to the lobby (or the room) signed in. Resolves with the
    * first refusal, or ok. Set by createApp.
    */
-  finishSignup?: (nickname: string, look: CatLook) => Promise<RequestResult>;
+  finishSignup?: (nickname: string, look: Look) => Promise<RequestResult>;
   /** The signup step's "Not now": drops the pending sign-in and goes on as a guest. Set by createApp. */
   cancelSignup?: () => Promise<void>;
   /**

@@ -4,7 +4,7 @@ import {
   RENAME_COOLDOWN_MS,
   type AccountSummary,
   type AckResult,
-  type CatLook,
+  type Look,
   type LeaderboardView,
   type ProfileView,
   type RoomState,
@@ -18,7 +18,7 @@ import {
   type CookieJar, type RawClient, type TestServer,
 } from './helpers';
 
-const LOOK_B = { coat: 'tuxedo', scarf: 'green' } as CatLook;
+const LOOK_B: Look = { character: 'mushroom' };
 
 let server: TestServer | null = null;
 let clock = 1_700_000_000_000;
@@ -40,7 +40,7 @@ async function start(extra: Omit<GameServerOptions, 'port' | 'timing'> = {}): Pr
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
 /** An account for dev user `user`, and a browser (cookie jar) signed in to it. */
-async function signedIn(s: TestServer, user: string, nickname: string, look: CatLook = TEST_LOOK): Promise<{ account: AccountRow; jar: CookieJar }> {
+async function signedIn(s: TestServer, user: string, nickname: string, look: Look = TEST_LOOK): Promise<{ account: AccountRow; jar: CookieJar }> {
   const store = s.game.ctx.store;
   const account = store.createAccount({ nickname, look }, clock - 1000);
   store.linkIdentity('dev', user, account.id);
@@ -178,7 +178,7 @@ describe('accounts on the socket', () => {
 
     expect(await c.emit('account.rename', { nickname: 'Other' })).toEqual({ ok: false, error: 'not-signed-in' });
     expect(await c.emit('account.finishSignup', { nickname: 'x', look: TEST_LOOK })).toEqual({ ok: false, error: 'nickname-invalid' });
-    expect(await c.emit('account.finishSignup', { nickname: 'Bobcat', look: { coat: 'pink' } })).toEqual({ ok: false, error: 'bad-request' });
+    expect(await c.emit('account.finishSignup', { nickname: 'Bobcat', look: { character: 'cat' } })).toEqual({ ok: false, error: 'bad-request' });
     expect(await c.emit('account.finishSignup', { nickname: 'TAKEN', look: TEST_LOOK })).toEqual({ ok: false, error: 'nickname-reserved' });
     expect(await c.emit('account.finishSignup', { nickname: 'Friend', look: TEST_LOOK })).toEqual({ ok: false, error: 'nickname-taken' });
 
@@ -360,12 +360,15 @@ describe('accounts on the socket', () => {
     const { c, welcome } = await helloWith(s, jar);
     await c.emit('room.create', { name: 'Den', teamSize: 1, mapId: 'random' });
 
-    expect(await c.emit('account.setLook', { look: { coat: 'purple', scarf: 'red' } })).toEqual({ ok: false, error: 'bad-request' });
+    // A stale old-build tab sends the cat look: the look error, and the session keeps working below.
+    expect(await c.emit('account.setLook', { look: { coat: 'orange', scarf: 'red' } })).toEqual({ ok: false, error: 'bad-request' });
+    expect(await c.emit('account.setLook', { look: { character: 'cat' } })).toEqual({ ok: false, error: 'bad-request' });
+    expect(await c.emit('account.setLook', { look: { ...LOOK_B, extra: 'x' } })).toEqual({ ok: false, error: 'bad-request' });
     const roomState = c.next<RoomState>('room.state');
     const state = c.next<AccountSummary>('account.state');
-    const res = await c.emit<AccountSummary>('account.setLook', { look: { ...LOOK_B, extra: 'x' } });
+    const res = await c.emit<AccountSummary>('account.setLook', { look: LOOK_B });
     expect(res.value).toMatchObject({ look: LOOK_B });
-    expect(Object.keys(res.value!.look).sort()).toEqual(['coat', 'scarf']);
+    expect(Object.keys(res.value!.look)).toEqual(['character']);
     expect((await state).look).toEqual(LOOK_B);
     expect((await roomState).members[0]!.look).toEqual(LOOK_B);
     expect(s.game.ctx.store.getAccount(account.id)!.look).toEqual(LOOK_B);

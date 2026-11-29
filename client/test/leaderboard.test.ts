@@ -6,7 +6,7 @@ import { account, flush } from './auth-fetch';
 import { FakeSocket } from './fake-socket';
 
 const entry = (i: number, over: Partial<LeaderboardEntry> = {}): LeaderboardEntry => ({
-  accountId: `acc-top-${i}`, nickname: `Cat${i}`, look: { coat: 'orange', scarf: 'red' },
+  accountId: `acc-top-${i}`, nickname: `Cat${i}`, look: { character: 'tomato' },
   rank: { tier: 'bloom', unranked: false }, ...over,
 });
 const top100 = Array.from({ length: 100 }, (_, i) => entry(i + 1));
@@ -45,7 +45,7 @@ describe('leaderboard modal', () => {
     expect(rows[0]!.querySelector('.lb-pos')!.textContent).toBe('1');
     expect(rows[99]!.querySelector('.lb-pos')!.textContent).toBe('100');
     expect(rows[0]!.querySelector('.rank-badge canvas')!.getAttribute('aria-label')).toBe('Bloom');
-    expect(rows[0]!.querySelector('.cat-portrait')).not.toBeNull();
+    expect(rows[0]!.querySelector('.portrait')).not.toBeNull();
     expect(rows[0]!.querySelector('.lb-name')!.textContent).toBe('Cat1');
     expect(document.querySelectorAll('.lb-rating')).toHaveLength(0);
     expect(document.querySelector('.lb-row.me')).toBeNull();

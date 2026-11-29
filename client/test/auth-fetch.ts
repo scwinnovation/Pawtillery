@@ -17,7 +17,7 @@ export const pending = (provider = 'google', providers: string[] = ['google']): 
 export const account = (over: Partial<AccountSummary> = {}): AccountSummary => ({
   id: 'acc-1',
   nickname: 'Mochi',
-  look: { coat: 'grey', scarf: 'blue' },
+  look: { character: 'avocado' },
   rating: 1000,
   rankedPlayed: 7,
   rank: { tier: 'sprout', unranked: false },

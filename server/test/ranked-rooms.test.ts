@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { CatLook, LobbyStateMessage, RoomState, WelcomeMessage } from '@game/shared';
+import type { Look, LobbyStateMessage, RoomState, WelcomeMessage } from '@game/shared';
 import { emptyStats, type AccountRow } from '../src/db/store';
 import {
   closeAllClients, connectClient, connectRaw, cookieJar, devSignIn, startTestServer, TEST_LOOK,
@@ -21,7 +21,7 @@ async function start(): Promise<TestServer> {
 /** A signed-in player: an account for dev user `user`, its browser (cookie jar) and a hello'd socket. */
 interface Member { c: RawClient; you: WelcomeMessage['you']; account: AccountRow; jar: CookieJar }
 
-async function signedIn(s: TestServer, user: string, nickname: string, look: CatLook = TEST_LOOK): Promise<Member> {
+async function signedIn(s: TestServer, user: string, nickname: string, look: Look = TEST_LOOK): Promise<Member> {
   const store = s.game.ctx.store;
   const account = store.createAccount({ nickname, look }, Date.now());
   store.linkIdentity('dev', user, account.id);
@@ -266,8 +266,8 @@ describe('ranked rooms', () => {
     // So does a look change (account.setLook refreshes the whole seat).
     rate(1750);
     seen = g.next<RoomState>('room.state');
-    expect((await a.c.emit('account.setLook', { look: { coat: 'tuxedo', scarf: 'green' } })).ok).toBe(true);
-    expect((await seen).members[0]).toMatchObject({ look: { coat: 'tuxedo', scarf: 'green' }, rank: { tier: 'prize-pumpkin', unranked: false } });
+    expect((await a.c.emit('account.setLook', { look: { character: 'mushroom' } })).ok).toBe(true);
+    expect((await seen).members[0]).toMatchObject({ look: { character: 'mushroom' }, rank: { tier: 'prize-pumpkin', unranked: false } });
   });
 
   it('quickJoin skips ranked rooms for guests', async () => {

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   PAIR_WINDOW_MS,
-  type AccountSummary, type CatLook, type MatchResult, type MatchRewardsMessage, type MatchTurnMessage,
+  type AccountSummary, type MatchResult, type MatchRewardsMessage, type MatchTurnMessage,
   type ProfileView, type RoomState, type TeamId, type VehicleId, type WelcomeMessage,
 } from '@game/shared';
 import type { GameServerOptions, Timing } from '../src/app';
@@ -426,7 +426,7 @@ describe('rewards through the server', () => {
 // --- RewardsService maths ---------------------------------------------------------------------------
 
 const T0 = 1_700_000_000_000;
-const LOOK = TEST_LOOK as CatLook;
+const LOOK = TEST_LOOK;
 
 function memStore(): Store {
   return new Store(openDb(':memory:'));

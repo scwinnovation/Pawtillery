@@ -28,16 +28,24 @@ describe('players', () => {
     expect(await lobbyEvent).toEqual({ rooms: [], online: 1 });
   });
 
-  test('only coat and scarf of the look are kept; extra fields are dropped', async () => {
+  test('a look with extra keys is refused with bad-request', async () => {
     server = await startTestServer();
     const raw = await connectRaw(server.url);
     const res = await raw.emit('hello', { nickname: 'Whiskers', look: { ...TEST_LOOK, junk: 'x'.repeat(1000), hat: { a: 1 } } });
-    expect(res.ok).toBe(true);
-    const welcome = res.value as WelcomeMessage;
-    expect(welcome.you.look).toEqual(TEST_LOOK);
-    expect(Object.keys(welcome.you.look).sort()).toEqual(['coat', 'scarf']);
-    const room = await raw.emit<RoomState>('room.create', { name: 'Den', teamSize: 1, mapId: 'random' });
-    expect(Object.keys(room.value!.members[0]!.look).sort()).toEqual(['coat', 'scarf']);
+    expect(res).toEqual({ ok: false, error: 'bad-request' });
+    const ok = await raw.emit('hello', { nickname: 'Whiskers', look: TEST_LOOK });
+    expect(ok.ok).toBe(true);
+    expect(Object.keys((ok.value as WelcomeMessage).you.look)).toEqual(['character']);
+  });
+
+  test('a stale client sending the old { coat, scarf } look gets bad-request, and the server keeps serving', async () => {
+    server = await startTestServer();
+    const stale = await connectRaw(server.url);
+    expect(await stale.emit('hello', { nickname: 'Whiskers', look: { coat: 'orange', scarf: 'red' } })).toEqual({ ok: false, error: 'bad-request' });
+    const fresh = await connectClient(server.url, 'Fresh');
+    const room = await fresh.emit<RoomState>('room.create', { name: 'Den', teamSize: 1, mapId: 'random' });
+    expect(room.ok).toBe(true);
+    expect(room.value!.members[0]!.look).toEqual(TEST_LOOK);
   });
 
   test('malformed hello and sessionless events get bad-request', async () => {

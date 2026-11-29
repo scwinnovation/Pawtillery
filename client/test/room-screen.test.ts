@@ -7,11 +7,11 @@ import type { AppContext, Router } from '../src/router';
 import { roomScreen } from '../src/screens/room';
 import { FakeSocket } from './fake-socket';
 
-const me: PlayerProfile = { id: 'p1', nickname: 'Mochi', look: { coat: 'orange', scarf: 'red' } };
+const me: PlayerProfile = { id: 'p1', nickname: 'Mochi', look: { character: 'tomato' } };
 const state: RoomState = {
   id: 'r1', name: 'Den', teamSize: 1, mapId: 'random', hostId: 'p2', status: 'waiting', mode: 'teamDeathmatch', ranked: false,
   members: [
-    { playerId: 'p2', nickname: 'Tofu', look: { coat: 'grey', scarf: 'blue' }, team: 'B', vehicle: 'crate-tank',
+    { playerId: 'p2', nickname: 'Tofu', look: { character: 'avocado' }, team: 'B', vehicle: 'crate-tank',
       items: [], ready: false, connected: true },
     { playerId: 'p1', nickname: 'Mochi', look: me.look, team: 'A', vehicle: 'crate-tank',
       items: ['herb-heal', 'power-spice', 'teleport', 'team-heal'], ready: false, connected: true },

@@ -1,4 +1,4 @@
-import type { CatLook } from './look';
+import type { Look } from './look';
 import type { MapId } from './maps';
 import type { VehicleId, ShotSlot } from './vehicles';
 import type { ItemId } from './items';
@@ -41,7 +41,7 @@ export type RoomStatus = 'waiting' | 'playing';
  * `id` is the session-scoped player id, for guests and accounts alike. A signed-in player also
  * carries its `accountId` and rank badge (never the rating).
  */
-export interface PlayerProfile { id: string; nickname: string; look: CatLook; accountId?: string; rank?: RankBadge }
+export interface PlayerProfile { id: string; nickname: string; look: Look; accountId?: string; rank?: RankBadge }
 export interface RoomSummary {
   id: string; name: string; teamSize: TeamSize; mapId: MapId | 'random';
   players: number; max: number; status: RoomStatus; locked: boolean;
@@ -50,7 +50,7 @@ export interface RoomSummary {
 }
 /** A seat. A signed-in player's carries its `accountId` and rank badge (the tier only, never the rating). */
 export interface RoomMember {
-  playerId: string; nickname: string; look: CatLook; team: TeamId; vehicle: VehicleId;
+  playerId: string; nickname: string; look: Look; team: TeamId; vehicle: VehicleId;
   items: ItemId[]; ready: boolean; connected: boolean;
   accountId?: string; rank?: RankBadge;
 }
@@ -64,7 +64,7 @@ export interface RoomState {
 export interface AccountSummary {
   id: string;
   nickname: string;
-  look: CatLook;
+  look: Look;
   rating: number;
   rankedPlayed: number;
   rank: RankBadge;
@@ -105,7 +105,7 @@ export interface HistoryRow {
 export interface ProfileView {
   accountId: string;
   nickname: string;
-  look: CatLook;
+  look: Look;
   rank: RankBadge;
   stats: AccountStats;
   /** The last 20 matches. */
@@ -116,13 +116,13 @@ export interface ProfileView {
   rating?: number;
 }
 /** A ladder row. `rating` is present only on the requester's own row. */
-export interface LeaderboardEntry { accountId: string; nickname: string; look: CatLook; rank: RankBadge; rating?: number }
+export interface LeaderboardEntry { accountId: string; nickname: string; look: Look; rank: RankBadge; rating?: number }
 /** `leaderboard.get`'s answer: the top 100, and the requester's own standing (null for guests). */
 export interface LeaderboardView { top: LeaderboardEntry[]; me: { position: number | null; rating: number } | null }
 export interface ChatMessage { channel: 'lobby' | 'room' | 'all' | 'team'; from: string; text: string; at: number }
 
 // Client -> server payloads
-export interface HelloPayload { nickname: string; look: CatLook; token?: string }
+export interface HelloPayload { nickname: string; look: Look; token?: string }
 /** Ends the caller's session now (as if its grace period lapsed); the server then disconnects the socket. */
 export type SessionEndPayload = Record<string, never>;
 export interface LobbyChatPayload { text: string }
@@ -149,11 +149,11 @@ export interface MatchUseItemPayload { item: ItemId }
 export interface MatchFirePayload { power: number }
 export interface MatchChatPayload { channel: 'all' | 'team'; text: string }
 /** Pending signups only: creates the account and signs this session and live player in to it. Acks `AccountSummary`. */
-export interface AccountFinishSignupPayload { nickname: string; look: CatLook }
+export interface AccountFinishSignupPayload { nickname: string; look: Look }
 /** Acks `AccountSummary`. Allowed once per `RENAME_COOLDOWN_MS`. */
 export interface AccountRenamePayload { nickname: string }
 /** Acks `AccountSummary`. */
-export interface AccountSetLookPayload { look: CatLook }
+export interface AccountSetLookPayload { look: Look }
 /** Deletes the account and all its data, ends the session and disconnects. */
 export interface AccountDeletePayload { confirm: 'DELETE' }
 /** Acks `ProfileView`. */

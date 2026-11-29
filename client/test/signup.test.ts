@@ -5,7 +5,7 @@ import { loadToken, saveProfile, saveToken } from '../src/net';
 import { account, flush, pending, signedIn, signedOut, stubAuthFetch } from './auth-fetch';
 import { FakeSocket } from './fake-socket';
 
-const guestLook = { coat: 'cream', scarf: 'pink' } as const;
+const guestLook = { character: 'mushroom' } as const;
 const guest = (nickname: string): PlayerProfile => ({ id: 'p1', nickname, look: guestLook });
 const welcome = (you: PlayerProfile, resume: WelcomeMessage['resume'] = 'lobby'): WelcomeMessage => ({ token: 'tok-9', you, resume });
 
@@ -21,8 +21,10 @@ async function setup() {
 const nameInput = () => document.querySelector<HTMLInputElement>('.signup-screen input#signup-nickname')!;
 const submit = () => document.querySelector('form.signup-card')!.dispatchEvent(new Event('submit', { cancelable: true }));
 const formError = () => document.querySelector('.signup-screen .form-error')!.textContent;
-const checked = (group: string) =>
-  document.querySelector(`.signup-screen [aria-label="${group}"] [aria-checked="true"]`)!.getAttribute('title');
+const saveButton = () => document.querySelector<HTMLButtonElement>('.signup-screen button[type="submit"]')!;
+const pressed = () =>
+  [...document.querySelectorAll('.signup-screen button[aria-pressed="true"]')].map((b) => b.getAttribute('data-character'));
+const pick = (id: string) => document.querySelector<HTMLButtonElement>(`.signup-screen button[data-character="${id}"]`)!.click();
 
 beforeEach(() => {
   localStorage.clear();
@@ -40,7 +42,7 @@ describe('signup step', () => {
   test('pending signup shows signup step and calls finishSignup', async () => {
     history.replaceState(null, '', '/?signup=1');
     saveProfile({ nickname: 'Tabby', look: guestLook });
-    const made: AccountSummary = account({ nickname: 'Bobcat', look: { coat: 'tuxedo', scarf: 'pink' }, gold: 0 });
+    const made: AccountSummary = account({ nickname: 'Bobcat', look: { character: 'avocado' }, gold: 0 });
     const { calls } = stubAuthFetch([pending('google'), signedIn(made)]);
     const { sock, ctx } = await setup();
 
@@ -49,13 +51,12 @@ describe('signup step', () => {
     expect(location.search).toBe('');
     expect(document.querySelector('#nickname')).toBeNull(); // not the guest form
     expect(nameInput().value).toBe('Tabby');
-    expect(checked('Coat')).toBe('Cream');
-    expect(checked('Scarf')).toBe('Pink scarf');
+    expect(pressed()).toEqual(['mushroom']);
     expect(document.querySelector('.signup-screen')!.textContent).toMatch(/Google/);
     expect(sock.sent).toHaveLength(0);
 
     nameInput().value = 'Bobcat';
-    document.querySelector<HTMLButtonElement>('.signup-screen [aria-label="Coat"] [title="Tuxedo"]')!.click();
+    pick('avocado');
     submit();
     // A guest session first (finishSignup needs one), with the chosen name and look.
     expect(sock.sent[0]).toMatchObject({ event: 'hello', payload: { nickname: 'Bobcat', look: made.look } });
@@ -77,12 +78,31 @@ describe('signup step', () => {
     expect(document.querySelector('.lobby-screen .gold')!.textContent).toBe('🪙 0');
   });
 
+  test('with no saved character, Save stays disabled with "Pick your character" until one is picked', async () => {
+    stubAuthFetch([pending('google')]);
+    const { sock } = await setup();
+    expect(pressed()).toEqual([]);
+    nameInput().value = 'Bobcat';
+    expect(saveButton().disabled).toBe(true);
+    const hint = document.querySelector<HTMLElement>('.signup-screen .pick-hint')!;
+    expect(hint.textContent).toBe('Pick your character');
+    expect(hint.hidden).toBe(false);
+    submit(); // Enter in the name field
+    expect(sock.sent).toHaveLength(0);
+    pick('tomato');
+    expect(saveButton().disabled).toBe(false);
+    expect(hint.hidden).toBe(true);
+    submit();
+    expect(sock.sent[0]).toMatchObject({ event: 'hello', payload: { nickname: 'Bobcat', look: { character: 'tomato' } } });
+  });
+
   test('the cookie renewal after signup is retried once, then on each reconnect until it answers', async () => {
     const made = account({ nickname: 'Bobcat' });
     const { calls } = stubAuthFetch([pending('google'), 'network-error', 'network-error', 'network-error', signedIn(made)]);
     const { sock, ctx } = await setup();
     const meCalls = () => calls.filter((c) => c.url === '/auth/me').length;
     nameInput().value = 'Bobcat';
+    pick('corn');
     submit();
     sock.fire('welcome', welcome(guest('Bobcat')));
     sock.sent[0]!.ack(null, { ok: true });
@@ -110,6 +130,7 @@ describe('signup step', () => {
     const { sock, ctx } = await setup();
     const meCalls = () => calls.filter((c) => c.url === '/auth/me').length;
     nameInput().value = 'Bobcat';
+    pick('corn');
     submit();
     sock.sent[0]!.ack(null, { ok: true });
     await flush();
@@ -130,6 +151,7 @@ describe('signup step', () => {
     const { calls } = stubAuthFetch([pending('google'), signedIn(made)]);
     const { sock } = await setup();
     nameInput().value = 'Bobcat';
+    pick('corn');
     submit();
     sock.sent[0]!.ack(null, { ok: true });
     await flush();
@@ -177,6 +199,7 @@ describe('signup step', () => {
     stubAuthFetch([pending('google')]);
     const { sock } = await setup();
     nameInput().value = 'Bobcat';
+    pick('corn');
     submit();
     sock.sent[0]!.ack(null, { ok: false, error: 'session-expired' });
     await flush();
@@ -189,6 +212,7 @@ describe('signup step', () => {
     stubAuthFetch([pending('google')]);
     const { sock } = await setup();
     nameInput().value = 'Bobcat';
+    pick('corn');
     submit();
     sock.sent[0]!.ack(null, { ok: false, error: 'nickname-reserved' });
     await flush();
@@ -200,6 +224,7 @@ describe('signup step', () => {
     stubAuthFetch([pending('google')]);
     const { sock } = await setup();
     nameInput().value = 'x';
+    pick('corn');
     submit();
     expect(sock.sent).toHaveLength(0);
     expect(formError()).toBe('Names are 3–16 letters, digits, _ or -.');
@@ -209,6 +234,7 @@ describe('signup step', () => {
     stubAuthFetch([pending('google')]);
     const { sock } = await setup();
     nameInput().value = 'Bobcat';
+    pick('corn');
     submit();
     sock.sent[0]!.ack(null, { ok: true });
     await flush();

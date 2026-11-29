@@ -15,7 +15,7 @@
 import './styles.css';
 import {
   E2E_MAP, GAME_NAME, Match, SS_MAX, VEHICLE_IDS, VEHICLES, WEAPONS, settleUnit, simulateShot,
-  type AckResult, type CatLook, type UnitState, type MatchConfig, type MatchShotMessage, type ShotSlot, type TurnInfo,
+  type AckResult, type Look, type UnitState, type MatchConfig, type MatchShotMessage, type ShotSlot, type TurnInfo,
   type VehicleId,
 } from '@game/shared';
 import { SoundBoard } from './audio/sfx';
@@ -54,10 +54,8 @@ const ROW_GAP = 120;
 const STRESS_TARGET_HP = 10_000;
 /** Popcorn Storm, Seed Rain, Giant Pea: the many-impact Special Shots, back to back. */
 const STRESS: readonly VehicleId[] = ['popcorn-mortar', 'salad-slinger', 'pod-launcher'];
-const LOOKS: readonly CatLook[] = [
-  { coat: 'orange', scarf: 'red' }, { coat: 'tuxedo', scarf: 'yellow' }, { coat: 'cream', scarf: 'purple' },
-];
-const TARGET_LOOK: CatLook = { coat: 'grey', scarf: 'blue' };
+const LOOKS: readonly Look[] = [{ character: 'tomato' }, { character: 'corn' }, { character: 'mushroom' }];
+const TARGET_LOOK: Look = { character: 'avocado' };
 const NO_MODS = { double: false, teleport: false, powerSpice: false };
 
 /**

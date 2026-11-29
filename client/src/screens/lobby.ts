@@ -1,7 +1,7 @@
-import { GAME_NAME, type AccountSummary, type CatLook, type RoomSummary } from '@game/shared';
+import { GAME_NAME, type AccountSummary, type RoomSummary } from '@game/shared';
 import { enabledProviders } from '../account';
 import { muteButton } from '../audio/mute-button';
-import { catPortrait } from '../cat-portrait';
+import { characterPortrait } from '../portrait';
 import { h, openModal, replaceChildren, toast } from '../dom';
 import { lookPicker } from '../look-picker';
 import { errorText, listen, request } from '../net';
@@ -89,8 +89,8 @@ export function lobbyScreen(): Screen {
         s.add(close);
       };
 
-      /** A guest's "Change unit" ends the session; an account's picks a new look for it instead. */
-      const changeCat = async () => {
+      /** A guest's "Change character" ends the session; an account's picks a new character for it instead. */
+      const changeCharacter = async () => {
         if (ctx.account) return openLookPicker(ctx.account);
         if (busy) return;
         busy = true;
@@ -101,11 +101,11 @@ export function lobbyScreen(): Screen {
       };
 
       const openLookPicker = (account: AccountSummary) => {
-        const look: CatLook = { coat: account.look.coat, scarf: account.look.scarf };
-        const picker = lookPicker(look);
+        let character = account.look.character;
+        const picker = lookPicker({ selected: character, onPick: (id) => { character = id; } });
         const error = h('p', { class: 'form-error', role: 'alert' });
         const save = h('button', { type: 'submit', class: 'btn btn-yellow' }, 'Save');
-        const close = openModal('Change your cat', h('form', {
+        const close = openModal('Change your character', h('form', {
           class: 'look-form',
           on: {
             submit: async (e) => {
@@ -113,20 +113,14 @@ export function lobbyScreen(): Screen {
               if (save.disabled) return;
               save.disabled = true;
               // The header follows the account.state that comes with the answer.
-              const res = await request(ctx.socket, 'account.setLook', { look: { coat: look.coat, scarf: look.scarf } });
+              const res = await request(ctx.socket, 'account.setLook', { look: { character } });
               save.disabled = false;
               if (res.ok) close();
               else error.textContent = errorText(res.error);
             },
           },
         },
-        h('div', { class: 'look-form-body' },
-          picker.preview,
-          h('div', { class: 'look-form-pickers' },
-            h('span', { class: 'field-label' }, 'Coat'),
-            picker.coatRow,
-            h('span', { class: 'field-label' }, 'Scarf'),
-            picker.scarfRow)),
+        picker,
         error,
         h('div', { class: 'form-actions' },
           h('button', { type: 'button', class: 'btn btn-plain', on: { click: () => close() } }, 'Cancel'),
@@ -147,8 +141,8 @@ export function lobbyScreen(): Screen {
       };
 
       /**
-       * The signed-in "🐱 Me" menu: on narrow screens (phones) it stands in for the Profile,
-       * Change unit and Sign out buttons, which don't fit the top bar there.
+       * The signed-in "☰ Me" menu: on narrow screens (phones) it stands in for the Profile,
+       * Change character and Sign out buttons, which don't fit the top bar there.
        */
       let closeMenu: (() => void) | null = null;
       const toggleMenu = (anchor: HTMLButtonElement, items: Array<[string, () => void]>) => {
@@ -191,13 +185,13 @@ export function lobbyScreen(): Screen {
         const profile = a && ctx.openProfile ? (): void => openProfile(a.id) : null;
         const actions: Array<[string, () => void]> = [];
         if (profile) actions.push(['Profile', profile]);
-        if (ctx.endSession) actions.push(['Change cat', () => void changeCat()]);
+        if (ctx.endSession) actions.push(['Change character', () => void changeCharacter()]);
         if (a && ctx.signOut) actions.push(['Sign out', () => void signOut()]);
         const menuButton = a
           ? h('button', {
               type: 'button', class: 'btn btn-plain btn-small me-menu-btn', 'aria-haspopup': 'menu', 'aria-expanded': 'false',
               on: { click: () => toggleMenu(menuButton!, actions) },
-            }, '🐱 Me')
+            }, '☰ Me')
           : null;
         replaceChildren(meArea,
           // Signed in, the whole pill is a button to your profile (a big tap target).
@@ -205,7 +199,7 @@ export function lobbyScreen(): Screen {
             class: 'me-badge',
             ...(profile ? { type: 'button', title: 'Your profile', on: { click: profile } } : {}),
           },
-          h('span', { class: 'portrait-frame tiny' }, catPortrait(a?.look ?? me.look)),
+          h('span', { class: 'portrait-frame tiny' }, characterPortrait((a?.look ?? me.look).character)),
           a ? rankBadgeEl(a.rank) : null,
           h('span', { class: 'me-name' }, a?.nickname ?? me.nickname)),
           a ? h('span', { class: 'gold', title: 'Gold' }, `🪙 ${a.gold}`) : null,

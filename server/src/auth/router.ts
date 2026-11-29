@@ -86,7 +86,7 @@ export function toAccountSummary(store: Store, a: AccountRow, now: number): Acco
   return {
     id: a.id,
     nickname: a.nickname,
-    look: { coat: a.look.coat, scarf: a.look.scarf },
+    look: { character: a.look.character },
     rating: a.rating,
     rankedPlayed: a.rankedPlayed,
     rank: rankBadge(a.rating, a.rankedPlayed),
@@ -318,7 +318,7 @@ export function createAuthRouter(ctx: Ctx, cfg: AuthConfig): AuthRouter {
     if (guest && !store.isNicknameTaken(guest.nickname)) {
       try {
         account = store.transaction(() => {
-          const a = store.createAccount({ nickname: guest.nickname, look: { coat: guest.look.coat, scarf: guest.look.scarf } }, now);
+          const a = store.createAccount({ nickname: guest.nickname, look: { character: guest.look.character } }, now);
           store.linkIdentity(provider, providerUserId, a.id);
           return a;
         });

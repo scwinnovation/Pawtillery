@@ -19,12 +19,12 @@ import { FakeSocket } from './fake-socket';
 import { installFakePath2D, mockContext } from './mock-canvas';
 import { pointer } from './pointer';
 
-const me: PlayerProfile = { id: 'p1', nickname: 'Mochi', look: { coat: 'orange', scarf: 'red' } };
+const me: PlayerProfile = { id: 'p1', nickname: 'Mochi', look: { character: 'tomato' } };
 const config: MatchConfig = {
   mapId: 'sunny-isles', seed: 4, mode: 'teamDeathmatch',
   players: [
     { playerId: 'p1', nickname: 'Mochi', team: 'A', vehicle: 'crate-tank', look: me.look, items: ['herb-heal'] },
-    { playerId: 'p2', nickname: 'Tofu', team: 'B', vehicle: 'crate-tank', look: { coat: 'grey', scarf: 'blue' }, items: [] },
+    { playerId: 'p2', nickname: 'Tofu', team: 'B', vehicle: 'crate-tank', look: { character: 'avocado' }, items: [] },
   ],
 };
 
@@ -854,7 +854,7 @@ describe('BattleScene', () => {
       const poses: { x: number; y: number; expression: string; squashX: number; squashY: number; tint: number }[] = [];
       const real = art.drawUnit;
       vi.spyOn(art, 'drawUnit').mockImplementation((ctx, vehicle, look, pose) => {
-        if (look.coat === 'grey') poses.push({ x: pose.x, y: pose.y, expression: pose.expression, squashX: pose.squashX, squashY: pose.squashY, tint: pose.tint });
+        if (look.character === 'avocado') poses.push({ x: pose.x, y: pose.y, expression: pose.expression, squashX: pose.squashX, squashY: pose.squashY, tint: pose.tint });
         real(ctx, vehicle, look, pose);
       });
       return poses;
@@ -1068,15 +1068,15 @@ describe('BattleScene', () => {
       controls: { powerHold(power: number): void; holdCancel(): void };
     }
     const inner = (scene: BattleScene) => scene as unknown as Internals;
-    const coatOf = (id: string) => config.players.find((p) => p.playerId === id)!.look.coat;
-    type Seen = { coat: string; x: number; charge: number; expression: string; recoil: number; squashX: number; squashY: number };
+    const characterOf = (id: string) => config.players.find((p) => p.playerId === id)!.look.character;
+    type Seen = { character: string; x: number; charge: number; expression: string; recoil: number; squashX: number; squashY: number };
     /** Every unit's pose as drawn (the pose object is reused: copy what matters). */
     const watchPoses = () => {
       const poses: Seen[] = [];
       const real = art.drawUnit;
       vi.spyOn(art, 'drawUnit').mockImplementation((ctx, vehicle, look, pose) => {
         poses.push({
-          coat: look.coat, x: pose.x, charge: pose.charge, expression: pose.expression, recoil: pose.recoil,
+          character: look.character, x: pose.x, charge: pose.charge, expression: pose.expression, recoil: pose.recoil,
           squashX: pose.squashX, squashY: pose.squashY,
         });
         real(ctx, vehicle, look, pose);
@@ -1093,9 +1093,9 @@ describe('BattleScene', () => {
       const meId = t.match.snapshot().turn!.unitId;
       vi.setSystemTime(t.match.snapshot().turn!.startsAt + 1);
       const poses = watchPoses();
-      const last = (coat: string) => poses.filter((p) => p.coat === coat).at(-1)!;
-      const mine = coatOf(meId);
-      const theirs = coatOf(meId === 'p1' ? 'p2' : 'p1');
+      const last = (character: string) => poses.filter((p) => p.character === character).at(-1)!;
+      const mine = characterOf(meId);
+      const theirs = characterOf(meId === 'p1' ? 'p2' : 'p1');
       const t0 = performance.now();
       t.scene.tick(t0);
       expect(last(mine)).toMatchObject({ charge: 0, expression: 'idle' });
@@ -1124,7 +1124,7 @@ describe('BattleScene', () => {
           const shot = fire(70).msg;
           const msg = ss ? asSs(shot) : shot;
           const launch = ss ? SS_INTRO_MS : 0;
-          const coat = coatOf(msg.unitId);
+          const character = characterOf(msg.unitId);
           muzzle.mockClear();
           const t0 = performance.now();
           scene.tick(t0);
@@ -1133,7 +1133,7 @@ describe('BattleScene', () => {
           for (let r = 10; r <= launch + 600; r += 10) {
             poses.length = 0;
             scene.tick(t0 + r);
-            const p = poses.find((q) => q.coat === coat)!;
+            const p = poses.find((q) => q.character === character)!;
             const s = inner(scene);
             seen.push({ ...p, ms: s.shotMs, muzzles: muzzle.mock.calls.length, push: s.push, landed: !!s.shot?.landed });
           }
@@ -1178,7 +1178,7 @@ describe('BattleScene', () => {
       poses.length = 0;
       scene.tick(t0 + 10);
       expect(muzzle).not.toHaveBeenCalled();
-      const shooter = poses.find((p) => p.coat === coatOf(msg.unitId))!;
+      const shooter = poses.find((p) => p.character === characterOf(msg.unitId))!;
       expect(shooter).toMatchObject({ recoil: 0, squashX: 1, squashY: 1 });
       expect(shooter.expression).not.toBe('shout');
     });
@@ -1284,7 +1284,7 @@ describe('BattleScene', () => {
     const inner = (scene: BattleScene) => scene as unknown as Internals;
     /** The HUD's top corners are stepped back (the cut-in's class on the HUD root). */
     const hudFaded = (t: ReturnType<typeof setup>) => t.root.querySelector('.hud')!.classList.contains('cut-in');
-    const coatOf = (id: string) => config.players.find((p) => p.playerId === id)!.look.coat;
+    const characterOf = (id: string) => config.players.find((p) => p.playerId === id)!.look.character;
     /** A real Special Shot: the shooter's gauge filled, the SS picked, fired. */
     const fireSs = (t: ReturnType<typeof setup>) => {
       const turn = t.match.snapshot().turn!;
@@ -1308,11 +1308,11 @@ describe('BattleScene', () => {
       return seen;
     };
     /** The shooter's charge and face as drawn (the pose object is reused: copy what matters). */
-    const watchShooter = (coat: string) => {
+    const watchShooter = (character: string) => {
       const seen: { charge: number; expression: string }[] = [];
       const real = art.drawUnit;
       vi.spyOn(art, 'drawUnit').mockImplementation((ctx, vehicle, look, pose) => {
-        if (look.coat === coat) seen.push({ charge: pose.charge, expression: pose.expression });
+        if (look.character === character) seen.push({ charge: pose.charge, expression: pose.expression });
         real(ctx, vehicle, look, pose);
       });
       return seen;
@@ -1324,7 +1324,7 @@ describe('BattleScene', () => {
       for (const as of ['current', 'other'] as const) {
         const t = setup(undefined, as);
         const { msg } = fireSs(t);
-        const shooter = watchShooter(coatOf(msg.unitId));
+        const shooter = watchShooter(characterOf(msg.unitId));
         portrait.mockClear();
         const t0 = performance.now();
         t.scene.tick(t0);
@@ -1385,7 +1385,7 @@ describe('BattleScene', () => {
       const t = setup();
       const { msg } = fireSs(t);
       const cutIns = watchCutIns();
-      const shooter = watchShooter(coatOf(msg.unitId));
+      const shooter = watchShooter(characterOf(msg.unitId));
       const portrait = vi.spyOn(art, 'drawPortrait');
       const t0 = performance.now();
       t.scene.tick(t0);
@@ -1400,7 +1400,7 @@ describe('BattleScene', () => {
       const t = setup();
       const { msg, end } = fireSs(t);
       const cutIns = watchCutIns();
-      const shooter = watchShooter(coatOf(msg.unitId));
+      const shooter = watchShooter(characterOf(msg.unitId));
       const t0 = performance.now();
       t.scene.tick(t0);
       t.scene.onShot(msg);
