@@ -5,6 +5,7 @@
  * exactly where shots leave.
  */
 import { barrelTip } from '@paw/shared';
+import type { Expression } from '../cat';
 
 /** World units per rig unit. A box tank is ~96 rig units wide, ~77 world units. */
 export const RIG_SCALE = 0.8;
@@ -16,9 +17,6 @@ const up = barrelTip({ x: 0, y: 0, facing: 1 }, 90);
 export const PIVOT = { x: up.x / RIG_SCALE, y: flat.y / RIG_SCALE } as const;
 /** Pivot-to-tip distance in rig units; barrels are drawn along +x with the muzzle ending here. */
 export const BARREL_LEN = (flat.x - up.x) / RIG_SCALE;
-/** Recoil travel at recoil = 1, in rig units (8 world units). */
-export const RECOIL = 8 / RIG_SCALE;
-
 export interface UnitPose {
   /** Feet (bottom-centre of the hitbox), world units, camera already applied by the caller. */
   x: number;
@@ -26,12 +24,19 @@ export interface UnitPose {
   facing: 1 | -1;
   /** Degrees above horizontal, in the facing direction. */
   angle: number;
-  /** 0..1, pushes the barrel back along its axis. */
+  /** World units the barrel is pushed back along its axis (0–14). */
   recoil: number;
   /** Seconds, drives idle animation. */
   t: number;
   blink: boolean;
-  hurt: boolean;
+  expression: Expression;
+  /** Unit scale about the feet, 1 = none (e.g. 1.08 / 0.92 on firing). */
+  squashX: number;
+  squashY: number;
+  /** 0..1: the barrel vibrates (1.5 rig units × charge at 30 Hz) and the muzzle glows (radius 10 × charge). */
+  charge: number;
+  /** 0..1: white overlay on the whole unit (blast flash). */
+  tint: number;
 }
 
 type Ctx = CanvasRenderingContext2D;

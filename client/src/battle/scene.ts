@@ -51,6 +51,8 @@ const VOID_FALL_MS = 900;
 const DEATH_FADE_MS = 900;
 const HURT_MS = 700;
 const RECOIL_MS = 260;
+/** Barrel kick at the moment of firing, world units. */
+const RECOIL_KICK = 8;
 const NUMBER_MS = 1000;
 const HUD_EVERY_MS = 100;
 /** Extra time to let item and forfeit events (all at t = 0) finish animating. */
@@ -227,7 +229,10 @@ export class BattleScene implements DragFeedback {
   private resultSent = false;
 
   // Reused every frame.
-  private readonly pose: UnitPose = { x: 0, y: 0, facing: 1, angle: 0, recoil: 0, t: 0, blink: false, hurt: false };
+  private readonly pose: UnitPose = {
+    x: 0, y: 0, facing: 1, angle: 0, recoil: 0, t: 0, blink: false, expression: 'idle',
+    squashX: 1, squashY: 1, charge: 0, tint: 0,
+  };
   private readonly renderCam: Camera = { x: 0, y: 0, zoom: 1 };
   private readonly bgCam: Cam = { x: 0, y: 0, zoom: 1 };
   private readonly target = { x: 0, y: 0 };
@@ -913,10 +918,10 @@ export class BattleScene implements DragFeedback {
       pose.y = u.y;
       pose.facing = u.facing;
       pose.angle = u.angle;
-      pose.recoil = clamp01(1 - (now - u.recoilAt) / RECOIL_MS);
+      pose.recoil = RECOIL_KICK * clamp01(1 - (now - u.recoilAt) / RECOIL_MS);
       pose.t = t + u.seed;
       pose.blink = isBlinking(t, u.seed);
-      pose.hurt = now < u.hurtUntil;
+      pose.expression = now < u.hurtUntil ? 'hurt' : 'idle';
       g.globalAlpha = alpha;
       art.drawUnit(g, u.cat.vehicle, u.cat.look, pose);
     }

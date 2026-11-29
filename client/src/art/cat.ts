@@ -3,14 +3,21 @@
  * seat floor the cat sits on, the cat faces +x, the chin is at y = -66 and the ear tips at y = -148.
  */
 import { C, OUTLINE, type CatColors } from './palette';
-import { circle, ellipse, line, paint, path, withAlpha } from './draw';
+import { circle, ellipse, line, paint, path, TAU, withAlpha } from './draw';
 
 type Ctx = CanvasRenderingContext2D;
 
+/**
+ * The cat's face. `focus` while charging, `shout` on release, `hurt` when damaged, `dizzy` after a
+ * direct hit.
+ */
+export type Expression = 'idle' | 'focus' | 'shout' | 'hurt' | 'dizzy';
+
 export interface Face {
+  /** Closes the eyes for idle, focus and shout; hurt and dizzy draw their own eyes. */
   blink: boolean;
-  hurt: boolean;
-  /** Seconds, for scarf flutter. */
+  expression: Expression;
+  /** Seconds, for scarf flutter and the dizzy spiral spin. */
   t: number;
 }
 
@@ -22,8 +29,12 @@ const HEAD_SHADE = path(
 );
 /** Rig y of the ear tips, the highest drawn point of the cat. */
 export const EAR_TIP_Y = -148;
-const EARS = path('M-30 -110 L-38 -148 L-6 -128Z M30 -110 L38 -148 L6 -128Z');
-const EARS_IN = path('M-27 -115 L-32 -139 L-13 -127Z M27 -115 L32 -139 L13 -127Z');
+// The left ear in rig space; the right ear is its mirror image. Each tilts about its base midpoint.
+const EAR = path('M-30 -110 L-38 -148 L-6 -128Z');
+const EAR_IN = path('M-27 -115 L-32 -139 L-13 -127Z');
+const EAR_BASE = { x: -18, y: -119 } as const;
+/** Focus flattens the ears outward by this much, each about its base. */
+const EAR_TILT_FOCUS = (8 * Math.PI) / 180;
 const STRIPES = path('M-6 -134 L-3 -121 L0 -134Z M6 -134 L5 -123 L11 -132Z M-14 -132 L-10 -122 L-8 -133Z');
 const CHEEK_STRIPES = path('M-36 -92 L-26 -90 M-37 -86 L-27 -86 M38 -90 L30 -89');
 const STRAP = path('M-33 -110 C-15 -120 15 -120 33 -110');
@@ -40,6 +51,20 @@ const SCARF_KNOT = path('M-30 -70 C-34 -66 -32 -60 -26 -59 C-22 -61 -21 -67 -24 
 const EYES_SHUT = path('M-16 -94 Q-9 -88 -2 -94 M9 -94 Q16 -88 23 -94');
 const EYES_HURT = path('M-15 -102 L-4 -95 L-15 -88 M22 -102 L11 -95 L22 -88');
 const SWEAT = path('M40 -122 C36 -114 34 -110 38 -107 C42 -105 45 -109 43 -114Z');
+// Focus: eyes narrowed by a lid slanting down toward the nose, under brows angled the same way.
+const EYES_FOCUS = path(
+  'M-16.5 -100 L-1.5 -95 C-1 -88 -4 -84.5 -9 -84.5 C-14 -84.5 -17 -89 -16.5 -100Z ' +
+  'M23.5 -100 L8.5 -95 C8 -88 11 -84.5 16 -84.5 C21 -84.5 24 -89 23.5 -100Z',
+);
+const BROWS_FOCUS = path('M-19 -106 L-3 -100.5 M26 -106 L10 -100.5');
+// Shout: brows arched high over wide eyes, and an open "O" mouth.
+const BROWS_SHOUT = path('M-18 -106 Q-10 -113 -2 -108 M9 -108 Q17 -113 25 -106');
+// Dizzy: a wobbly mouth under the spiral eyes.
+const MOUTH_DIZZY = path('M-2 -76 q2 -3 4 0 q2 3 4 0 q2 -3 4 0');
+/** Dizzy spiral: 2 turns, spinning at this many radians per second. */
+const SPIRAL_TURNS = 2;
+const SPIRAL_STEPS = 32;
+const SPIRAL_SPIN = 5;
 const TAIL = path('M-36 -46 C-62 -48 -74 -76 -60 -92 C-55 -98 -45 -94 -50 -86 C-60 -72 -54 -58 -34 -56Z');
 const TAIL_STRIPES = path('M-58 -84 l7 4 M-62 -72 l8 1 M-58 -60 l7 -3');
 const TAIL_SHADE = path('M-36 -46 C-62 -48 -74 -76 -60 -92 C-66 -78 -62 -58 -36 -52Z');
@@ -98,8 +123,12 @@ export function drawCatHead(ctx: Ctx, c: CatColors, scarf: string, face: Face): 
   ctx.restore();
 
   // Ears, then the head fill, cel shade crescent, highlight and stripes, then the outline.
-  paint(ctx, EARS(), c.fur, 3);
-  paint(ctx, EARS_IN(), C.earPink, 0);
+  const tilt = face.expression === 'focus' ? EAR_TILT_FOCUS : 0;
+  drawEar(ctx, c, -tilt);
+  ctx.save();
+  ctx.scale(-1, 1);
+  drawEar(ctx, c, -tilt);
+  ctx.restore();
   const head = HEAD();
   paint(ctx, head, c.fur, 0);
   paint(ctx, HEAD_SHADE(), c.shade, 0);
@@ -116,11 +145,73 @@ export function drawCatHead(ctx: Ctx, c: CatColors, scarf: string, face: Face): 
 
   ellipse(ctx, 5, -80, 13, 8, c.muzzle);
 
-  // Eyes.
-  if (face.hurt) {
+  drawEyes(ctx, c, face);
+
+  // Blush, nose, mouth, whiskers.
+  withAlpha(ctx, 0.65, () => {
+    ellipse(ctx, -20, -82, 5.5, 2.8, C.blush);
+    ellipse(ctx, 28, -82, 5.5, 2.8, C.blush);
+  });
+  paint(ctx, NOSE(), C.nose, 1.3);
+  switch (face.expression) {
+    case 'hurt':
+      ellipse(ctx, 5.5, -75.5, 3.6, 3, C.mouth, 1.5);
+      paint(ctx, SWEAT(), C.lens, 1.5);
+      break;
+    case 'shout':
+      ellipse(ctx, 5.5, -74.5, 5.5, 6.5, C.mouth, 2.2);
+      ellipse(ctx, 5.5, -70.5, 3.2, 1.9, C.tongue);
+      break;
+    case 'dizzy':
+      line(ctx, MOUTH_DIZZY(), OUTLINE, 2);
+      break;
+    default:
+      line(ctx, MOUTH(), OUTLINE, 1.7);
+  }
+  line(ctx, WHISKERS(), OUTLINE, 1.3);
+
+  // Scarf wrap and knot over the neck.
+  paint(ctx, SCARF_WRAP(), scarf, 2.5);
+  paint(ctx, SCARF_WRAP_SHADE(), 'rgba(0,0,0,.18)', 0);
+  paint(ctx, SCARF_KNOT(), scarf, 2.5);
+  ctx.restore();
+}
+
+/** The left ear, rotated by `tilt` radians about its base (negative tips it outward). */
+function drawEar(ctx: Ctx, c: CatColors, tilt: number): void {
+  if (tilt !== 0) {
+    ctx.save();
+    ctx.translate(EAR_BASE.x, EAR_BASE.y);
+    ctx.rotate(tilt);
+    ctx.translate(-EAR_BASE.x, -EAR_BASE.y);
+  }
+  paint(ctx, EAR(), c.fur, 3);
+  paint(ctx, EAR_IN(), C.earPink, 0);
+  if (tilt !== 0) ctx.restore();
+}
+
+function drawEyes(ctx: Ctx, c: CatColors, face: Face): void {
+  const ex = face.expression;
+  if (ex === 'hurt') {
     line(ctx, EYES_HURT(), OUTLINE, 3);
-  } else if (face.blink) {
+    return;
+  }
+  if (ex === 'dizzy') {
+    spiralEye(ctx, -9, -95, face.t * SPIRAL_SPIN, 1);
+    spiralEye(ctx, 16, -95, -face.t * SPIRAL_SPIN, -1);
+    return;
+  }
+  if (ex === 'focus') line(ctx, BROWS_FOCUS(), OUTLINE, 4);
+  else if (ex === 'shout') line(ctx, BROWS_SHOUT(), OUTLINE, 3.5);
+
+  if (face.blink) {
     line(ctx, EYES_SHUT(), OUTLINE, 3);
+  } else if (ex === 'focus') {
+    paint(ctx, EYES_FOCUS(), C.eye, 1.5);
+    ellipse(ctx, -8, -89.5, 4.6, 4.2, c.iris);
+    ellipse(ctx, 17, -89.5, 4.6, 4.2, c.iris);
+    circle(ctx, -10.5, -92, 2.2, C.white);
+    circle(ctx, 14.5, -92, 2.2, C.white);
   } else {
     ellipse(ctx, -9, -95, 7.5, 10.5, C.eye, 1.5);
     ellipse(ctx, 16, -95, 7.5, 10.5, C.eye, 1.5);
@@ -131,26 +222,26 @@ export function drawCatHead(ctx: Ctx, c: CatColors, scarf: string, face: Face): 
     circle(ctx, -6, -89, 1.5, C.white);
     circle(ctx, 19, -89, 1.5, C.white);
   }
+}
 
-  // Blush, nose, mouth, whiskers.
-  withAlpha(ctx, 0.65, () => {
-    ellipse(ctx, -20, -82, 5.5, 2.8, C.blush);
-    ellipse(ctx, 28, -82, 5.5, 2.8, C.blush);
-  });
-  paint(ctx, NOSE(), C.nose, 1.3);
-  if (face.hurt) {
-    ellipse(ctx, 5.5, -75.5, 3.6, 3, '#8a2f3e', 1.5);
-    paint(ctx, SWEAT(), C.lens, 1.5);
-  } else {
-    line(ctx, MOUTH(), OUTLINE, 1.7);
+/**
+ * A white eye with a 2-turn ink spiral, turned by `spin` radians. `dir` −1 winds it the other way,
+ * so the two eyes mirror each other. Built point by point into the current path (no allocation).
+ */
+function spiralEye(ctx: Ctx, cx: number, cy: number, spin: number, dir: 1 | -1): void {
+  ellipse(ctx, cx, cy, 8.5, 10, C.white, 2);
+  const end = SPIRAL_TURNS * TAU;
+  ctx.beginPath();
+  for (let i = 0; i <= SPIRAL_STEPS; i++) {
+    const th = (i / SPIRAL_STEPS) * end;
+    const r = (th / end) * 7;
+    const a = dir * th + spin;
+    const x = cx + Math.cos(a) * r;
+    const y = cy + Math.sin(a) * r * 1.15;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
   }
-  line(ctx, WHISKERS(), OUTLINE, 1.3);
-
-  // Scarf wrap and knot over the neck.
-  paint(ctx, SCARF_WRAP(), scarf, 2.5);
-  paint(ctx, SCARF_WRAP_SHADE(), 'rgba(0,0,0,.18)', 0);
-  paint(ctx, SCARF_KNOT(), scarf, 2.5);
-  ctx.restore();
+  line(ctx, null, OUTLINE, 2.4);
 }
 
 /** Square portrait framing: the head centred in a 112-unit box. */
@@ -162,6 +253,6 @@ export function drawCatPortrait(ctx: Ctx, c: CatColors, scarf: string, size: num
   const k = size / PORTRAIT_BOX.size;
   ctx.scale(k, k);
   ctx.translate(-PORTRAIT_BOX.x, -PORTRAIT_BOX.y);
-  drawCatHead(ctx, c, scarf, { blink: false, hurt: false, t: 0 });
+  drawCatHead(ctx, c, scarf, { blink: false, expression: 'idle', t: 0 });
   ctx.restore();
 }

@@ -8,6 +8,8 @@ import type { ArtKit, UnitPose } from '../src/art';
  */
 function mockContext() {
   const calls: string[] = [];
+  /** Every call with its arguments and the fill, composite and alpha state at the time. */
+  const log: { name: string; args: unknown[]; fillStyle: unknown; composite: unknown; alpha: unknown }[] = [];
   const props: Record<string | symbol, unknown> = {};
   const gradient = { addColorStop: () => {} };
   const ctx = new Proxy(props, {
@@ -15,6 +17,10 @@ function mockContext() {
       if (key in target) return target[key];
       return (...args: unknown[]) => {
         calls.push(String(key));
+        log.push({
+          name: String(key), args, fillStyle: target.fillStyle,
+          composite: target.globalCompositeOperation, alpha: target.globalAlpha,
+        });
         if (key === 'measureText') return { width: String(args[0] ?? '').length * 6 };
         if (key === 'getTransform') return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
         return gradient;
@@ -25,7 +31,7 @@ function mockContext() {
       return true;
     },
   }) as unknown as CanvasRenderingContext2D;
-  return { ctx, calls };
+  return { ctx, calls, log };
 }
 
 const PAINT = new Set(['fill', 'stroke', 'fillRect', 'strokeRect', 'fillText', 'strokeText', 'drawImage']);
@@ -51,7 +57,8 @@ beforeAll(async () => {
 });
 
 const pose = (over: Partial<UnitPose> = {}): UnitPose => ({
-  x: 100, y: 200, facing: 1, angle: 40, recoil: 0, t: 1.3, blink: false, hurt: false, ...over,
+  x: 100, y: 200, facing: 1, angle: 40, recoil: 0, t: 1.3, blink: false, expression: 'idle',
+  squashX: 1, squashY: 1, charge: 0, tint: 0, ...over,
 });
 
 describe('palette', () => {
@@ -102,14 +109,151 @@ describe('drawUnit', () => {
     expect(scales.some(([sx, sy]) => sx < 0 && sy > 0)).toBe(true);
   });
 
-  test('survives every pose extreme (blink, hurt, recoil, angle range)', () => {
+  test('survives every pose extreme (blink, hurt, recoil, angle range, squash, charge)', () => {
     for (const vehicle of VEHICLE_IDS) {
-      for (const p of [pose({ blink: true }), pose({ hurt: true, recoil: 1 }), pose({ angle: 0, facing: -1 }), pose({ angle: 90, t: 0 })]) {
+      for (const p of [
+        pose({ blink: true }), pose({ expression: 'hurt', recoil: 14 }), pose({ angle: 0, facing: -1 }), pose({ angle: 90, t: 0 }),
+        pose({ squashX: 1.15, squashY: 0.82, charge: 1, facing: -1 }),
+      ]) {
         const { ctx, calls } = mockContext();
         expect(() => art.drawUnit(ctx, vehicle, { coat: 'tuxedo', scarf: 'pink' }, p)).not.toThrow();
         expect(balanced(calls)).toBe(true);
       }
     }
+  });
+});
+
+describe('unit pose: expressions, recoil, squash, charge, tint', () => {
+  const EXPRESSIONS = ['idle', 'focus', 'shout', 'hurt', 'dizzy'] as const;
+  const look = { coat: 'orange', scarf: 'red' } as const;
+
+  test('draws every expression for every vehicle without throwing', () => {
+    for (const vehicle of VEHICLE_IDS) {
+      for (const expression of EXPRESSIONS) {
+        for (const blink of [false, true]) {
+          for (const t of [0, 0.37, 2.9]) {
+            const { ctx, calls } = mockContext();
+            expect(() => art.drawUnit(ctx, vehicle, look, pose({ expression, blink, t }))).not.toThrow();
+            expect(paintCount(calls)).toBeGreaterThan(50);
+            expect(balanced(calls)).toBe(true);
+          }
+        }
+      }
+    }
+  });
+
+  test('each expression draws a different face', () => {
+    const faces = EXPRESSIONS.map((expression) => {
+      const { ctx, log } = mockContext();
+      art.drawUnit(ctx, 'box-tank', look, pose({ expression }));
+      return JSON.stringify(log.map((e) => [e.name, e.args.map((a) => (typeof a === 'number' ? a : typeof a))]));
+    });
+    expect(new Set(faces).size).toBe(EXPRESSIONS.length);
+  });
+
+  test('dizzy spiral eyes rotate with t', () => {
+    const at = (t: number) => {
+      const { ctx, log } = mockContext();
+      art.drawUnit(ctx, 'box-tank', look, pose({ expression: 'dizzy', t }));
+      return log.filter((e) => e.name === 'lineTo').map((e) => e.args);
+    };
+    expect(at(1)).not.toEqual(at(1.2));
+    expect(at(1)).toEqual(at(1));
+  });
+
+  test('recoil is in world units: recoil 14 pushes the barrel 14 world units back', async () => {
+    const { RIG_SCALE } = await import('../src/art/vehicles/rig');
+    for (const vehicle of VEHICLE_IDS) {
+      const { ctx, log } = mockContext();
+      art.drawUnit(ctx, vehicle, look, pose({ recoil: 14 }));
+      const pushes = log.filter((e) => e.name === 'translate').map((e) => e.args);
+      // Barrel space is in rig units, so 14 world units is 14 / RIG_SCALE along −x.
+      expect(pushes, vehicle).toContainEqual([-14 / RIG_SCALE, 0]);
+    }
+  });
+
+  test('squash scales about the feet', async () => {
+    const { RIG_SCALE } = await import('../src/art/vehicles/rig');
+    const { ctx, log } = mockContext();
+    art.drawUnit(ctx, 'box-tank', look, pose({ squashX: 1.08, squashY: 0.92 }));
+    const xf = log.filter((e) => ['translate', 'scale', 'rotate', 'setTransform', 'transform'].includes(e.name));
+    const i = xf.findIndex((e) => e.name === 'scale' && e.args[0] === 1.08 && e.args[1] === 0.92);
+    expect(i).toBeGreaterThan(0);
+    // Only the move to the feet and the rig scale come before it, so the feet stay put.
+    expect(xf.slice(0, i + 1).map((e) => [e.name, ...e.args])).toEqual([
+      ['translate', 100, 200], ['scale', RIG_SCALE, RIG_SCALE], ['scale', 1.08, 0.92],
+    ]);
+    // No squash, no extra scale.
+    const plain = mockContext();
+    art.drawUnit(plain.ctx, 'box-tank', look, pose());
+    const scales = (l: typeof log) => l.filter((e) => e.name === 'scale').length;
+    expect(scales(plain.log)).toBe(scales(log) - 1);
+  });
+
+  test('charge vibrates the barrel at 30 Hz, deterministically from t', () => {
+    const barrelYs = (charge: number, t: number) => {
+      const { ctx, log } = mockContext();
+      art.drawUnit(ctx, 'box-tank', look, pose({ charge, t }));
+      return log.filter((e) => e.name === 'translate' && e.args[0] === 0).map((e) => e.args[1]);
+    };
+    // A quarter period of 30 Hz is the peak: 1.5 rig units × charge.
+    const peak = barrelYs(1, 1 / 120);
+    expect(peak.some((y) => Math.abs(Math.abs(y as number) - 1.5) < 1e-9)).toBe(true);
+    const half = barrelYs(0.5, 1 / 120);
+    expect(half.some((y) => Math.abs(Math.abs(y as number) - 0.75) < 1e-9)).toBe(true);
+    expect(barrelYs(1, 0.4)).toEqual(barrelYs(1, 0.4));
+  });
+
+  test('charge 0 draws no glow; charge > 0 draws one at the muzzle', () => {
+    const glows = (charge: number) => {
+      const { ctx, log } = mockContext();
+      art.drawUnit(ctx, 'box-tank', look, pose({ charge }));
+      return log.filter((e) => e.name === 'fill' && e.fillStyle === palette.C.muzzleGlow).length;
+    };
+    expect(glows(0)).toBe(0);
+    expect(glows(0.5)).toBeGreaterThan(0);
+  });
+
+  test('tint draws a white overlay only when > 0', () => {
+    let made = 0;
+    const offscreen = mockContext();
+    class FakeOffscreen {
+      constructor(public width: number, public height: number) {
+        made++;
+      }
+      getContext() {
+        return offscreen.ctx;
+      }
+    }
+    const g = globalThis as { OffscreenCanvas?: unknown };
+    g.OffscreenCanvas = FakeOffscreen;
+    try {
+      const none = mockContext();
+      none.ctx.globalAlpha = 1;
+      art.drawUnit(none.ctx, 'box-tank', look, pose());
+      expect(none.calls).not.toContain('drawImage');
+      expect(offscreen.calls).toHaveLength(0);
+
+      for (let i = 0; i < 3; i++) {
+        const main = mockContext();
+        main.ctx.globalAlpha = 1;
+        art.drawUnit(main.ctx, 'yarn-launcher', look, pose({ tint: 0.6 }));
+        const blits = main.log.filter((e) => e.name === 'drawImage');
+        expect(blits).toHaveLength(1);
+        expect(blits[0]!.alpha).toBeCloseTo(0.6);
+        expect(main.ctx.globalAlpha).toBe(1);
+        expect(balanced(main.calls)).toBe(true);
+      }
+      // The silhouette is filled white over the unit drawn offscreen, and the canvas is reused.
+      expect(offscreen.log.some((e) => e.name === 'fillRect' && e.fillStyle === '#ffffff' && e.composite === 'source-atop')).toBe(true);
+      expect(balanced(offscreen.calls)).toBe(true);
+      expect(made).toBe(1);
+    } finally {
+      delete g.OffscreenCanvas;
+    }
+    // Without OffscreenCanvas (jsdom) the unit still draws.
+    const { ctx } = mockContext();
+    expect(() => art.drawUnit(ctx, 'box-tank', look, pose({ tint: 1 }))).not.toThrow();
   });
 });
 

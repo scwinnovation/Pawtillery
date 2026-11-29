@@ -77,7 +77,10 @@ function ground(ctx: CanvasRenderingContext2D, x0: number, x1: number, y: number
 }
 
 function pose(x: number, y: number, t: number, seed: number, over: Partial<UnitPose> = {}): UnitPose {
-  return { x, y, facing: 1, angle: 40, recoil: 0, t, blink: isBlinking(t, seed), hurt: false, ...over };
+  return {
+    x, y, facing: 1, angle: 40, recoil: 0, t, blink: isBlinking(t, seed), expression: 'idle',
+    squashX: 1, squashY: 1, charge: 0, tint: 0, ...over,
+  };
 }
 
 function debugUnit(ctx: CanvasRenderingContext2D, p: UnitPose): void {
@@ -127,19 +130,28 @@ addPanels([{
 // ---- Poses ----
 const POSES: { vehicle: (typeof VEHICLE_IDS)[number]; look: CatLook; over: Partial<UnitPose>; text: string }[] = [
   { vehicle: 'box-tank', look: { coat: 'grey', scarf: 'green' }, over: { facing: -1, angle: 20 }, text: 'facing left, 20°' },
-  { vehicle: 'yarn-launcher', look: { coat: 'orange', scarf: 'pink' }, over: { angle: 75, recoil: 1 }, text: 'recoil 1, 75°' },
+  { vehicle: 'yarn-launcher', look: { coat: 'orange', scarf: 'pink' }, over: { angle: 75, recoil: 14 }, text: 'recoil 14, 75°' },
   { vehicle: 'hairball-mortar', look: { coat: 'cream', scarf: 'yellow' }, over: { angle: 85, blink: true }, text: 'blink, 85°' },
-  { vehicle: 'laser-pointer', look: { coat: 'tuxedo', scarf: 'red' }, over: { angle: 0, hurt: true }, text: 'hurt, 0°' },
-  { vehicle: 'fishbone-catapult', look: { coat: 'grey', scarf: 'purple' }, over: { facing: -1, angle: 89 }, text: 'facing left, 89°' },
-  { vehicle: 'scratch-drill', look: { coat: 'orange', scarf: 'blue' }, over: { facing: -1, angle: 10, recoil: 0.5 }, text: 'facing left, 10°' },
+  { vehicle: 'laser-pointer', look: { coat: 'tuxedo', scarf: 'red' }, over: { angle: 0, charge: 1, expression: 'focus' }, text: 'charge 1, 0°' },
+  { vehicle: 'fishbone-catapult', look: { coat: 'grey', scarf: 'purple' }, over: { facing: -1, angle: 89, squashX: 1.08, squashY: 0.92 }, text: 'squash 1.08/0.92, 89°' },
+  { vehicle: 'scratch-drill', look: { coat: 'orange', scarf: 'blue' }, over: { facing: -1, angle: 10, tint: 0.6 }, text: 'tint 0.6, 10°' },
 ];
+const EXPRESSIONS: { expression: UnitPose['expression']; look: CatLook }[] = [
+  { expression: 'idle', look: { coat: 'orange', scarf: 'red' } },
+  { expression: 'focus', look: { coat: 'grey', scarf: 'blue' } },
+  { expression: 'shout', look: { coat: 'tuxedo', scarf: 'yellow' } },
+  { expression: 'hurt', look: { coat: 'cream', scarf: 'purple' } },
+  { expression: 'dizzy', look: { coat: 'orange', scarf: 'green' } },
+];
+/** Phone scale: the head (about 54 world units tall) comes out about 30 px. */
+const PHONE_ZOOM = 0.55;
 addPanels([{
   title: 'Poses',
-  note: 'Mirroring, angle extremes, recoil, blink and hurt.',
+  note: 'Mirroring, angle extremes, recoil, blink, charge, squash and tint; then the five expressions large and at phone size (face ≈ 30 px).',
   w: 1320,
-  h: 210,
+  h: 430,
   draw(ctx, t) {
-    art.drawBackground(ctx, 'garden', { x: 200, y: 0, zoom: 1 }, 1320, 210, t);
+    art.drawBackground(ctx, 'garden', { x: 200, y: 0, zoom: 1 }, 1320, 430, t);
     ground(ctx, 0, 1320, 180, 'garden');
     POSES.forEach((s, i) => {
       const cx = 110 + i * 220;
@@ -151,6 +163,19 @@ addPanels([{
       debugUnit(ctx, p);
       ctx.restore();
       label(ctx, s.text, cx, 196);
+    });
+    ground(ctx, 0, 1320, 400, 'garden');
+    EXPRESSIONS.forEach((s, i) => {
+      const cx = 100 + i * 264;
+      // Large, with the same cat at phone size beside it.
+      for (const [dx, zoom] of [[0, 1.6], [125, PHONE_ZOOM]] as const) {
+        ctx.save();
+        ctx.translate(cx + dx, 400);
+        ctx.scale(zoom, zoom);
+        art.drawUnit(ctx, 'box-tank', s.look, pose(0, 0, t, 40 + i, { angle: 30, expression: s.expression }));
+        ctx.restore();
+      }
+      label(ctx, s.expression, cx + 40, 416);
     });
   },
 }]);

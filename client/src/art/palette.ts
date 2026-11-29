@@ -66,4 +66,9 @@ export const C = {
   red: '#ff4d5e',
   redDeep: '#c8283a',
   white: '#ffffff',
+  /** Open mouth (hurt, shout) and tongue. */
+  mouth: '#8a2f3e',
+  tongue: '#ff7a90',
+  /** Charge glow at the muzzle, around a white core. */
+  muzzleGlow: '#ffe27a',
 } as const;
