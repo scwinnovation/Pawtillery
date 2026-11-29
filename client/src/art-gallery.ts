@@ -1,14 +1,20 @@
 /**
  * Dev-only gallery for the art kit (client/art.html). Shows every vehicle in every coat, the
- * projectiles, blast and lettering frames, the three backgrounds, the menu portraits and the rank
- * badges.
- * `?debug` overlays hitboxes and barrel tips; `?t=<seconds>` freezes time.
+ * vegetable characters (every expression, the reference outfit, every vehicle, phone scale and
+ * portraits), the projectiles, blast and lettering frames, the three backgrounds, the menu portraits
+ * and the rank badges.
+ * `?debug` overlays hitboxes, barrel tips and hat fits; `?t=<seconds>` freezes time.
  */
 import {
-  COATS, GAME_NAME, RANK_TIERS, VEHICLE_IDS, VEHICLES, WEAPON_IDS, WEAPONS, barrelTip,
-  type CatLook, type MapTheme, type RankBadge, type ScarfId,
+  CHARACTER_NAMES, CHARACTERS, COATS, GAME_NAME, RANK_TIERS, UNIT_COLLISION_HEIGHT, VEHICLE_IDS, VEHICLES,
+  WEAPON_IDS, WEAPONS, barrelTip,
+  type CatLook, type CharacterId, type MapTheme, type RankBadge, type ScarfId, type VehicleId,
 } from '@game/shared';
-import { art, isBlinking, rankBadgeLabel, type UnitPose } from './art';
+import { art, isBlinking, rankBadgeLabel, UNIT_VISUAL_TOP, type UnitPose } from './art';
+import { CHARACTER_ART, drawCharacterPortrait } from './art/characters';
+import { BEANIE_GREEN, BEANIE_RED, FIT, drawReferenceOutfit, hatOutline } from './art/characters/fit';
+import { drawRiderUnit, type Rider } from './art/vehicles';
+import { RIG_SCALE } from './art/vehicles/rig';
 import { rankBadgeEl } from './rank-badge';
 
 const params = new URLSearchParams(location.search);
@@ -183,6 +189,236 @@ addPanels([{
     });
   },
 }]);
+
+// ---- Vegetable characters ----
+
+/**
+ * Character `id` as a rider, optionally in the reference beanie and shades (the tomato's beanie is
+ * green). Under ?debug it also outlines its limits and, in the outfit, the hat fit.
+ */
+function riderFor(id: CharacterId, outfit: boolean): Rider {
+  const c = CHARACTER_ART[id];
+  if (!outfit && !DEBUG) return c;
+  return {
+    back: (ctx, t) => c.back(ctx, t),
+    body(ctx, face) {
+      c.body(ctx, face);
+      if (outfit) drawReferenceOutfit(ctx, id, id === 'tomato' ? BEANIE_GREEN : BEANIE_RED);
+      if (DEBUG && outfit) fitGuide(ctx, id);
+      if (DEBUG) limitGuide(ctx, id);
+    },
+    front: (ctx) => c.front(ctx),
+  };
+}
+
+/**
+ * Debug, seat space: the body limit (107 up, ±35 across, orange), the decoration limit at body + 20
+ * (dashed) and the character's measured body top and decoration top (thin green).
+ */
+function limitGuide(ctx: CanvasRenderingContext2D, id: CharacterId): void {
+  const c = CHARACTER_ART[id];
+  const k = 1 / RIG_SCALE;
+  ctx.save();
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = '#ff8a00';
+  ctx.strokeRect(-35 * k, -107 * k, 70 * k, 107 * k);
+  ctx.setLineDash([3, 2]);
+  ctx.beginPath();
+  ctx.moveTo(-35 * k, -(c.bodyTop + 20) * k);
+  ctx.lineTo(35 * k, -(c.bodyTop + 20) * k);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.strokeStyle = '#0a8a2a';
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  for (const y of [c.bodyTop, c.decorationTop]) {
+    ctx.moveTo(-c.halfWidth * k, -y * k);
+    ctx.lineTo(c.halfWidth * k, -y * k);
+  }
+  ctx.moveTo(-c.halfWidth * k, -c.bodyTop * k);
+  ctx.lineTo(-c.halfWidth * k, -40);
+  ctx.moveTo(c.halfWidth * k, -c.bodyTop * k);
+  ctx.lineTo(c.halfWidth * k, -40);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Debug: keep-visible zones (green, red when covered) and the reference hat's outline (blue). */
+function fitGuide(ctx: CanvasRenderingContext2D, id: CharacterId): void {
+  ctx.save();
+  ctx.lineWidth = 1.2;
+  ctx.setLineDash([3, 2]);
+  for (const z of FIT[id].keepVisible) {
+    ctx.strokeStyle = '#0a8a2a';
+    ctx.strokeRect(z.x, z.y, z.w, z.h);
+  }
+  ctx.setLineDash([]);
+  ctx.strokeStyle = '#1060e0';
+  ctx.beginPath();
+  for (const p of hatOutline(FIT[id])) ctx.lineTo(p.x, p.y);
+  ctx.closePath();
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Debug, world units around the feet: the collision box (magenta) and UNIT_VISUAL_TOP (blue). */
+function debugCharacter(ctx: CanvasRenderingContext2D, p: UnitPose): void {
+  if (!DEBUG) return;
+  debugUnit(ctx, p);
+  ctx.save();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = '#ff00aa';
+  ctx.strokeRect(p.x - 30, p.y - UNIT_COLLISION_HEIGHT, 60, UNIT_COLLISION_HEIGHT);
+  ctx.strokeStyle = '#1060e0';
+  ctx.beginPath();
+  ctx.moveTo(p.x - 40, p.y + UNIT_VISUAL_TOP);
+  ctx.lineTo(p.x + 40, p.y + UNIT_VISUAL_TOP);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawCharacter(ctx: CanvasRenderingContext2D, vehicle: VehicleId, id: CharacterId, p: UnitPose, outfit = false): void {
+  drawRiderUnit(ctx, vehicle, riderFor(id, outfit), p);
+  debugCharacter(ctx, p);
+}
+
+const FACE_CELLS: { text: string; over: Partial<UnitPose>; outfit?: boolean }[] = [
+  { text: 'idle', over: {} },
+  { text: 'blink', over: { blink: true } },
+  { text: 'focus', over: { expression: 'focus', charge: 0.6 } },
+  { text: 'shout', over: { expression: 'shout' } },
+  { text: 'hurt', over: { expression: 'hurt' } },
+  { text: 'dizzy', over: { expression: 'dizzy' } },
+  { text: 'beanie + shades', over: {}, outfit: true },
+];
+const CHAR_CELL_W = 188;
+const CHAR_CELL_H = 196;
+const CHAR_ZOOM = 1.25;
+addPanels([{
+  title: 'Characters × expressions',
+  note: 'Crate Tank, facing right, angle 40: every expression, then the reference beanie and shades placed by each fit. ?debug: collision box (magenta) and UNIT_VISUAL_TOP (blue) about the feet; about the seat, the 107 / ±35 body limit (orange), body + 20 (dashed) and the measured extents (green); keep-visible zones and the hat outline.',
+  w: CHAR_CELL_W * FACE_CELLS.length,
+  h: CHAR_CELL_H * CHARACTERS.length,
+  draw(ctx, t) {
+    const w = CHAR_CELL_W * FACE_CELLS.length;
+    art.drawBackground(ctx, 'sunny', { x: 400, y: 0, zoom: 1 }, w, CHAR_CELL_H * CHARACTERS.length, t);
+    CHARACTERS.forEach((id, row) => {
+      const gy = row * CHAR_CELL_H + CHAR_CELL_H - 26;
+      ground(ctx, 0, w, gy, 'sunny');
+      FACE_CELLS.forEach((cell, col) => {
+        const cx = col * CHAR_CELL_W + CHAR_CELL_W / 2 - 6;
+        ctx.save();
+        ctx.translate(cx, gy);
+        ctx.scale(CHAR_ZOOM, CHAR_ZOOM);
+        drawCharacter(ctx, 'crate-tank', id, pose(0, 0, t, row * 8 + col, { blink: false, ...cell.over }), cell.outfit);
+        ctx.restore();
+        label(ctx, cell.text, cx, gy + 16);
+      });
+      label(ctx, CHARACTER_NAMES[id], 48, row * CHAR_CELL_H + 18);
+    });
+  },
+}]);
+
+const VEH_CELL_W = 220;
+const VEH_CELL_H = 150;
+const VEH_ZOOM = 0.95;
+addPanels([{
+  title: 'Characters × vehicles',
+  note: 'Each character on every vehicle (garden background): the body sits in the tub, the hull hides its lower half and narrow hulls show it behind them.',
+  w: VEH_CELL_W * VEHICLE_IDS.length,
+  h: VEH_CELL_H * CHARACTERS.length,
+  draw(ctx, t) {
+    const w = VEH_CELL_W * VEHICLE_IDS.length;
+    art.drawBackground(ctx, 'garden', { x: 0, y: 0, zoom: 1 }, w, VEH_CELL_H * CHARACTERS.length, t);
+    CHARACTERS.forEach((id, row) => {
+      const gy = row * VEH_CELL_H + VEH_CELL_H - 22;
+      ground(ctx, 0, w, gy, 'garden');
+      VEHICLE_IDS.forEach((vehicle, col) => {
+        const cx = col * VEH_CELL_W + VEH_CELL_W / 2 - 8;
+        ctx.save();
+        ctx.translate(cx, gy);
+        ctx.scale(VEH_ZOOM, VEH_ZOOM);
+        drawCharacter(ctx, vehicle, id, pose(0, 0, t, 60 + row * 6 + col, { angle: 20 + col * 12 }));
+        ctx.restore();
+        if (row === 0) label(ctx, VEHICLES[vehicle].name, cx, 14);
+      });
+    });
+  },
+}]);
+
+/** Phone zoom: 0.55 px per world unit, a unit about 65 CSS px tall as in a phone match. */
+const PHONE_CELLS: { theme: MapTheme; over: Partial<UnitPose>; outfit?: boolean; text: string }[] = [
+  { theme: 'kitchen', over: {}, text: 'kitchen' },
+  { theme: 'kitchen', over: { expression: 'shout' }, text: 'shout' },
+  { theme: 'sunny', over: {}, text: 'sunny' },
+  { theme: 'sunny', over: {}, outfit: true, text: 'outfit' },
+  { theme: 'garden', over: {}, text: 'garden' },
+  { theme: 'garden', over: { expression: 'hurt' }, text: 'hurt' },
+];
+const PHONE_W = 104;
+const PHONE_H = 100;
+addPanels(CHARACTERS.map((id) => ({
+  title: `${CHARACTER_NAMES[id]} at phone scale`,
+  note: 'Zoom 0.55: a unit is about 65 px tall.',
+  w: PHONE_W * 3,
+  h: PHONE_H * 2,
+  draw(ctx: CanvasRenderingContext2D, t: number) {
+    PHONE_CELLS.forEach((cell, i) => {
+      const x0 = (i % 3) * PHONE_W;
+      const y0 = Math.floor(i / 3) * PHONE_H;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x0, y0, PHONE_W, PHONE_H);
+      ctx.clip();
+      ctx.translate(x0, y0);
+      art.drawBackground(ctx, cell.theme, { x: 300 + i * 90, y: 0, zoom: 1 }, PHONE_W, PHONE_H, t);
+      ground(ctx, -10, PHONE_W + 10, PHONE_H - 14, cell.theme);
+      ctx.translate(PHONE_W / 2 - 6, PHONE_H - 14);
+      ctx.scale(PHONE_ZOOM, PHONE_ZOOM);
+      drawCharacter(ctx, VEHICLE_IDS[i % VEHICLE_IDS.length]!, id, pose(0, 0, t, 80 + i, { blink: false, ...cell.over }), cell.outfit);
+      ctx.restore();
+    });
+  },
+})));
+
+addPanels([{
+  title: 'Character portraits',
+  note: 'drawCharacterPortrait at 128, 64 and 34 px (menus), then shout and hurt at 64 px (cut-in).',
+  w: 1320,
+  h: 150,
+  draw(ctx) {
+    ctx.fillStyle = '#fff9ec';
+    ctx.fillRect(0, 0, 1320, 150);
+    CHARACTERS.forEach((id, i) => {
+      const x0 = 14 + i * 330;
+      for (const [size, dx] of [[128, 0], [64, 136], [34, 206]] as const) portraitDisc(ctx, id, x0 + dx, 75 - size / 2, size, 'idle');
+      portraitDisc(ctx, id, x0 + 244, 10, 64, 'shout');
+      portraitDisc(ctx, id, x0 + 244, 80, 64, 'hurt');
+    });
+  },
+}]);
+
+/** A portrait in the menus' round frame with its top-left at (x, y). */
+function portraitDisc(ctx: CanvasRenderingContext2D, id: CharacterId, x: number, y: number, size: number, expression: UnitPose['expression']): void {
+  const r = size / 2;
+  const g = ctx.createRadialGradient(x + r, y + size * 0.4, 0, x + r, y + r, r);
+  g.addColorStop(0, '#fff7d6');
+  g.addColorStop(1, '#ffd98a');
+  ctx.fillStyle = g;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(x + r, y + r, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.save();
+  ctx.clip();
+  ctx.translate(x, y);
+  drawCharacterPortrait(ctx, id, size, expression);
+  ctx.restore();
+  ctx.beginPath();
+  ctx.arc(x + r, y + r, r, 0, Math.PI * 2);
+  ctx.stroke();
+}
 
 // ---- Projectiles ----
 addPanels([{

@@ -1,7 +1,12 @@
-/** Draws a cat riding its vehicle. Each vehicle is a layered `VehicleArt` in rig units. */
-import type { CatLook, VehicleId } from '@game/shared';
-import { C, COAT_COLORS, SCARF_COLORS, type CatColors } from '../palette';
+/**
+ * Draws a rider on its vehicle. Each vehicle is a layered `VehicleArt` in rig units; the rider (the
+ * cat today, a vegetable character from Task 5) is a `Rider` layered around it.
+ */
+import { CHARACTERS, type CatLook, type CoatId, type ScarfId, type VehicleId } from '@game/shared';
+import { C, COAT_COLORS, SCARF_COLORS } from '../palette';
 import { EAR_TIP_Y, drawCatBack, drawCatHead, drawCatPaws } from '../cat';
+import { CHARACTER_ART } from '../characters';
+import type { Face } from '../characters/face';
 import { circle, ellipse, TAU, withAlpha } from '../draw';
 import { BARREL_LEN, PIVOT, RIG_SCALE, type UnitPose, type VehicleArt } from './rig';
 import { crateTank } from './crate-tank';
@@ -29,11 +34,26 @@ const DEG = Math.PI / 180;
 const HEAD_BOB = 0.9;
 
 /**
- * The highest drawn point of any unit (ear tips at the top of the idle bob), in world units
- * relative to the feet: negative, since y is down (about −120). Put name plates above it.
+ * What rides a vehicle, in seat space (rig units, the origin on the seat floor, facing +x), as three
+ * layers: `back` behind the hull, `body` over the hull and barrel (it bobs, or shivers when hurt),
+ * and `front` over the body. A `CharacterArt` is a Rider.
+ */
+export interface Rider {
+  back(ctx: Ctx, t: number): void;
+  body(ctx: Ctx, face: Face): void;
+  front(ctx: Ctx): void;
+}
+
+/** World units above the seat floor of the highest point any rider draws: ear tips or decorations. */
+const RIDER_TOP = Math.max(-EAR_TIP_Y * RIG_SCALE, ...CHARACTERS.map((id) => CHARACTER_ART[id].decorationTop));
+
+/**
+ * The highest drawn point of any unit (the tallest rider decoration, at the top of the idle bob on
+ * the highest seat), in world units relative to the feet: negative, since y is down (about −120).
+ * Put name plates above it.
  */
 export const UNIT_VISUAL_TOP = Math.floor(
-  (Math.min(...Object.values(VEHICLE_ART).map((v) => v.seat.y)) + EAR_TIP_Y - HEAD_BOB) * RIG_SCALE,
+  (Math.min(...Object.values(VEHICLE_ART).map((v) => v.seat.y)) - HEAD_BOB) * RIG_SCALE - RIDER_TOP,
 );
 
 /**
@@ -46,19 +66,36 @@ const CHARGE_HZ = 27;
 const GLOW_R = 10;
 
 export function drawUnit(ctx: CanvasRenderingContext2D, vehicle: VehicleId, look: CatLook, pose: UnitPose): void {
-  const v = VEHICLE_ART[vehicle];
-  const coat = COAT_COLORS[look.coat];
-  const scarf = SCARF_COLORS[look.scarf];
+  drawRiderUnit(ctx, vehicle, catRider(look.coat, look.scarf), pose);
+}
 
+/** `rider` on `vehicle`; `pose.x, y` is the feet in world units. Task 5 passes a `CharacterArt`. */
+export function drawRiderUnit(ctx: Ctx, vehicle: VehicleId, rider: Rider, pose: UnitPose): void {
+  const v = VEHICLE_ART[vehicle];
   ctx.save();
   ctx.translate(pose.x, pose.y);
-  drawRig(ctx, v, coat, scarf, pose, true);
+  drawRig(ctx, v, rider, pose, true);
   ctx.restore();
-  if (pose.tint > 0) drawTint(ctx, v, coat, scarf, pose);
+  if (pose.tint > 0) drawTint(ctx, v, rider, pose);
+}
+
+const catRiders: Partial<Record<CoatId, Partial<Record<ScarfId, Rider>>>> = {};
+
+/** The cat as a Rider (its paws go under the head and scarf), one per coat and scarf. */
+function catRider(coat: CoatId, scarf: ScarfId): Rider {
+  const byScarf = (catRiders[coat] ??= {});
+  return (byScarf[scarf] ??= {
+    back: (ctx, t) => drawCatBack(ctx, COAT_COLORS[coat], t),
+    body(ctx, face) {
+      drawCatPaws(ctx, COAT_COLORS[coat]);
+      drawCatHead(ctx, COAT_COLORS[coat], SCARF_COLORS[scarf], face);
+    },
+    front: () => {},
+  });
 }
 
 /** The unit with its feet at the current origin (world units). `shadow` adds the ground shadow. */
-function drawRig(ctx: Ctx, v: VehicleArt, coat: CatColors, scarf: string, pose: UnitPose, shadow: boolean): void {
+function drawRig(ctx: Ctx, v: VehicleArt, rider: Rider, pose: UnitPose, shadow: boolean): void {
   ctx.scale(pose.facing * RIG_SCALE, RIG_SCALE);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'butt';
@@ -72,9 +109,14 @@ function drawRig(ctx: Ctx, v: VehicleArt, coat: CatColors, scarf: string, pose: 
     ctx.restore();
   }
 
+  // Idle bob; a hurt rider shivers instead. The back moves with the body so the two stay joined.
+  const hurt = pose.expression === 'hurt';
+  const dx = hurt ? Math.sin(pose.t * 70) * 1.5 : 0;
+  const dy = hurt ? 0 : Math.sin(pose.t * 2.4) * HEAD_BOB;
+
   ctx.save();
-  ctx.translate(v.seat.x, v.seat.y);
-  drawCatBack(ctx, coat, pose.t);
+  ctx.translate(v.seat.x + dx, v.seat.y + dy);
+  rider.back(ctx, pose.t);
   ctx.restore();
 
   ctx.save();
@@ -84,14 +126,12 @@ function drawRig(ctx: Ctx, v: VehicleArt, coat: CatColors, scarf: string, pose: 
   if (!v.barrelOverUnit) drawBarrel(ctx, v, pose);
 
   ctx.save();
+  ctx.translate(v.seat.x + dx, v.seat.y + dy);
+  rider.body(ctx, pose);
+  ctx.restore();
+  ctx.save();
   ctx.translate(v.seat.x, v.seat.y);
-  drawCatPaws(ctx, coat);
-  // Idle bob; a hurt cat shivers instead.
-  const hurt = pose.expression === 'hurt';
-  const dx = hurt ? Math.sin(pose.t * 70) * 1.5 : 0;
-  const dy = hurt ? 0 : Math.sin(pose.t * 2.4) * HEAD_BOB;
-  ctx.translate(dx, dy);
-  drawCatHead(ctx, coat, scarf, pose);
+  rider.front(ctx);
   ctx.restore();
   if (v.barrelOverUnit) drawBarrel(ctx, v, pose);
 }
@@ -132,7 +172,7 @@ let tintCtx: Ctx | null = null;
  * (`source-atop`), and the result blitted over the unit at `tint` alpha. Nothing is allocated after
  * the first tinted frame. Skipped where OffscreenCanvas is missing.
  */
-function drawTint(ctx: Ctx, v: VehicleArt, coat: CatColors, scarf: string, pose: UnitPose): void {
+function drawTint(ctx: Ctx, v: VehicleArt, rider: Rider, pose: UnitPose): void {
   if (!tintCanvas) {
     if (typeof OffscreenCanvas === 'undefined') return;
     tintCanvas = new OffscreenCanvas(TINT_BOX.w * TINT_PX, TINT_BOX.h * TINT_PX);
@@ -148,7 +188,7 @@ function drawTint(ctx: Ctx, v: VehicleArt, coat: CatColors, scarf: string, pose:
   o.globalCompositeOperation = 'source-over';
   o.clearRect(0, 0, pw, ph);
   o.setTransform(TINT_PX, 0, 0, TINT_PX, -TINT_BOX.x * TINT_PX, -TINT_BOX.y * TINT_PX);
-  drawRig(o, v, coat, scarf, pose, false);
+  drawRig(o, v, rider, pose, false);
   o.setTransform(1, 0, 0, 1, 0, 0);
   o.globalCompositeOperation = 'source-atop';
   o.fillStyle = C.white;

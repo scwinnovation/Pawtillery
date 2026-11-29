@@ -3,23 +3,12 @@
  * seat floor the cat sits on, the cat faces +x, the chin is at y = -66 and the ear tips at y = -148.
  */
 import { C, OUTLINE, type CatColors } from './palette';
-import { circle, ellipse, line, paint, path, TAU, withAlpha } from './draw';
+import { circle, ellipse, line, paint, path, withAlpha } from './draw';
+import { drawEyes, type Expression, type Face } from './characters/face';
+
+export { isBlinking, type Expression, type Face } from './characters/face';
 
 type Ctx = CanvasRenderingContext2D;
-
-/**
- * The cat's face. `focus` while charging, `shout` on release, `hurt` when damaged, `dizzy` after a
- * direct hit.
- */
-export type Expression = 'idle' | 'focus' | 'shout' | 'hurt' | 'dizzy';
-
-export interface Face {
-  /** Closes the eyes for idle, focus and shout; hurt and dizzy draw their own eyes. */
-  blink: boolean;
-  expression: Expression;
-  /** Seconds, for scarf flutter and the dizzy spiral spin. */
-  t: number;
-}
 
 const HEAD = path(
   'M-34 -96 C-36 -122 -18 -134 0 -134 C18 -134 36 -122 34 -96 C36 -90 40 -86 34 -82 C30 -72 14 -66 0 -66 C-14 -66 -30 -72 -34 -82 C-40 -86 -36 -90 -34 -96Z',
@@ -47,38 +36,17 @@ const SCARF_TAIL_SHADE = path('M-50 -66 C-56 -68 -62 -66 -66 -64 L-64 -60 C-56 -
 const SCARF_WRAP = path('M-28 -72 C-10 -62 10 -62 28 -72 L26 -62 C10 -54 -10 -54 -26 -62Z');
 const SCARF_WRAP_SHADE = path('M8 -60 C16 -61 22 -63 26 -66 L26 -62 C18 -57 12 -56 6 -56Z');
 const SCARF_KNOT = path('M-30 -70 C-34 -66 -32 -60 -26 -59 C-22 -61 -21 -67 -24 -71Z');
-// Closed eyes (blink) and squeezed eyes (hurt), plus the hurt mouth and sweat drop.
-const EYES_SHUT = path('M-16 -94 Q-9 -88 -2 -94 M9 -94 Q16 -88 23 -94');
-const EYES_HURT = path('M-15 -102 L-4 -95 L-15 -88 M22 -102 L11 -95 L22 -88');
+// The hurt mouth's sweat drop, and the dizzy mouth.
 const SWEAT = path('M40 -122 C36 -114 34 -110 38 -107 C42 -105 45 -109 43 -114Z');
-// Focus: eyes narrowed by a lid slanting down toward the nose, under brows angled the same way.
-const EYES_FOCUS = path(
-  'M-16.5 -100 L-1.5 -95 C-1 -88 -4 -84.5 -9 -84.5 C-14 -84.5 -17 -89 -16.5 -100Z ' +
-  'M23.5 -100 L8.5 -95 C8 -88 11 -84.5 16 -84.5 C21 -84.5 24 -89 23.5 -100Z',
-);
-const BROWS_FOCUS = path('M-19 -106 L-3 -100.5 M26 -106 L10 -100.5');
-// Shout: brows arched high over wide eyes, and an open "O" mouth.
-const BROWS_SHOUT = path('M-18 -106 Q-10 -113 -2 -108 M9 -108 Q17 -113 25 -106');
-// Dizzy: a wobbly mouth under the spiral eyes.
 const MOUTH_DIZZY = path('M-2 -76 q2 -3 4 0 q2 3 4 0 q2 -3 4 0');
-/** Dizzy spiral: 2 turns, spinning at this many radians per second. */
-const SPIRAL_TURNS = 2;
-const SPIRAL_STEPS = 32;
-const SPIRAL_SPIN = 5;
 const TAIL = path('M-36 -46 C-62 -48 -74 -76 -60 -92 C-55 -98 -45 -94 -50 -86 C-60 -72 -54 -58 -34 -56Z');
 const TAIL_STRIPES = path('M-58 -84 l7 4 M-62 -72 l8 1 M-58 -60 l7 -3');
 const TAIL_SHADE = path('M-36 -46 C-62 -48 -74 -76 -60 -92 C-66 -78 -62 -58 -36 -52Z');
+/** The cat's eye centres (the face module draws the eyes and brows). */
+const EYE_L = { x: -9, y: -95 } as const;
+const EYE_R = { x: 16, y: -95 } as const;
+const MOUTH_AT = { x: 5.5, y: -78 } as const;
 const TOES = path('M-17 -58 v-3 M-11 -58 v-3 M11 -58 v-3 M17 -58 v-3');
-
-/**
- * Idle blink timing for `UnitPose.blink`: each cat blinks for 120 ms once per 3–5 s period, the
- * period and phase set by `seed` (any number, e.g. a hash of the player id) so units don't sync.
- */
-export function isBlinking(t: number, seed: number): boolean {
-  const k = Math.abs(Math.sin(seed * 12.9898) * 43758.5453) % 1;
-  const period = 3 + 2 * k;
-  return (t + k * period) % period < 0.12;
-}
 
 /** Tail and torso: drawn before the vehicle body, which hides the cat's lower half. */
 export function drawCatBack(ctx: Ctx, c: CatColors, t: number): void {
@@ -145,7 +113,7 @@ export function drawCatHead(ctx: Ctx, c: CatColors, scarf: string, face: Face): 
 
   ellipse(ctx, 5, -80, 13, 8, c.muzzle);
 
-  drawEyes(ctx, c, face);
+  drawEyes(ctx, { eyeL: EYE_L, eyeR: EYE_R, eyeRadius: 10.5, mouth: MOUTH_AT, iris: c.iris }, face);
 
   // Blush, nose, mouth, whiskers.
   withAlpha(ctx, 0.65, () => {
@@ -188,60 +156,6 @@ function drawEar(ctx: Ctx, c: CatColors, tilt: number): void {
   paint(ctx, EAR(), c.fur, 3);
   paint(ctx, EAR_IN(), C.earPink, 0);
   if (tilt !== 0) ctx.restore();
-}
-
-function drawEyes(ctx: Ctx, c: CatColors, face: Face): void {
-  const ex = face.expression;
-  if (ex === 'hurt') {
-    line(ctx, EYES_HURT(), OUTLINE, 3);
-    return;
-  }
-  if (ex === 'dizzy') {
-    spiralEye(ctx, -9, -95, face.t * SPIRAL_SPIN, 1);
-    spiralEye(ctx, 16, -95, -face.t * SPIRAL_SPIN, -1);
-    return;
-  }
-  if (ex === 'focus') line(ctx, BROWS_FOCUS(), OUTLINE, 4);
-  else if (ex === 'shout') line(ctx, BROWS_SHOUT(), OUTLINE, 3.5);
-
-  if (face.blink) {
-    line(ctx, EYES_SHUT(), OUTLINE, 3);
-  } else if (ex === 'focus') {
-    paint(ctx, EYES_FOCUS(), C.eye, 1.5);
-    ellipse(ctx, -8, -89.5, 4.6, 4.2, c.iris);
-    ellipse(ctx, 17, -89.5, 4.6, 4.2, c.iris);
-    circle(ctx, -10.5, -92, 2.2, C.white);
-    circle(ctx, 14.5, -92, 2.2, C.white);
-  } else {
-    ellipse(ctx, -9, -95, 7.5, 10.5, C.eye, 1.5);
-    ellipse(ctx, 16, -95, 7.5, 10.5, C.eye, 1.5);
-    ellipse(ctx, -8, -91, 5.5, 6, c.iris);
-    ellipse(ctx, 17, -91, 5.5, 6, c.iris);
-    circle(ctx, -10, -99, 3.4, C.white);
-    circle(ctx, 15, -99, 3.4, C.white);
-    circle(ctx, -6, -89, 1.5, C.white);
-    circle(ctx, 19, -89, 1.5, C.white);
-  }
-}
-
-/**
- * A white eye with a 2-turn ink spiral, turned by `spin` radians. `dir` −1 winds it the other way,
- * so the two eyes mirror each other. Built point by point into the current path (no allocation).
- */
-function spiralEye(ctx: Ctx, cx: number, cy: number, spin: number, dir: 1 | -1): void {
-  ellipse(ctx, cx, cy, 8.5, 10, C.white, 2);
-  const end = SPIRAL_TURNS * TAU;
-  ctx.beginPath();
-  for (let i = 0; i <= SPIRAL_STEPS; i++) {
-    const th = (i / SPIRAL_STEPS) * end;
-    const r = (th / end) * 7;
-    const a = dir * th + spin;
-    const x = cx + Math.cos(a) * r;
-    const y = cy + Math.sin(a) * r * 1.15;
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  line(ctx, null, OUTLINE, 2.4);
 }
 
 /** Square portrait framing: the head centred in a 112-unit box. */

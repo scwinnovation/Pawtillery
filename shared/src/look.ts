@@ -14,3 +14,13 @@ export function isValidLook(x: unknown): x is CatLook {
   const { coat, scarf } = x as Record<string, unknown>;
   return COATS.includes(coat as CoatId) && SCARVES.includes(scarf as ScarfId);
 }
+
+/** The four playable vegetables (the `Look` switch to a character is Task 5's). */
+export type CharacterId = 'avocado' | 'tomato' | 'corn' | 'mushroom';
+export const CHARACTERS: readonly CharacterId[] = ['avocado', 'tomato', 'corn', 'mushroom'];
+export const CHARACTER_NAMES: Record<CharacterId, string> = {
+  avocado: 'Avocado',
+  tomato: 'Tomato',
+  corn: 'Corn',
+  mushroom: 'Mushroom',
+};

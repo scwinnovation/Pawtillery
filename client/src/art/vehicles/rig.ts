@@ -5,7 +5,7 @@
  * exactly where shots leave.
  */
 import { barrelTip } from '@game/shared';
-import type { Expression } from '../cat';
+import type { Expression } from '../characters/face';
 
 /** World units per rig unit. A crate tank is ~96 rig units wide, ~77 world units. */
 export const RIG_SCALE = 0.8;
