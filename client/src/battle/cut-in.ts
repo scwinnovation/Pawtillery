@@ -42,11 +42,14 @@ const MARGIN = 8;
 
 const FONT = 'ui-rounded, "Nunito", "Segoe UI Rounded", system-ui, sans-serif';
 const DIM_RGB = '13, 10, 26';
+const DIM_FILL = `rgb(${DIM_RGB})`;
 const CREAM = '#fff9ec';
 const SUN = '#ffcf3a';
 const SUN_DEEP = '#ffb01f';
 const TAG = 'SPECIAL SHOT!';
 const SPIKES = 16;
+/** The band's ends lean forward by this fraction of the banner height, top over bottom. */
+const LEAN = 0.3;
 
 /** The shooter's charge during the intro: 0 → 1 over the cut-in, 0 outside it. */
 export function introCharge(ageMs: number): number {
@@ -60,7 +63,10 @@ export class CutIn {
   private readonly color: string;
   private readonly upper: string;
   // Worked out on the first draw, and again only if the view's size changes.
-  private layoutKey = '';
+  private layoutW = -1;
+  private layoutH = -1;
+  private layoutPhone = false;
+  private bannerH = 0;
   private top = 0;
   private bandEnd = 0;
   private nameFont = '';
@@ -119,9 +125,11 @@ export class CutIn {
 
   /** Fonts, text sizes, the band's length and the banner's height on screen. */
   private layout(ctx: Ctx, w: number, h: number, H: number, phone: boolean, spot: CutInSpot | null): void {
-    const key = `${w}x${h}${phone ? 'p' : ''}`;
-    if (key === this.layoutKey) return;
-    this.layoutKey = key;
+    if (w === this.layoutW && h === this.layoutH && phone === this.layoutPhone) return;
+    this.layoutW = w;
+    this.layoutH = h;
+    this.layoutPhone = phone;
+    this.bannerH = H;
     this.top = bannerTop(h, H, spot);
     // The band reaches most of the way across; the name fits between the portrait and its end.
     this.bandEnd = Math.max(H * 2.6, w * (phone ? 0.84 : 0.78));
@@ -150,7 +158,7 @@ export class CutIn {
     if (a <= 0) return;
     ctx.globalAlpha = a;
     if (!spot) {
-      ctx.fillStyle = `rgb(${DIM_RGB})`;
+      ctx.fillStyle = DIM_FILL;
       ctx.fillRect(0, 0, w, h);
     } else {
       // A unit-radius vignette, made once: clear within the shooter, full dim from 1.8× out.
@@ -178,19 +186,17 @@ export class CutIn {
    */
   private drawBand(ctx: Ctx, w: number, H: number, off: number, ink: number, t: number): void {
     const y0 = this.top;
-    const lean = H * 0.3;
+    const lean = H * LEAN;
     const tail = -2 * lean - 30;
     const end = this.bandEnd;
     const creamTop = y0 + H * 0.14;
     const creamBot = y0 + H * 0.72;
     const slabBot = y0 + H * 0.9;
-    // The leading edge leans forward: its top is ahead of its bottom by `lean` over the full H.
-    const leanAt = (y: number) => ((y0 + H - y) / H) * lean;
 
     ctx.fillStyle = this.color;
     ctx.strokeStyle = OUTLINE;
     ctx.lineWidth = ink;
-    this.quad(ctx, w, off, tail, end + H * 0.12, creamTop, slabBot, leanAt);
+    this.quad(ctx, w, off, tail, end + H * 0.12, creamTop, slabBot);
     ctx.fill();
     ctx.stroke();
 
@@ -213,7 +219,7 @@ export class CutIn {
     ctx.fillStyle = CREAM;
     ctx.strokeStyle = OUTLINE;
     ctx.lineWidth = ink;
-    this.quad(ctx, w, off, tail, end, creamTop, creamBot, leanAt);
+    this.quad(ctx, w, off, tail, end, creamTop, creamBot);
     ctx.fill();
     ctx.save();
     ctx.clip();
@@ -223,24 +229,33 @@ export class CutIn {
     const run = (t * H * 0.004) % step;
     ctx.beginPath();
     for (let x = run; x < end + lean; x += step) {
-      ctx.moveTo(this.sx(w, x + leanAt(creamTop) - lean, off), creamTop);
-      ctx.lineTo(this.sx(w, x + leanAt(creamBot) - lean, off), creamBot);
+      ctx.moveTo(this.sx(w, x + this.leanAt(creamTop, H) - lean, off), creamTop);
+      ctx.lineTo(this.sx(w, x + this.leanAt(creamBot, H) - lean, off), creamBot);
     }
     ctx.stroke();
     ctx.restore();
     ctx.strokeStyle = OUTLINE;
     ctx.lineWidth = ink;
-    this.quad(ctx, w, off, tail, end, creamTop, creamBot, leanAt);
+    this.quad(ctx, w, off, tail, end, creamTop, creamBot);
     ctx.stroke();
   }
 
+  /**
+   * How far the band's ends lean forward at screen height `y`: the top of the banner is ahead of
+   * its bottom by LEAN × H.
+   */
+  private leanAt(y: number, H: number): number {
+    return (this.top + H - y) * LEAN;
+  }
+
   /** A band from `x0` to `x1` (both ends leaning per `leanAt`), between `top` and `bot`. */
-  private quad(ctx: Ctx, w: number, off: number, x0: number, x1: number, top: number, bot: number, leanAt: (y: number) => number): void {
+  private quad(ctx: Ctx, w: number, off: number, x0: number, x1: number, top: number, bot: number): void {
+    const H = this.bannerH;
     ctx.beginPath();
-    ctx.moveTo(this.sx(w, x0 + leanAt(top), off), top);
-    ctx.lineTo(this.sx(w, x1 + leanAt(top), off), top);
-    ctx.lineTo(this.sx(w, x1 + leanAt(bot), off), bot);
-    ctx.lineTo(this.sx(w, x0 + leanAt(bot), off), bot);
+    ctx.moveTo(this.sx(w, x0 + this.leanAt(top, H), off), top);
+    ctx.lineTo(this.sx(w, x1 + this.leanAt(top, H), off), top);
+    ctx.lineTo(this.sx(w, x1 + this.leanAt(bot, H), off), bot);
+    ctx.lineTo(this.sx(w, x0 + this.leanAt(bot, H), off), bot);
     ctx.closePath();
   }
 
@@ -315,7 +330,7 @@ export class CutIn {
     ctx.textBaseline = 'middle';
 
     // The tag: an ink pill with sunny letters, tucked under the band's top edge.
-    const tagY = this.top + H * 0.235;
+    const tagY = this.top + H * 0.22;
     const padX = H * 0.05;
     const tagH = H * 0.13;
     const pillX = left ? x - padX : x - this.tagW - padX;
@@ -328,7 +343,7 @@ export class CutIn {
     ctx.fillText(TAG, x, tagY + H * 0.006);
 
     // The name: a hard ink shadow, then team colour inked thick (half the stroke under the fill).
-    const nameY = this.top + H * 0.465;
+    const nameY = this.top + H * 0.49;
     const dx = H * 0.022 * (left ? 1 : -1);
     const dy = H * 0.028;
     ctx.font = this.nameFont;

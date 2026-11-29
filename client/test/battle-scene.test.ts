@@ -1236,6 +1236,8 @@ describe('BattleScene', () => {
   describe('SS cut-in', () => {
     interface Internals { shotMs: number; shot: object | null; shotFrame: { projectiles: unknown[] } | null }
     const inner = (scene: BattleScene) => scene as unknown as Internals;
+    /** The HUD's top corners are stepped back (the cut-in's class on the HUD root). */
+    const hudFaded = (t: ReturnType<typeof setup>) => t.root.querySelector('.hud')!.classList.contains('cut-in');
     const coatOf = (id: string) => config.players.find((p) => p.playerId === id)!.look.coat;
     /** A real Special Shot: the shooter's gauge filled, the SS picked, fired. */
     const fireSs = (t: ReturnType<typeof setup>) => {
@@ -1281,7 +1283,7 @@ describe('BattleScene', () => {
         const t0 = performance.now();
         t.scene.tick(t0);
         t.scene.onShot(msg);
-        const frames: { r: number; ms: number; cutIn: number[]; flying: number; charge: number; expression: string }[] = [];
+        const frames: { r: number; ms: number; cutIn: number[]; flying: number; charge: number; expression: string; faded: boolean }[] = [];
         const titles = new Set<string>();
         for (let r = 10; r <= 700; r += 10) {
           cutIns.length = 0;
@@ -1291,7 +1293,7 @@ describe('BattleScene', () => {
           const s = inner(t.scene);
           frames.push({
             r, ms: s.shotMs, cutIn: cutIns.map((c) => c.age), flying: s.shotFrame?.projectiles.length ?? 0,
-            charge: shooter.at(-1)!.charge, expression: shooter.at(-1)!.expression,
+            charge: shooter.at(-1)!.charge, expression: shooter.at(-1)!.expression, faded: hudFaded(t),
           });
         }
         // The portrait is drawn once for the shot, never per frame.
@@ -1303,10 +1305,13 @@ describe('BattleScene', () => {
           // Everybody sees the shooter's charge build up, with a focused face.
           expect(f.charge, `${as} ${f.r}`).toBeCloseTo(f.r / SS_INTRO_MS, 6);
           expect(f.expression, `${as} ${f.r}`).toBe('focus');
+          // The HUD's top corners step back so the banner reads.
+          expect(f.faded, `${as} ${f.r}`).toBe(true);
         }
         for (const f of frames.filter((q) => q.r >= SS_INTRO_MS)) {
           expect(f.cutIn, `${as} ${f.r}`).toEqual([]);
           expect(f.charge, `${as} ${f.r}`).toBe(0);
+          expect(f.faded, `${as} ${f.r}`).toBe(false);
         }
         // The projectile launches when the cut-in ends.
         const launch = frames.find((q) => q.flying > 0)!;
@@ -1356,14 +1361,58 @@ describe('BattleScene', () => {
       for (let r = 10; r <= 250; r += 10) t.scene.tick(t0 + r);
       expect(cutIns.at(-1)!.age).toBe(250);
       expect(shooter.at(-1)!.charge).toBeGreaterThan(0);
+      expect(hudFaded(t)).toBe(true);
       // The next turn has already started: the shot is fast-forwarded, the cut-in with it.
       t.scene.onTurn({ ...end.next!, startsAt: Date.now() - 1, serverNow: Date.now() });
+      expect(hudFaded(t)).toBe(false);
       cutIns.length = 0;
       shooter.length = 0;
       for (let r = 260; r <= 600; r += 10) t.scene.tick(t0 + r);
       expect(inner(t.scene).shot).toBeNull();
       expect(cutIns).toEqual([]);
       expect(shooter.every((p) => p.charge === 0 && p.expression !== 'focus')).toBe(true);
+    });
+
+    test('a new shot mid-cut-in leaves only its own cut-in, or none', () => {
+      for (const next of ['s1', 'ss'] as const) {
+        const t = setup();
+        const first = fireSs(t).msg;
+        const second = next === 'ss' ? fireSs(t).msg : t.fire(70).msg;
+        expect(second.catId, next).not.toBe(first.catId);
+        const cutIns = watchCutIns();
+        const t0 = performance.now();
+        t.scene.tick(t0);
+        t.scene.onShot(first);
+        for (let r = 10; r <= 250; r += 10) t.scene.tick(t0 + r);
+        expect(cutIns.at(-1)!.age, next).toBe(250);
+        // The new shot arrives at t0 + 250 (performance.now is frozen at t0: it starts there).
+        t.scene.onShot(second);
+        expect(hudFaded(t), next).toBe(false);
+        cutIns.length = 0;
+        t.scene.tick(t0 + 10);
+        if (next === 's1') {
+          expect(cutIns, next).toEqual([]);
+          expect(hudFaded(t), next).toBe(false);
+        } else {
+          // One cut-in a frame, the new one's, aged from its own start.
+          expect(cutIns.map((c) => c.age), next).toEqual([10]);
+          expect(hudFaded(t), next).toBe(true);
+        }
+        vi.mocked(CutIn.prototype.draw).mockRestore();
+      }
+    });
+
+    test('dispose mid-cut-in clears the HUD fade', () => {
+      const t = setup();
+      const { msg } = fireSs(t);
+      const hud = t.root.querySelector('.hud')!;
+      const t0 = performance.now();
+      t.scene.tick(t0);
+      t.scene.onShot(msg);
+      t.scene.tick(t0 + 100);
+      expect(hud.classList.contains('cut-in')).toBe(true);
+      t.scene.dispose();
+      expect(hud.classList.contains('cut-in')).toBe(false);
     });
 
     test('phones get the phone banner', () => {

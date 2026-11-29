@@ -93,6 +93,20 @@ describe('CutIn', () => {
     expect(moving[0]!.images).not.toEqual(moving[1]!.images);
   });
 
+  test('only the first frame lays out: later frames measure no text and build no gradient', () => {
+    const portrait = document.createElement('canvas');
+    const cut = new CutIn(portrait, 'Mega Box', 'A', 'left');
+    const spot = { x: 640, y: 420, r: 110 };
+    const first = mockContext();
+    cut.draw(first.ctx, 1280, 720, 100, MOTION.full, false, spot);
+    expect(first.calls).toContain('measureText');
+    expect(first.calls).toContain('createRadialGradient');
+    const later = mockContext();
+    for (const age of [116, 133, 250, 450]) cut.draw(later.ctx, 1280, 720, age, MOTION.full, false, spot);
+    expect(later.calls).not.toContain('measureText');
+    expect(later.calls).not.toContain('createRadialGradient');
+  });
+
   test('the shooter\'s charge ramps 0 → 1 through the intro', () => {
     expect(introCharge(0)).toBe(0);
     expect(introCharge(250)).toBeCloseTo(0.5, 6);

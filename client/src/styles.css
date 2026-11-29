@@ -1281,6 +1281,17 @@ select {
   gap: 8px;
 }
 
+/* A Special Shot's cut-in: the top corners step back so its banner reads (still clickable). */
+.hud-top-left,
+.hud-top-right {
+  transition: opacity 120ms ease;
+}
+
+.hud.cut-in .hud-top-left,
+.hud.cut-in .hud-top-right {
+  opacity: 0.25;
+}
+
 .hud-wind {
   display: inline-flex;
   align-items: center;

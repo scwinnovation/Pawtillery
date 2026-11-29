@@ -297,6 +297,8 @@ export class BattleScene implements DragFeedback {
   private readonly bgCam: Cam = { x: 0, y: 0, zoom: 1 };
   private readonly target = { x: 0, y: 0 };
   private readonly spot: CutInSpot = { x: 0, y: 0, r: 0 };
+  /** The HUD's top corners are stepped back for a cut-in (the `cut-in` class on the HUD root). */
+  private hudFaded = false;
   /** The one canvas the SS cut-in's portrait is drawn into, redrawn for each Special Shot. */
   private portrait: { canvas: HTMLCanvasElement; g: CanvasRenderingContext2D | null } | null = null;
 
@@ -510,6 +512,7 @@ export class BattleScene implements DragFeedback {
   }
 
   dispose(): void {
+    this.fadeHud(false);
     this.s.dispose();
     this.el.remove();
   }
@@ -624,6 +627,7 @@ export class BattleScene implements DragFeedback {
   }
 
   private endShot(): void {
+    this.fadeHud(false);
     this.shot = null;
     this.shotFrame = null;
     this.shooterId = null;
@@ -1200,8 +1204,10 @@ export class BattleScene implements DragFeedback {
     const age = now - shot.start;
     if (age >= CUT_IN_MS) {
       shot.cutIn = null;
+      this.fadeHud(false);
       return;
     }
+    this.fadeHud(true);
     const u = this.shooterId ? this.byId.get(this.shooterId) : undefined;
     const w = this.viewW;
     const hgt = this.viewH;
@@ -1213,6 +1219,13 @@ export class BattleScene implements DragFeedback {
       spot.r = -UNIT_VISUAL_TOP * 0.75 * cam.zoom;
     }
     cut.draw(g, w, hgt, age, MOTION[this.motion], isPhoneView(w, hgt), u ? spot : null);
+  }
+
+  /** Steps the HUD's top corners back while a cut-in draws (the class is only touched on a change). */
+  private fadeHud(on: boolean): void {
+    if (on === this.hudFaded) return;
+    this.hudFaded = on;
+    this.hud.el.classList.toggle('cut-in', on);
   }
 
   private unitAlpha(u: UnitView, now: number): number {
