@@ -487,7 +487,7 @@ describe('BattleScene', () => {
       const { scene, fire } = setup(undefined, 'p1', { sound });
       const { msg } = fire(70);
       const events: ShotEvent[] = [
-        { t: 100, type: 'explosion', x: 1200, y: 600, radius: 60 },
+        { t: 100, type: 'explosion', x: 1200, y: 600, radius: 60, weapon: 'cannonball' },
         { t: 110, type: 'damage', catId: 'p2', amount: 120, hpAfter: 0, direct: true },
         { t: 120, type: 'death', catId: 'p2', cause: 'hp' },
         { t: 130, type: 'bounce', x: 1000, y: 600 },
@@ -511,7 +511,7 @@ describe('BattleScene', () => {
       let wall = Date.now() - 500;
       const { scene, fire } = setup(undefined, 'p1', { sound, perfNow: () => perf, now: () => wall });
       const { msg } = fire(70);
-      const events: ShotEvent[] = [{ t: 100, type: 'explosion', x: 1200, y: 600, radius: 60 }];
+      const events: ShotEvent[] = [{ t: 100, type: 'explosion', x: 1200, y: 600, radius: 60, weapon: 'cannonball' }];
       // The shot message arrives 100 ms later than that offset says: the clock eases 10% toward
       // the new sample, so the shot counts as 90 ms in.
       wall = msg.serverNow - 400;
@@ -528,7 +528,7 @@ describe('BattleScene', () => {
       const { scene, fire } = setup(undefined, 'p1', { sound });
       const { msg } = fire(70);
       const events: ShotEvent[] = [
-        { t: 100, type: 'explosion', x: 1200, y: 600, radius: 60 },
+        { t: 100, type: 'explosion', x: 1200, y: 600, radius: 60, weapon: 'cannonball' },
         { t: 110, type: 'damage', catId: 'p2', amount: 120, hpAfter: 0, direct: true },
         { t: 900, type: 'bounce', x: 1000, y: 600 },
       ];

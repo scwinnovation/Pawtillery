@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
-  MAPS, MOVE_GAUGE, SS_MAX, SUDDEN_DEATH_TURN, START_DELAY_MAX, TIMEOUT_DELAY, TURN_MS,
-  Match, createRng, randInt, rollWind, terrainFromMap,
+  MAPS, MOVE_GAUGE, SS_INTRO_MS, SS_MAX, SUDDEN_DEATH_TURN, START_DELAY_MAX, TIMEOUT_DELAY, TURN_MS,
+  Match, createRng, randInt, rollWind, simulateShot, terrainFromMap,
   type CatState, type MatchConfig, type MatchPlayerConfig,
 } from '../src/index';
 import { ofType } from './shot-helpers';
@@ -218,6 +218,35 @@ describe('Match', () => {
     const after = cat(m, p);
     expect(after.ss).toBeCloseTo(Math.min(SS_MAX, after.stats.damageDealt / 10 + (1000 - after.hp) / 15));
     expect(cat(m, p).ss).toBeLessThan(SS_MAX);
+  });
+
+  test('ss shots start after the intro', () => {
+    const m = new Match(cfg, 0);
+    const p = current(m);
+    const c = liveCats(m).find((x) => x.id === p)!;
+    c.ss = SS_MAX;
+    expect(m.selectShot(p, 'ss', 0)).toEqual({ ok: true, value: 'ss' });
+    // The same shot simulated directly, on a copy of the pre-shot state.
+    const snap = m.snapshot();
+    const direct = simulateShot(
+      { terrain: m.terrain.clone(), cats: structuredClone(liveCats(m)), wind: snap.turn!.wind, suddenDeath: snap.turn!.suddenDeath },
+      { shooterId: c.id, slot: 'ss', angle: c.angle, power: 60, mods: { double: false, teleport: false, powerClaw: false } },
+    );
+    const now = 1500;
+    const r = m.fire(p, 60, now);
+    if (!r.ok) throw new Error(r.error);
+    expect(r.value.events.length).toBe(direct.events.length);
+    for (const e of r.value.events) expect(e.t).toBeGreaterThanOrEqual(SS_INTRO_MS);
+    r.value.events.forEach((e, i) => expect(e.t).toBe(direct.events[i]!.t + SS_INTRO_MS));
+    expect(r.value.durationMs).toBe(direct.durationMs + SS_INTRO_MS);
+    expect(r.value.next!.startsAt).toBe(now + r.value.durationMs);
+  });
+
+  test('s1 shots are not shifted', () => {
+    const m = new Match(cfg, 0);
+    const r = m.fire(current(m), 60, 0);
+    if (!r.ok) throw new Error(r.error);
+    expect(ofType(r.value.events, 'projectile')[0]!.t).toBe(0);
   });
 
   test('selecting ss after double shot is not allowed', () => {

@@ -262,7 +262,7 @@ export function zap(sim: Sim, proj: Projectile, hit: Contact, b: Behavior<'zap'>
   const x = Math.round(proj.pos.x);
   const y = Math.round(proj.pos.y);
   const toY = sim.ctx.terrain.carveColumn(x, b.halfWidth, y, y + b.shaftDepth);
-  sim.emit({ type: 'strike', x, fromY: y, toY });
+  sim.emit({ type: 'strike', x, fromY: y, toY, weapon: proj.weapon.id });
   sim.record({ kind: 'column', x, halfWidth: b.halfWidth, fromY: y, toY });
   const target = struckCat(sim, x, y, toY);
   applyDamage(sim, target ? [{ cat: target, raw: b.strikeDamage, direct: target.id === hit.catId }] : []);

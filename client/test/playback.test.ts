@@ -7,7 +7,7 @@ const STEP = 2 * SIM_DT * 1000;
 
 const proj = (t: number, id: number, path: [number, number][]): ShotEvent =>
   ({ t, type: 'projectile', id, weapon: 'cannonball', path });
-const boom = (t: number, x: number, y: number): ShotEvent => ({ t, type: 'explosion', x, y, radius: 40 });
+const boom = (t: number, x: number, y: number): ShotEvent => ({ t, type: 'explosion', x, y, radius: 40, weapon: 'cannonball' });
 
 describe('Playback', () => {
   test('a path point lasts two sim steps', () => {

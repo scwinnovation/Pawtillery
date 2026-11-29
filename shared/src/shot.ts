@@ -11,7 +11,7 @@ import { bounce, drill, explodeOnContact, rainAtApex, roll, splitAtApex, zap } f
 
 export type ShotEvent =
   | { t: number; type: 'projectile'; id: number; weapon: WeaponId; path: [number, number][] }
-  | { t: number; type: 'explosion'; x: number; y: number; radius: number }
+  | { t: number; type: 'explosion'; x: number; y: number; radius: number; weapon: WeaponId }
   | { t: number; type: 'terrain'; change: TerrainChange }
   | { t: number; type: 'damage'; catId: string; amount: number; hpAfter: number; direct: boolean }
   | { t: number; type: 'fall'; catId: string; fromY: number; toY: number | null }
@@ -19,7 +19,7 @@ export type ShotEvent =
   | { t: number; type: 'teleport'; catId: string; x: number; y: number }
   | { t: number; type: 'heal'; catId: string; amount: number; hpAfter: number }
   | { t: number; type: 'bounce'; x: number; y: number }
-  | { t: number; type: 'strike'; x: number; fromY: number; toY: number };
+  | { t: number; type: 'strike'; x: number; fromY: number; toY: number; weapon: WeaponId };
 
 /** A ShotEvent without its time; Sim.emit stamps the current t. */
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -54,7 +54,7 @@ export const SHOOTER_GRACE_S = 0.25;
 /** Gap between the end of the first run and the start of the second (double shot / sudden death). */
 export const DOUBLE_GAP_MS = 500;
 /** Time added after the last thing happens, so the client can finish animating. */
-export const SETTLE_TAIL_MS = 600;
+export const SETTLE_TAIL_MS = 900;
 const MAX_STEPS = Math.round(MAX_SIM_SECONDS / SIM_DT);
 
 /**
@@ -312,7 +312,7 @@ export function explode(
 ): void {
   const ex = Math.round(x);
   const ey = Math.round(y);
-  sim.emit({ type: 'explosion', x: ex, y: ey, radius: weapon.blastRadius });
+  sim.emit({ type: 'explosion', x: ex, y: ey, radius: weapon.blastRadius, weapon: weapon.id });
   if (weapon.craterRadius > 0) sim.carve({ kind: 'circle', x: ex, y: ey, r: weapon.craterRadius });
 
   const base = opts.damage ?? weapon.damage;

@@ -78,6 +78,8 @@ export interface TurnEnd {
 }
 
 /** Turn-end animation time after a cat walks into the void. */
+/** Every ss shot is delayed this long, so each client can play the cut-in in the gap. */
+export const SS_INTRO_MS = 500;
 const WALK_DEATH_MS = 800;
 const CATNIP_HEAL = 300;
 const TEAM_HEAL = 150;
@@ -256,7 +258,12 @@ export class Match {
       secondsUsed: clamp((now - turn.startsAt) / 1000, 0, this.turnMs / 1000),
     });
     cat.lastTurnIndex = turn.turnNumber;
-    return ok(this.endTurn(out.events, out.durationMs, now + out.durationMs));
+    let { events, durationMs } = out;
+    if (slot === 'ss') {
+      events = events.map((e) => ({ ...e, t: e.t + SS_INTRO_MS }));
+      durationMs += SS_INTRO_MS;
+    }
+    return ok(this.endTurn(events, durationMs, now + durationMs));
   }
 
   /**

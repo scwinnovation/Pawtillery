@@ -3,7 +3,7 @@ import { MAT } from '../src/terrain';
 import { WEAPONS } from '../src/weapons';
 import { SIM_DT, MAX_SIM_SECONDS } from '../src/physics';
 import { type CatState, CAT_COLLISION_HEIGHT, catCollisionBox, catHitbox, settleCat } from '../src/cat';
-import { Sim, explode, findContact, runSim, simulateShot } from '../src/shot';
+import { SETTLE_TAIL_MS, Sim, explode, findContact, runSim, simulateShot } from '../src/shot';
 import { GROUND, SLAB, input, makeCat, makeCtx, ofType, scanPower } from './shot-helpers';
 
 test('cat hitbox is 60 × 50 with feet at bottom center; settleCat drops to the surface', () => {
@@ -68,7 +68,7 @@ test('cannonball direct hit deals 300 and carves a crater', () => {
   // Sampled every 2nd step: the explosion happens at roughly 2 × (path length − 1) steps.
   const steps = ex.t / (1000 * SIM_DT);
   expect(proj.path.length).toBe(Math.floor(Math.round(steps) / 2) + 1 + (Math.round(steps) % 2));
-  expect(out.durationMs).toBe(ex.t + 600);
+  expect(out.durationMs).toBe(ex.t + SETTLE_TAIL_MS);
   // Events are sorted by t.
   for (let i = 1; i < out.events.length; i++) expect(out.events[i]!.t).toBeGreaterThanOrEqual(out.events[i - 1]!.t);
 });
@@ -182,8 +182,8 @@ test('simulation terminates for shots that leave the world or hang', () => {
   const ctx = makeCtx([makeCat('a', 'A', 600), makeCat('b', 'B', 2000)]);
   ctx.wind = { angleDeg: 90, strength: 12 };
   const out = simulateShot(ctx, input({ angle: 89, power: 100 }));
-  expect(out.durationMs).toBeLessThanOrEqual(20_600);
-  expect(out.durationMs).toBeGreaterThan(600);
+  expect(out.durationMs).toBeLessThanOrEqual(20_000 + SETTLE_TAIL_MS);
+  expect(out.durationMs).toBeGreaterThan(SETTLE_TAIL_MS);
 
   // Fired left off the edge of the map: no explosion, but the flight still counts toward duration.
   const ctx2 = makeCtx([makeCat('a', 'A', 100, { facing: -1 }), makeCat('b', 'B', 2000)]);
@@ -194,14 +194,14 @@ test('simulation terminates for shots that leave the world or hang', () => {
   expect(path.at(-1)![0]).toBeLessThan(-200);
   const flightMs = (path.length - 1) * 2 * 1000 * SIM_DT;
   expect(out2.durationMs).toBeGreaterThanOrEqual(Math.round(flightMs - 1000 * SIM_DT) + 600);
-  expect(out2.durationMs).toBeLessThanOrEqual(Math.round(flightMs) + 600);
+  expect(out2.durationMs).toBeLessThanOrEqual(Math.round(flightMs) + SETTLE_TAIL_MS);
   expect(ctx2.cats[0]!.stats.shotsFired).toBe(1);
 });
 
 test('double mod fires twice, second starts after first; suddenDeath behaves the same', () => {
   const build = () => makeCtx([makeCat('a', 'A', 600), makeCat('b', 'B', 2000)]);
   const single = simulateShot(build(), input());
-  const firstEnd = single.durationMs - 600;
+  const firstEnd = single.durationMs - SETTLE_TAIL_MS;
 
   for (const mode of ['mod', 'suddenDeath'] as const) {
     const ctx = build();
@@ -243,7 +243,7 @@ test('teleport moves shooter to first impact instead of exploding', () => {
   expect(a.x).toBeGreaterThan(1000);
   expect(a.y).toBe(GROUND);
   expect(b.hp).toBe(1000);
-  expect(out.durationMs).toBe(tp[0]!.t + 600);
+  expect(out.durationMs).toBe(tp[0]!.t + SETTLE_TAIL_MS);
 
   // Multi shot: only the first projectile teleports, the other does nothing.
   const ctx2 = makeCtx([makeCat('a', 'A', 600), makeCat('b', 'B', 2000)]);
@@ -375,5 +375,34 @@ test('runSim stops a projectile that never lands at MAX_SIM_SECONDS', () => {
   expect(proj.done).toBe(true);
   expect(sim.step).toBe(Math.round(MAX_SIM_SECONDS / SIM_DT));
   expect(proj.event.path).toHaveLength(Math.round(MAX_SIM_SECONDS / SIM_DT) / 2 + 1); // no duplicate final point
-  expect(sim.outcome().durationMs).toBe(MAX_SIM_SECONDS * 1000 + 600);
+  expect(sim.outcome().durationMs).toBe(MAX_SIM_SECONDS * 1000 + SETTLE_TAIL_MS);
+});
+
+test('explosion events carry the weapon', () => {
+  const ctx = makeCtx([makeCat('a', 'A', 600), makeCat('b', 'B', 1200)]);
+  const out = simulateShot(ctx, input({ angle: 45, power: 50 }));
+  const ex = ofType(out.events, 'explosion');
+  expect(ex.length).toBeGreaterThan(0);
+  for (const e of ex) expect(e.weapon).toBe('cannonball');
+});
+
+test('zap strike carries the weapon', () => {
+  // Scan powers until the zap lands on the map.
+  for (let power = 20; power <= 100; power += 5) {
+    const ctx = makeCtx([makeCat('a', 'A', 600, { vehicle: 'laser-pointer' }), makeCat('b', 'B', 1200)]);
+    const out = simulateShot(ctx, input({ slot: 'ss', angle: 45, power }));
+    const strikes = ofType(out.events, 'strike');
+    if (strikes.length === 0) continue;
+    expect(strikes).toHaveLength(1);
+    expect(strikes[0]!.weapon).toBe('zap');
+    return;
+  }
+  throw new Error('no zap landed');
+});
+
+test('settle tail is 900', () => {
+  expect(SETTLE_TAIL_MS).toBe(900);
+  const ctx = makeCtx([makeCat('a', 'A', 600), makeCat('b', 'B', 1200)]);
+  const out = simulateShot(ctx, input({ angle: 45, power: 50 }));
+  expect(out.durationMs).toBe(out.events.at(-1)!.t + 900);
 });

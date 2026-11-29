@@ -62,3 +62,13 @@ export const VEHICLES: Record<VehicleId, VehicleDef> = {
     delay: { s1: 700, s2: 900, ss: 1200 },
   },
 };
+
+const WEAPON_INFO = new Map<WeaponId, { vehicle: VehicleId; slot: ShotSlot }>();
+for (const vehicle of VEHICLE_IDS) {
+  for (const slot of ['s1', 's2', 'ss'] as const) WEAPON_INFO.set(VEHICLES[vehicle].shots[slot], { vehicle, slot });
+}
+
+/** The vehicle and slot that fire this weapon (each weapon belongs to exactly one). */
+export function weaponInfo(id: WeaponId): { vehicle: VehicleId; slot: ShotSlot } {
+  return WEAPON_INFO.get(id)!;
+}
