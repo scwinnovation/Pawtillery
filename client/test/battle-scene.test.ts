@@ -1063,6 +1063,7 @@ describe('BattleScene', () => {
       push: number;
       renderCam: Camera;
       shot: { landed: boolean } | null;
+      units: { cat: { id: string }; facing: 1 | -1 }[];
       controls: { powerHold(power: number): void; holdCancel(): void };
     }
     const inner = (scene: BattleScene) => scene as unknown as Internals;
@@ -1181,30 +1182,51 @@ describe('BattleScene', () => {
       expect(shooter.expression).not.toBe('shout');
     });
 
+    /**
+     * The render camera's offset from the camera on the release frame (screen px; no impact yet,
+     * so no trauma), with the shooter facing `facing` at 30°, and the zoom after 300 ms.
+     */
+    const kickAt = (level: 'full' | 'reduced' | 'off', facing: 1 | -1 = 1) => {
+      localStorage.setItem('pawtillery.motion', level);
+      try {
+        const { scene, fire } = setup(undefined, 'other');
+        const { msg } = fire(70);
+        const t0 = performance.now();
+        scene.tick(t0);
+        scene.onShot({ ...msg, angle: 30 });
+        inner(scene).units.find((u) => u.cat.id === msg.catId)!.facing = facing;
+        scene.tick(t0 + 10); // the release
+        const s = inner(scene);
+        const c = cam(scene);
+        const dx = (s.renderCam.x - c.x) * s.renderCam.zoom;
+        const dy = (s.renderCam.y - c.y) * s.renderCam.zoom;
+        const trauma = s.fx.trauma.value;
+        for (let r = 20; r <= 300; r += 10) scene.tick(t0 + r);
+        return { dx, dy, px: Math.hypot(dx, dy), push: s.push, trauma };
+      } finally {
+        localStorage.removeItem('pawtillery.motion');
+      }
+    };
+
+    test('the camera kicks back against the barrel, for either facing', () => {
+      for (const facing of [1, -1] as const) {
+        const k = kickAt('full', facing);
+        expect(k.trauma).toBe(0);
+        // The barrel points along +facing in x and up (−y): the camera moves the other way.
+        expect(Math.sign(k.dx), `facing ${facing}`).toBe(-facing);
+        expect(k.dy, `facing ${facing}`).toBeGreaterThan(0);
+        expect(k.dx / k.px).toBeCloseTo(-facing * Math.cos(Math.PI / 6), 5);
+      }
+    });
+
     test('motion off: no camera kick', () => {
-      const kickPx = (level: 'full' | 'off') => {
-        localStorage.setItem('pawtillery.motion', level);
-        try {
-          const { scene, fire } = setup();
-          const { msg } = fire(70);
-          const t0 = performance.now();
-          scene.tick(t0);
-          scene.onShot(msg);
-          scene.tick(t0 + 10); // the release: no impact yet, so no trauma either
-          const s = inner(scene);
-          const c = cam(scene);
-          const px = Math.hypot(s.renderCam.x - c.x, s.renderCam.y - c.y) * s.renderCam.zoom;
-          for (let r = 20; r <= 300; r += 10) scene.tick(t0 + r);
-          return { px, push: s.push, trauma: s.fx.trauma.value };
-        } finally {
-          localStorage.removeItem('pawtillery.motion');
-        }
-      };
-      const full = kickPx('full');
+      const full = kickAt('full');
       expect(full.trauma).toBe(0);
       expect(full.px).toBeCloseTo(6, 5);
       expect(full.push).toBeLessThan(1);
-      const off = kickPx('off');
+      const reduced = kickAt('reduced');
+      expect(reduced.px).toBeCloseTo(1.5, 5); // scaled with the shake (×0.25)
+      const off = kickAt('off');
       expect(off.px).toBe(0);
       expect(off.push).toBe(1); // no zoom-out either
     });

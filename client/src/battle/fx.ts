@@ -146,7 +146,7 @@ export class BattleFx {
   private readonly blasts: BlastFx[] = [];
   private readonly strikes: StrikeFx[] = [];
   private readonly muzzles: MuzzleFx[] = [];
-  /** The firing camera kick: when (real clock) and its direction (unit vector, world/screen axes). */
+  /** The firing camera kick: when (real clock), and its direction: a unit vector against the barrel. */
   private kickAt = -Infinity;
   private kickX = 0;
   private kickY = 0;
@@ -227,7 +227,7 @@ export class BattleFx {
   /**
    * A shot leaves the barrel tip (x, y) along `dirRad` (world, y down) at world time `now`: the
    * muzzle flash star and shock ring (2× for a Special Shot), 3–5 smoke puffs over 450 ms, and a
-   * 6 px camera kick (none when the motion setting turns shake off). `barrelW` sizes the flash.
+   * camera kick back against the barrel. `barrelW` sizes the flash.
    */
   muzzle(x: number, y: number, dirRad: number, barrelW: number, now: number, ss: boolean): void {
     const m = acquire(this.muzzles, MAX_MUZZLES, () => ({ live: false, x: 0, y: 0, dir: 0, w: 0, scale: 1, start: 0 }));
@@ -251,19 +251,18 @@ export class BattleFx {
         size: 12, color: WISP_COLOR, drag: 3, grow: 0.9, fadeFrom: 0.3,
       });
     }
-    if (this.motion().shake > 0) {
-      this.kickAt = this.real;
-      this.kickX = cos;
-      this.kickY = sin;
-    }
+    this.kickAt = this.real;
+    this.kickX = -cos;
+    this.kickY = -sin;
   }
 
   /**
-   * Adds the firing camera kick (screen px) to `out`, the camera's offset: the view jolts 6 px
-   * along the barrel, so the picture recoils against it, decaying over 150 ms.
+   * Adds the firing camera kick (screen px) to `out`, the camera's offset: the camera jolts back
+   * against the barrel, 6 px × the motion setting's shake (Full 6, Reduced 1.5, Off none),
+   * decaying over 150 ms.
    */
   addKick(out: { x: number; y: number }): void {
-    const k = CAM_KICK_PX * camKickAt(this.real - this.kickAt);
+    const k = CAM_KICK_PX * this.motion().shake * camKickAt(this.real - this.kickAt);
     if (k === 0) return;
     out.x += this.kickX * k;
     out.y += this.kickY * k;
