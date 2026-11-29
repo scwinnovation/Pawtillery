@@ -1,6 +1,6 @@
 /**
  * Hat fit specs, stored now for the outfit shop. Every hat is drawn for one reference head (the
- * cat-size beanie: 74 units wide, crown point at its local origin); a character's fit says where
+ * reference beanie: 74 units wide, crown point at its local origin); a character's fit says where
  * that crown point goes in seat space, how wide the hat is, its tilt, and what it must never cover.
  * Values were measured on the characters at their final, in-hitbox size.
  */

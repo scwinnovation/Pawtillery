@@ -6,5 +6,5 @@ export const ITEM_ICON: Record<ItemId, string> = {
   'teleport': '✨',
   'herb-heal': '🌿',
   'team-heal': '💚',
-  'power-spice': '🐾',
+  'power-spice': '🌶️',
 };

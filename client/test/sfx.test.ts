@@ -37,7 +37,7 @@ function fakeAudio(state: AudioContextState = 'running') {
   return { ctx, factory, created, started, stopped };
 }
 
-const ALL: Sfx[] = ['fire', 'explosion', 'bounce', 'hit', 'turn', 'click', 'meow', 'heal', 'teleport'];
+const ALL: Sfx[] = ['fire', 'explosion', 'bounce', 'hit', 'turn', 'click', 'squish', 'heal', 'teleport'];
 
 beforeEach(() => {
   localStorage.clear();
@@ -64,6 +64,20 @@ describe('SoundBoard', () => {
       sb.play(s, 1);
       expect(a.started.length, s).toBeGreaterThan(before);
     }
+  });
+
+  test('squish plays and stops', () => {
+    const a = fakeAudio();
+    const sb = new SoundBoard(a.factory);
+    sb.unlock();
+    sb.play('squish', 1);
+    expect(a.started.length).toBeGreaterThan(0);
+    expect(a.stopped.length).toBeGreaterThan(0);
+  });
+
+  test('no sound is named meow', () => {
+    expect(ALL as string[]).not.toContain('meow');
+    expect(() => new SoundBoard(fakeAudio().factory).play('meow' as Sfx, 1)).not.toThrow();
   });
 
   test('the muted state persists to localStorage', () => {

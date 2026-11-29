@@ -506,7 +506,7 @@ describe('BattleScene', () => {
       scene.tick(now + 105);
       expect(play.mock.calls.at(-1)).toEqual(['explosion', 60 / 75]);
       scene.tick(now + 200);
-      expect(play.mock.calls.slice(1).map((c) => c[0])).toEqual(['explosion', 'hit', 'meow', 'bounce', 'heal', 'teleport']);
+      expect(play.mock.calls.slice(1).map((c) => c[0])).toEqual(['explosion', 'hit', 'squish', 'bounce', 'heal', 'teleport']);
     });
 
     test('the shot is anchored with the injected clocks: server time already elapsed counts', () => {

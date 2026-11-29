@@ -116,9 +116,18 @@ describe('lettering', () => {
     expect(letterScale(LETTER_IN_MS + 200)).toBeCloseTo(1, 5);
   });
 
-  it('every vehicle has its own words', () => {
-    for (const v of VEHICLE_IDS) expect(WORDS[v].length).toBeGreaterThan(0);
-    expect(WORDS['crate-tank']).toContain('KRAK!');
+  it('WORDS has 2-4 words for every vehicle, all uppercase, none from the old cat list', () => {
+    const OLD = ['KRAK!', 'BOOM!', 'KA-BLAM!', 'FWUMP!', 'SPLOOSH!', 'ZZAP!', 'BZZT!', 'HORK!', 'PFFT!', 'GRRIND!', 'KRUNCH!'];
+    for (const v of VEHICLE_IDS) {
+      expect(WORDS[v].length, v).toBeGreaterThanOrEqual(2);
+      expect(WORDS[v].length, v).toBeLessThanOrEqual(4);
+      for (const w of WORDS[v]) {
+        expect(w, w).toBe(w.toUpperCase());
+        expect(OLD, w).not.toContain(w);
+        expect(w, w).not.toMatch(/kabloom/i);
+      }
+    }
+    expect(WORDS['crate-tank']).toContain('KA-CRATE!');
   });
 
   it('draws a starburst and the word, restoring the canvas', () => {

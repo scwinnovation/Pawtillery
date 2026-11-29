@@ -8,7 +8,7 @@
  * oldest cut first, so a popcorn storm can't clip. The mute flag lives in `game.muted`.
  */
 
-export type Sfx = 'fire' | 'explosion' | 'bounce' | 'hit' | 'turn' | 'click' | 'meow' | 'heal' | 'teleport';
+export type Sfx = 'fire' | 'explosion' | 'bounce' | 'hit' | 'turn' | 'click' | 'squish' | 'heal' | 'teleport';
 
 export const MUTED_KEY = 'game.muted';
 export const MAX_VOICES = 12;
@@ -297,10 +297,11 @@ const RECIPES: Record<Sfx, (s: Synth, t: number, k: number) => void> = {
     s.tone('triangle', 784, { at: t, dur: 0.22, peak: 0.24 });
     s.tone('triangle', 1175, { at: t + 0.11, dur: 0.34, peak: 0.22 });
   },
-  meow(s, t) {
-    // A sawtooth bent up then down, through a resonant low-pass that opens like a mouth.
-    s.tone('sawtooth', [[0, 430], [0.13, 700], [0.4, 540], [0.62, 360]], { at: t, dur: 0.64, peak: 0.22, attack: 0.05 },
-      { type: 'lowpass', freq: [[0, 800], [0.15, 2400], [0.62, 700]], q: 7 }, { rate: 6, depth: 10 });
+  squish(s, t) {
+    // A wet squish-pop: a low blob that sags down, a quick rising "pip", and a puff of wet noise.
+    s.tone('sine', [[0, 340], [0.1, 150]], { at: t, dur: 0.12, peak: 0.28 }, undefined, { rate: 30, depth: 25 });
+    s.tone('sine', [[0, 420], [0.07, 900]], { at: t + 0.1, dur: 0.09, peak: 0.2 });
+    s.noise({ at: t + 0.1, dur: 0.06, peak: 0.12 }, { type: 'bandpass', freq: 1500, q: 1.5 });
   },
   heal(s, t) {
     // A bright rising arpeggio.

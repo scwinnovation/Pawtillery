@@ -1,7 +1,7 @@
 /**
  * Character rig space, shared with the vehicles' seats: rig units, the origin on the seat floor,
  * facing +x, y down. A character is drawn in three layers that `drawRiderUnit` composes with the
- * vehicle the same way the cat's back, head and paws were:
+ * vehicle the same way the old rider's back, head and arms were:
  * - `back`: the whole figure, behind the hull, so a narrow or domed hull still shows a body sitting
  *   in it rather than one floating above it;
  * - `body`: the figure again, clipped to above the tub rim and drawn over the hull and barrel, with
@@ -33,7 +33,7 @@ export interface Topper {
 /**
  * One measured outline of a character: its path's bounds placed at `at` (seat space). `ink` is the
  * stroke width that counts toward the size: 0 for filled shapes, whose outline ink is not counted
- * (the cat's 107 was measured the same way), and the full stroke for stroke-only parts such as the
+ * (the 107 reference was measured the same way), and the full stroke for stroke-only parts such as the
  * corn's silk, whose stroke is the shape.
  */
 export interface Part { bounds: Bounds; at: Vec2; ink: number }

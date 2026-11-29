@@ -28,7 +28,7 @@ describe('BattleFx', () => {
     fx.impact(ss(), 0);
     expect(fx.trauma.value).toBeCloseTo(0.8, 5);
     expect(fx.flashAlpha).toBeCloseTo(0.35, 5);
-    expect(fx.lettering).toBe('KRAK!');
+    expect(fx.lettering).toBe('THWOMP!');
     expect(fx.particles.count).toBeGreaterThan(0);
   });
 
@@ -44,7 +44,7 @@ describe('BattleFx', () => {
     const fx = make();
     fx.impact(imp({ direct: true }), 0);
     expect(fx.trauma.value).toBeCloseTo(0.55, 5);
-    expect(fx.lettering).toBe('KRAK!');
+    expect(fx.lettering).toBe('THWOMP!');
     expect(fx.flashAlpha).toBeGreaterThan(0);
   });
 
@@ -53,14 +53,14 @@ describe('BattleFx', () => {
     fx.impact(imp({ direct: true }), 0);
     fx.update(50, 50, () => null);
     fx.impact(imp({ direct: true, weapon: 'bouncy-pea', vehicle: 'pod-launcher', x: 900 }), 50);
-    expect(fx.lettering).toBe('FWUMP!');
+    expect(fx.lettering).toBe('BOING!');
   });
 
   it('lettering is gone once it has held and faded', () => {
     const fx = make();
     fx.impact(ss(), 0);
     fx.update(400, 400, () => null);
-    expect(fx.lettering).toBe('KRAK!');
+    expect(fx.lettering).toBe('THWOMP!');
     fx.update(700, 300, () => null);
     expect(fx.lettering).toBeNull();
   });

@@ -1,10 +1,10 @@
 # Pawtillery
 
-Pawtillery is a browser-based, online, turn-based artillery game with cats. Players pick a
+Pawtillery is a browser-based, online, turn-based artillery game set in a garden and a kitchen. Players pick a
 nickname, meet in a lobby, form teams in a room (1v1 up to 4v4) and take turns lobbing shots
-across destructible maps from cardboard tanks, yarn launchers and other cat-made contraptions,
+across destructible maps as a vegetable (an avocado, tomato, corn cob or golden mushroom) riding crate tanks, pod launchers, salad slingers and other kitchen-and-garden contraptions,
 judging angle and power against the wind and managing turn order through a delay system. It is
-an original game: its name, cats, vehicles, art, maps and sounds are our own. It runs on desktop
+an original game: its name, vegetable characters, vehicles, art, maps and sounds are our own. It runs on desktop
 and phone browsers.
 
 ## Requirements
@@ -24,7 +24,9 @@ To try accounts locally without Google, start the server with the dev sign-in pr
 `GAME_DEV_AUTH=1 npm run dev`. The nickname screen then has a **Dev sign-in** field that signs
 you in as whatever user id you type. It is for local development only, and the server refuses
 to start with it when `NODE_ENV=production`. Local accounts go to `./data/game.db`
-(gitignored).
+(gitignored). The vegetable re-theme starts a fresh database: if the data directory still holds
+the old `pawtillery.db`, the server logs one line about it and leaves it untouched, and accounts
+start over in `game.db`.
 
 The dev server also serves the art kit gallery at http://localhost:5173/art.html. The
 production build leaves it out.
@@ -182,7 +184,7 @@ shared/   game rules used by both sides: maps, terrain, physics, shots, turns, p
 server/   authoritative Node + Socket.IO server: sessions, lobby, rooms, match runner, static hosting
   src/db/           SQLite: migrations and the store (accounts, identities, sessions, stats, history)
   src/auth/         /auth routes: Google OAuth with PKCE, the dev provider, cookies, /auth/me
-  src/accounts.ts   account events on the socket: signup, rename, look, delete, profile, leaderboard
+  src/accounts.ts   account events on the socket: signup, rename, character, delete, profile, leaderboard
   src/rewards.ts    a finished match's Elo, gold, stats and history, in one transaction
 client/   Vite client: screens (nickname, signup, lobby, room, battle, results), profile and
           leaderboard, battle scene and HUD, controls, art drawn in code (client/src/art,
@@ -194,23 +196,23 @@ docs/     design specs (docs/superpowers/specs/)
 The server is authoritative: clients send intents only, and the server decides damage,
 positions, terrain and turn order.
 
-## Sessions and Change cat
+## Sessions and Change character
 
-Your nickname and cat look are saved in the browser, along with a session token. Reloading or
+Your nickname and character are saved in the browser, along with a session token. Reloading or
 reconnecting within 60 seconds puts you back where you were (lobby, room or match). If the
 server no longer knows the token (it expired, or the server restarted), the nickname screen
-opens filled in with your saved name and look, so you can change them or just press Play.
+opens filled in with your saved name and character, so you can change them or just press Play.
 
-To change your name or look on purpose, press **Change cat** in the lobby's top bar. It ends
+To change your name or character on purpose, press **Change character** in the lobby's top bar. It ends
 your session at once, so your name is free again right away, and returns you to that filled-in
 nickname screen.
 
 ## Phase 2: accounts
 
 **Guests** play exactly as in Phase 1: a nickname, nothing saved on the server. **Signing in
-with Google** (on the nickname screen, or "Save progress" in the lobby) keeps your cat: its
-nickname, look, rating, rank, gold, stats and recent matches, in SQLite. Signing in from a
-guest session keeps that guest's nickname and look when the nickname is free; otherwise, or
+with Google** (on the nickname screen, or "Save progress" in the lobby) keeps your account: its
+nickname, character, rating, rank, gold, stats and recent matches, in SQLite. Signing in from a
+guest session keeps that guest's nickname and character when the nickname is free; otherwise, or
 without a guest, a signup step asks for one. Account nicknames are reserved (guests can't use
 them) and can be changed once every 30 days.
 
@@ -263,14 +265,14 @@ from its own match result, in one SQLite transaction per match.
 fire. 1 / 2 / 3 (or Q / W / E) pick Shot 1, Shot 2 or the Special Shot. Z X C V B N use the
 items in bar order. The mouse wheel zooms and dragging the battlefield pans.
 
-**Phone (landscape only):** drag the yellow aim handle next to your cat to aim. Hold FIRE
+**Phone (landscape only):** drag the yellow aim handle next to your vegetable to aim. Hold FIRE
 (bottom right) to charge and release to shoot. Hold ◀ / ▶ (bottom left) to walk. Tap S1 / S2 /
 SS and the item bar. Drag the battlefield to pan and pinch to zoom.
 
-**Slingshot (mouse or touch):** on your turn, press on your cat and pull back: the shot flies the
-opposite way and a longer pull is more power. Let go to fire, or let go close to the cat to cancel.
-On a phone, where the aim handle overlaps your cat, a press nearer the handle's knob aims and a
-press nearer the middle of your cat pulls.
+**Slingshot (mouse or touch):** on your turn, press on your vegetable and pull back: the shot flies the
+opposite way and a longer pull is more power. Let go to fire, or let go close to it to cancel.
+On a phone, where the aim handle overlaps your vegetable, a press nearer the handle's knob aims and a
+press nearer the middle of your vegetable pulls.
 
 **Power bar (mouse or touch):** drag along the power bar to set the power and let go to fire at
 the current angle; letting go at the empty end cancels.

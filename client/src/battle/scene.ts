@@ -801,7 +801,7 @@ export class BattleScene implements DragFeedback {
         sound.play('hit');
         break;
       case 'death':
-        sound.play('meow');
+        sound.play('squish');
         break;
       case 'bounce':
       case 'heal':
