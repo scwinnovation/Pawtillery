@@ -13,6 +13,7 @@ import {
   type TeamSize,
   type VehicleId,
 } from '@paw/shared';
+import { enabledProviders } from '../account';
 import { muteButton } from '../audio/mute-button';
 import { catPortrait } from '../cat-portrait';
 import { h, openModal, replaceChildren, toast } from '../dom';
@@ -20,6 +21,7 @@ import { ITEM_ICON } from '../items-ui';
 import { errorText, listen, request, type RequestResult } from '../net';
 import { rankBadgeEl } from '../rank-badge';
 import type { AppContext, Screen } from '../router';
+import { saveProgress } from '../save-progress';
 import { scope } from '../scope';
 import { createChatBox } from './chat-box';
 import { nameLink } from './profile';
@@ -73,6 +75,12 @@ export function roomScreen(): Screen {
       const settingsBtn = h('button', {
         type: 'button', class: 'btn btn-blue btn-small', hidden: true, on: { click: () => openSettings() },
       }, '⚙ Settings');
+      // Spec 5.2: a guest can save progress here too, while the room waits (never mid-match).
+      // The account takes this seat in place.
+      const saveBtn: HTMLButtonElement = h('button', {
+        type: 'button', class: 'btn btn-blue btn-small save-progress-btn', hidden: true,
+        on: { click: () => saveProgress(saveBtn, s) },
+      }, 'Save progress ⭐');
       const leaveBtn = h('button', {
         type: 'button', class: 'btn btn-red btn-small',
         on: { click: () => void act(request(ctx.socket, 'room.leave', {})) },
@@ -246,15 +254,19 @@ export function roomScreen(): Screen {
         if (amHost) {
           const waiting = room.members.filter((m) => m.playerId !== room.hostId && !m.ready).length;
           const teamsOk = count('A') >= 1 && count('B') >= 1;
-          // Ranked matches start with even teams only (the server says so too).
+          // Ranked matches start only with every seat signed in and even teams. The server checks
+          // both (and whether each session is still signed in); this just says why up front.
+          const signedInOk = !room.ranked || room.members.every((m) => m.accountId !== undefined && m.rank !== undefined);
           const evenOk = !room.ranked || count('A') === count('B');
           mainBtn.textContent = 'Start!';
           mainBtn.className = 'btn btn-big btn-yellow';
-          mainBtn.disabled = !teamsOk || !evenOk || waiting > 0;
+          mainBtn.disabled = !teamsOk || !signedInOk || !evenOk || waiting > 0;
           mainBtn.onclick = () => void act(request(ctx.socket, 'room.start', {}));
           hint.textContent = !teamsOk
             ? 'Each team needs at least one cat.'
-            : !evenOk
+            : !signedInOk
+              ? 'Ranked matches need every cat signed in.'
+              : !evenOk
               ? 'Ranked matches need even teams.'
               : waiting > 0
               ? `Waiting for ${waiting} cat${waiting > 1 ? 's' : ''} to get ready…`
@@ -282,6 +294,7 @@ export function roomScreen(): Screen {
           room.ranked ? h('span', { class: 'ranked-tag' }, '🏆 Ranked') : null,
           `${sizeLabel(room.teamSize)} · ${mapName(room.mapId)} · ${room.members.length}/${room.teamSize * 2} cats`);
         settingsBtn.hidden = room.hostId !== meId;
+        saveBtn.hidden = ctx.account !== null || enabledProviders().length === 0 || room.status !== 'waiting';
 
         replaceChildren(teamCols, TEAMS.map((t) => {
           const members = room.members.filter((m) => m.team === t);
@@ -302,12 +315,14 @@ export function roomScreen(): Screen {
         myItems = null;
         render();
       })));
+      // app.ts has already taken the new account (its listener comes first).
+      s.add(listen(ctx.socket, 'account.state', s.guard(() => render())));
       s.add(listen(ctx.socket, 'chat.message', s.guard((m) => { if (m.channel === 'room') chat.add(m); })));
 
       root.appendChild(h('main', { class: 'screen room-screen' },
         h('header', { class: 'topbar' },
           h('div', { class: 'room-heading' }, title, meta),
-          h('div', { class: 'topbar-actions' }, settingsBtn, ctx.sound ? muteButton(ctx.sound) : null, leaveBtn)),
+          h('div', { class: 'topbar-actions' }, saveBtn, settingsBtn, ctx.sound ? muteButton(ctx.sound) : null, leaveBtn)),
         h('div', { class: 'room-body' },
           teamCols,
           chat.el,

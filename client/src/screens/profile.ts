@@ -80,6 +80,23 @@ function statsList(stats: AccountStats): HTMLElement {
     entries.map(([label, value]) => h('div', { class: 'profile-stat' }, h('dt', null, label), h('dd', null, value))));
 }
 
+/** Matches played per ride, most played first (ties in the vehicle list's order), zeros left out. */
+export function ridesPlayed(vehicles: AccountStats['vehicles']): Array<[VehicleId, number]> {
+  return VEHICLE_IDS.map((id): [VehicleId, number] => [id, vehicles[id] ?? 0])
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => b[1] - a[1]);
+}
+
+/** The per-ride list (spec 5.6), as compact chips; null before the first match. */
+function ridesList(stats: AccountStats): HTMLElement | null {
+  const rides = ridesPlayed(stats.vehicles);
+  if (rides.length === 0) return null;
+  return h('ul', { class: 'profile-rides', 'aria-label': 'Matches per ride' },
+    rides.map(([id, n]) => h('li', { class: 'profile-ride', title: `${VEHICLES[id].name}: ${n} match${n === 1 ? '' : 'es'}` },
+      h('span', { class: 'ride-name' }, VEHICLES[id].name),
+      h('span', { class: 'ride-count' }, count(n)))));
+}
+
 function historyTable(rows: HistoryRow[], own: boolean): HTMLElement {
   if (rows.length === 0) return h('p', { class: 'empty-note' }, 'No matches yet. Go play one!');
   return h('div', { class: 'table-wrap history-wrap' },
@@ -88,6 +105,7 @@ function historyTable(rows: HistoryRow[], own: boolean): HTMLElement {
         h('th', { scope: 'col' }, 'Date'),
         h('th', { scope: 'col' }, 'Map'),
         h('th', { scope: 'col' }, h('span', { class: 'sr-only' }, 'Ranked')),
+        h('th', { scope: 'col' }, 'Team'),
         h('th', { scope: 'col' }, 'Result'),
         own ? h('th', { scope: 'col', class: 'num' }, 'Δ') : null,
         h('th', { scope: 'col', class: 'num' }, 'Gold'),
@@ -96,6 +114,7 @@ function historyTable(rows: HistoryRow[], own: boolean): HTMLElement {
         h('td', { class: 'history-date' }, shortDate(r.at)),
         h('td', { class: 'history-map' }, MAPS[r.mapId]?.name ?? r.mapId),
         h('td', null, r.ranked ? h('span', { class: 'history-ranked', title: 'Ranked', 'aria-label': 'Ranked' }, '🏆') : null),
+        h('td', null, h('span', { class: `history-team team-${r.team}`, title: `Team ${r.team}`, 'aria-label': `Team ${r.team}` }, r.team)),
         h('td', null, h('span', { class: `history-result ${r.result}`, title: RESULT_WORD[r.result], 'aria-label': RESULT_WORD[r.result] },
           RESULT_LETTER[r.result])),
         own ? h('td', { class: 'num' }, r.ratingDelta !== null && r.ranked ? h('span', { class: `history-delta${r.ratingDelta < 0 ? ' minus' : ''}` }, signed(r.ratingDelta)) : null) : null,
@@ -138,6 +157,7 @@ export function openProfile(ctx: AppContext, accountId: string, onClose?: () => 
             h('span', { class: 'profile-position' }, v.position === null ? 'Unplaced' : `#${v.position} on the ladder`),
             v.isSelf && v.rating !== undefined ? h('span', { class: 'profile-rating' }, `Rating ${v.rating}`) : null))),
       statsList(v.stats),
+      ridesList(v.stats),
       h('h4', { class: 'profile-section' }, 'Recent matches'),
       historyTable(v.history, v.isSelf),
       v.isSelf ? ownActions(v, name) : null);

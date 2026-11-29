@@ -103,6 +103,28 @@ describe('signup step', () => {
     expect(meCalls()).toBe(5);
   });
 
+  test('a rate-limited renewal (429) counts as unanswered: retried, then on reconnect', async () => {
+    const made = account({ nickname: 'Bobcat' });
+    const limited = { status: 429, body: null };
+    const { calls } = stubAuthFetch([pending('google'), limited, limited, signedIn(made)]);
+    const { sock, ctx } = await setup();
+    const meCalls = () => calls.filter((c) => c.url === '/auth/me').length;
+    nameInput().value = 'Bobcat';
+    submit();
+    sock.sent[0]!.ack(null, { ok: true });
+    await flush();
+    sock.sent[1]!.ack(null, { ok: true, value: made });
+    await flush();
+    expect(meCalls()).toBe(3);
+    expect(ctx.router.current).toBe('lobby');
+    sock.fire('connect');
+    await flush();
+    expect(meCalls()).toBe(4); // answered: renewed
+    sock.fire('connect');
+    await flush();
+    expect(meCalls()).toBe(4);
+  });
+
   test('a renewal that answers first time is not repeated on reconnect', async () => {
     const made = account({ nickname: 'Bobcat' });
     const { calls } = stubAuthFetch([pending('google'), signedIn(made)]);

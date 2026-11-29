@@ -221,3 +221,60 @@ describe('app: rewards and account deletion', () => {
     expect(document.querySelector<HTMLElement>('.takeover')!.hidden).toBe(false);
   });
 });
+
+describe('app: signed out by the server', () => {
+  test('session.revoked then the drop: a "signed out" notice and the nickname screen, not the takeover overlay', async () => {
+    const a = account();
+    saveToken('tok-1');
+    const { sock, ctx, root } = await boot(a);
+    saveProfile({ nickname: 'Mochi', look: { coat: 'tuxedo', scarf: 'pink' } });
+    sock.fire('session.revoked', { reason: 'signed-out' });
+    sock.fire('disconnect', 'io server disconnect');
+    await flush();
+    expect(document.querySelector<HTMLElement>('.takeover')!.hidden).toBe(true);
+    expect(root.hasAttribute('inert')).toBe(false);
+    expect(toastText()).toBe('You were signed out');
+    expect(ctx.router.current).toBe('nickname');
+    expect(ctx.account).toBeNull();
+    expect(ctx.me).toBeNull();
+    // The account's session token and its reserved name go; the look stays for the guest form.
+    expect(loadToken()).toBeNull();
+    expect(loadProfile()).toEqual({ nickname: '', look: { coat: 'tuxedo', scarf: 'pink' } });
+    expect(document.querySelector<HTMLInputElement>('#nickname')!.value).toBe('');
+    // A fresh socket for the next hello, which the player starts from the form.
+    expect(sock.connectCalls).toBe(1);
+    sock.fire('connect');
+    await flush();
+    expect(sock.sent.filter((x) => x.event === 'hello')).toHaveLength(0);
+  });
+
+  test('a takeover after a revoke and reconnect still shows the takeover overlay', async () => {
+    const { sock, root } = await boot(account());
+    sock.fire('session.revoked', { reason: 'signed-out' });
+    sock.fire('disconnect', 'io server disconnect');
+    sock.fire('connect');
+    await flush();
+    sock.fire('disconnect', 'io server disconnect');
+    expect(document.querySelector<HTMLElement>('.takeover')!.hidden).toBe(false);
+    expect(root.hasAttribute('inert')).toBe(true);
+  });
+
+  test('a revoke heard on a socket that then reconnects by itself is forgotten: a later drop is a takeover', async () => {
+    const { sock } = await boot(account());
+    sock.fire('session.revoked', { reason: 'signed-out' });
+    // A refused hello answers with its own reconnect (helloFailed), not a server drop.
+    sock.fire('disconnect', 'io client disconnect');
+    sock.fire('connect');
+    await flush();
+    sock.fire('disconnect', 'io server disconnect');
+    expect(document.querySelector<HTMLElement>('.takeover')!.hidden).toBe(false);
+  });
+
+  test('a genuine takeover (no session.revoked) shows the overlay', async () => {
+    const { sock, ctx } = await boot(account());
+    sock.fire('disconnect', 'io server disconnect');
+    expect(document.querySelector<HTMLElement>('.takeover')!.hidden).toBe(false);
+    expect(ctx.router.current).toBe('lobby');
+    expect(toastText()).not.toBe('You were signed out');
+  });
+});

@@ -61,9 +61,10 @@ describe('account.ts', () => {
   });
 
   test('fetchMe treats an unexpected answer as a failure', async () => {
-    stubAuthFetch([{ status: 500, body: {} }, { status: 200, body: { providers: 'google' } }]);
+    stubAuthFetch([{ status: 500, body: {} }, { status: 200, body: { providers: 'google' } }, { status: 429, body: null }]);
     expect(await fetchMe()).toBeNull();
     expect(await fetchMe()).toBeNull();
+    expect(await fetchMe()).toBeNull(); // rate-limited: couldn't be asked, like a network failure
   });
 
   test('startSignIn POSTs a same-origin form with the guest token in its body, never in the URL', () => {

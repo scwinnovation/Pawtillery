@@ -48,6 +48,8 @@ export async function createApp(
   let ended = false;
   /** We asked the server to end our session, so its disconnect is expected (not a takeover). */
   let ending = false;
+  /** The server said this socket's sign-in is gone (`session.revoked`): its drop is a sign-out, not a takeover. */
+  let revoked = false;
 
   /** The account changed: keep our own profile (nickname, look, rank) in step with it. */
   const setAccount = (a: AccountSummary) => {
@@ -112,6 +114,18 @@ export async function createApp(
       }
     })().finally(() => { renewing = null; });
     return renewing;
+  };
+
+  /**
+   * Signed out from elsewhere (another tab, an expired session, a switch to another account): the
+   * account's session token and its reserved nickname are no use to a guest. Keep the look.
+   */
+  const signedOutByServer = () => {
+    saveToken(null);
+    const saved = loadProfile();
+    if (saved) saveProfile({ nickname: '', look: saved.look });
+    toNickname({ noResume: true });
+    toast('You were signed out');
   };
 
   ctx.signOut = async () => {
@@ -202,6 +216,11 @@ export async function createApp(
 
   listen(socket, 'account.state', (a) => setAccount(a));
 
+  // Always followed by the server dropping this socket (see the disconnect handler).
+  listen(socket, 'session.revoked', () => {
+    revoked = true;
+  });
+
   listen(socket, 'lobby.state', (s) => {
     ctx.lobby = s;
   });
@@ -256,8 +275,9 @@ export async function createApp(
 
   // Connection banner and automatic session resume after a dropped connection.
   const banner = h('div', { class: 'net-banner', role: 'status', hidden: true }, 'Reconnecting…');
-  // The server only drops a socket itself when the same session says hello elsewhere (another
-  // tab or window sharing the token). socket.io won't auto-reconnect then: offer to take it back.
+  // Besides our own session.end and a revoked sign-in (`session.revoked` first), the server only
+  // drops a socket when the same session says hello elsewhere (another tab or window sharing the
+  // token). socket.io won't auto-reconnect then: offer to take it back.
   const playHere = h('button', {
     type: 'button',
     class: 'btn btn-yellow btn-big',
@@ -284,6 +304,13 @@ export async function createApp(
         socket.connect();
         return;
       }
+      if (revoked) {
+        // Signed out elsewhere: back to the nickname form on a fresh socket (no cookie session now).
+        revoked = false;
+        signedOutByServer();
+        socket.connect();
+        return;
+      }
       showTakeover(true);
     } else if (reason !== 'io client disconnect') {
       // (A client disconnect is our own `reconnect()`, back in a moment.)
@@ -292,6 +319,8 @@ export async function createApp(
   });
   socket.on('connect_error', () => { banner.hidden = false; });
   socket.on('connect', () => {
+    // A new socket: a revoke heard on the old one doesn't explain this one's drops.
+    revoked = false;
     banner.hidden = true;
     showTakeover(false);
     if (cookieStale && ctx.account) void renewCookie(1);

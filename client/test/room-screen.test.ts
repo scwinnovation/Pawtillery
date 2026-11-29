@@ -1,6 +1,8 @@
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { AccountSummary, PlayerProfile, RoomState } from '@paw/shared';
-import { account } from './auth-fetch';
+import { fetchMe } from '../src/account';
+import { saveToken } from '../src/net';
+import { account, signedOut, stubAuthFetch } from './auth-fetch';
 import type { AppContext, Router } from '../src/router';
 import { roomScreen } from '../src/screens/room';
 import { FakeSocket } from './fake-socket';
@@ -158,11 +160,141 @@ describe('ranked rooms', () => {
     expect(openProfile).toHaveBeenCalledWith('acc-1');
   });
 
+  test('ranked Start: disabled with why unless everyone is signed in and the teams are equal', () => {
+    const ready = (room: RoomState): RoomState => ({ ...room, members: room.members.map((m) => ({ ...m, ready: true })) });
+    const startOf = (root: HTMLElement) => ({
+      button: [...root.querySelectorAll<HTMLButtonElement>('.action-bar button')].find((b) => b.textContent === 'Start!')!,
+      hint: root.querySelector('.action-hint')!.textContent,
+    });
+
+    // Everyone signed in, 1 v 1, all ready: Start is on.
+    let { root, ctx, sock } = mountRanked(ready(rankedState({ ranked: true })));
+    expect(startOf(root).button.disabled).toBe(false);
+    startOf(root).button.click();
+    expect(sock.sent[0]).toMatchObject({ event: 'room.start' });
+
+    // A member no longer signed in (no account on their seat): off, and it says why.
+    const guestSeat = ready(rankedState({ ranked: true }));
+    guestSeat.members[0] = { ...guestSeat.members[0]!, accountId: undefined, rank: undefined };
+    ctx.room = guestSeat;
+    sock.fire('room.state', guestSeat);
+    expect(startOf(root).button.disabled).toBe(true);
+    expect(startOf(root).hint).toBe('Ranked matches need every cat signed in.');
+
+    // A seat with an account id but no rank badge doesn't count either.
+    const noBadge = ready(rankedState({ ranked: true }));
+    noBadge.members[0] = { ...noBadge.members[0]!, rank: undefined };
+    ctx.room = noBadge;
+    sock.fire('room.state', noBadge);
+    expect(startOf(root).button.disabled).toBe(true);
+
+    // Uneven teams (2 v 1), everyone signed in: off.
+    document.body.textContent = '';
+    const uneven = ready({ ...rankedState({ ranked: true }), teamSize: 2 });
+    uneven.members.push({ ...structuredClone(uneven.members[0]!), playerId: 'p3', nickname: 'Pudding', accountId: 'acc-3' });
+    ({ root } = mountRanked(uneven));
+    expect(startOf(root).button.disabled).toBe(true);
+    expect(startOf(root).hint).toBe('Ranked matches need even teams.');
+
+    // A casual room doesn't care who is signed in.
+    document.body.textContent = '';
+    const casual = ready(rankedState({ guestTofu: true }));
+    ({ root } = mountRanked(casual));
+    expect(startOf(root).button.disabled).toBe(false);
+  });
+
   test('a ranked room says so in its heading', () => {
     const { root } = mountRanked(rankedState({ ranked: true }));
     expect(root.querySelector('.room-meta')!.textContent).toMatch(/Ranked/);
     document.body.textContent = '';
     const casual = mountRanked(rankedState());
     expect(casual.root.querySelector('.room-meta')!.textContent).not.toMatch(/Ranked/);
+  });
+});
+
+describe('save progress from the room', () => {
+  /** The hidden sign-in forms `startSignIn` submits (jsdom can't navigate, so `submit` is spied). */
+  let submitted: HTMLFormElement[] = [];
+  const fields = (f: HTMLFormElement) => Object.fromEntries(new FormData(f));
+
+  beforeEach(() => {
+    localStorage.clear();
+    saveToken('tok-1');
+    submitted = [];
+    vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(function (this: HTMLFormElement) {
+      submitted.push(this);
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  /** Mounts the room with `providers` enabled (as /auth/me last reported them). */
+  async function mountWith(providers: string[], acct: AccountSummary | null = null, room: RoomState = structuredClone(state)) {
+    stubAuthFetch([signedOut(providers)]);
+    await fetchMe();
+    const sock = new FakeSocket();
+    const root = document.createElement('div');
+    document.body.append(root);
+    const ctx: AppContext = {
+      socket: sock.asSocket(), me: acct ? { ...me, accountId: acct.id, rank: acct.rank } : me, account: acct,
+      router: {} as Router, room, lobby: null, match: null,
+    };
+    roomScreen().mount(root, ctx);
+    const save = () => [...root.querySelectorAll<HTMLButtonElement>('.room-screen header button')].find((b) => b.textContent === 'Save progress ⭐');
+    return { sock, root, ctx, save };
+  }
+
+  test('a guest in a waiting room can save progress: straight to Google with the guest token', async () => {
+    const { save } = await mountWith(['google']);
+    const button = save()!;
+    expect(button).toBeDefined();
+    expect(button.hidden).toBe(false);
+    button.click();
+    expect(submitted).toHaveLength(1);
+    expect(submitted[0]!.getAttribute('action')).toBe('/auth/google/start');
+    expect(submitted[0]!.getAttribute('method')).toBe('post');
+    expect(fields(submitted[0]!)).toEqual({ guest: 'tok-1' });
+    // Pressed once: no second POST.
+    expect(button.disabled).toBe(true);
+    button.click();
+    expect(submitted).toHaveLength(1);
+  });
+
+  test('with dev sign-in enabled too it offers both, each carrying the guest token', async () => {
+    const { save } = await mountWith(['dev', 'google']);
+    save()!.click();
+    const modal = document.querySelector<HTMLElement>('.modal')!;
+    modal.querySelector<HTMLInputElement>('.dev-signin input')!.value = 'bob';
+    modal.querySelector<HTMLButtonElement>('.dev-signin button')!.click();
+    expect(fields(submitted[0]!)).toEqual({ guest: 'tok-1', user: 'bob' });
+  });
+
+  test('hidden once the match is playing, and back when the room waits again', async () => {
+    const { sock, ctx, save } = await mountWith(['google']);
+    ctx.room = { ...structuredClone(state), status: 'playing' };
+    sock.fire('room.state', ctx.room);
+    expect(save()!.hidden).toBe(true);
+    ctx.room = structuredClone(state);
+    sock.fire('room.state', ctx.room);
+    expect(save()!.hidden).toBe(false);
+  });
+
+  test('not offered to a signed-in player, nor when no provider is enabled', async () => {
+    const signed = await mountWith(['google'], account());
+    expect(signed.save()?.hidden ?? true).toBe(true);
+    document.body.textContent = '';
+    const none = await mountWith([]);
+    expect(none.save()?.hidden ?? true).toBe(true);
+  });
+
+  test('goes away when the account arrives (account.state)', async () => {
+    const { sock, ctx, save } = await mountWith(['google']);
+    expect(save()!.hidden).toBe(false);
+    ctx.account = account();
+    sock.fire('account.state', ctx.account);
+    expect(save()!.hidden).toBe(true);
   });
 });

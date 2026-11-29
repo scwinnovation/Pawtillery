@@ -103,6 +103,18 @@ describe('profile modal', () => {
     expect(stat('Favourite ride')).toBe('Yarn Launcher');
   });
 
+  test('matches per ride: display names, most played first, zeros left out', async () => {
+    const { sock, ctx } = setup();
+    openProfile(ctx, 'acc-2');
+    sock.sent[0]!.ack(null, { ok: true, value: view() });
+    await flush();
+    const rides = [...modal().querySelectorAll('.profile-ride')].map((li) => [
+      li.querySelector('.ride-name')!.textContent, li.querySelector('.ride-count')!.textContent,
+    ]);
+    expect(rides).toEqual([['Yarn Launcher', '5'], ['Box Tank', '2'], ['Fishbone Catapult', '1']]);
+    expect(modal().querySelector('.profile-rides')!.getAttribute('aria-label')).toBe('Matches per ride');
+  });
+
   test('a new cat: no win rate and no favourite yet, Unplaced, an empty history note', async () => {
     const { sock, ctx } = setup();
     openProfile(ctx, 'acc-2');
@@ -117,6 +129,8 @@ describe('profile modal', () => {
     expect(m.textContent).toMatch(/No matches yet/);
     const dd = [...m.querySelectorAll('.profile-stat dd')].map((d) => d.textContent);
     expect(dd).toContain('—');
+    // No rides played: no per-ride list at all.
+    expect(m.querySelector('.profile-rides')).toBeNull();
   });
 
   test('history: date, map, ranked tag, result, gold and damage; Δ only on your own', async () => {
@@ -146,6 +160,23 @@ describe('profile modal', () => {
     await flush();
     const deltas = [...modal().querySelectorAll('.history-delta')].map((d) => d.textContent);
     expect(deltas).toEqual(['+20', '−14']);
+  });
+
+  test('history: a Team column tags each match A or B', async () => {
+    const { sock, ctx } = setup();
+    openProfile(ctx, 'acc-2');
+    sock.sent[0]!.ack(null, { ok: true, value: view({ history: [row({ team: 'A' }), row({ team: 'B' })] }) });
+    await flush();
+    const heads = [...modal().querySelectorAll('.history-table thead th')].map((th) => th.textContent);
+    expect(heads).toContain('Team');
+    const tags = [...modal().querySelectorAll<HTMLElement>('.history-row .history-team')];
+    expect(tags.map((t) => t.textContent)).toEqual(['A', 'B']);
+    expect(tags.map((t) => t.className)).toEqual(['history-team team-A', 'history-team team-B']);
+    expect(tags[1]!.getAttribute('aria-label')).toBe('Team B');
+    // In the column under the Team header.
+    const col = heads.indexOf('Team');
+    const cells = [...modal().querySelectorAll('.history-row')].map((tr) => tr.children[col]!.textContent);
+    expect(cells).toEqual(['A', 'B']);
   });
 
   test('names render as text, never markup', async () => {

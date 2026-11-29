@@ -2644,6 +2644,52 @@ button.me-badge:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--i
 .history-result.loss { background: #ffc2c6; }
 .history-result.draw { background: var(--paper-2); }
 
+/* The team a match was played on: a small A/B tag in the team colour. */
+.history-team {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--ink);
+  border-radius: 7px;
+  font-weight: 900;
+}
+.history-team.team-A { background: var(--team-a); }
+.history-team.team-B { background: var(--team-b); }
+
+/* Matches per ride: compact chips that wrap. */
+.profile-rides {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.profile-ride {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px 2px 10px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--white);
+  font-size: 0.85rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.ride-count {
+  min-width: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--paper-2);
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
 .history-delta { color: var(--green-deep); font-weight: 900; }
 .history-delta.minus { color: #c8323e; }
 
@@ -2887,6 +2933,9 @@ button.me-badge:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--i
   .profile-stats { gap: 5px; }
   .profile-stat { padding: 3px 8px; }
   .profile-stat dd { font-size: 0.95rem; }
+  .profile-ride { padding: 1px 3px 1px 8px; font-size: 0.8rem; }
+  .history-table th,
+  .history-table td { padding: 3px 6px; }
   .lb-row { min-height: 40px; padding: 2px 10px; }
 
   /* Battle HUD on phones in landscape: every px of height counts. */

@@ -1,14 +1,14 @@
 import type { AccountSummary, CatLook, RoomSummary } from '@paw/shared';
-import { enabledProviders, holdUntilPageLeaves, startSignIn } from '../account';
+import { enabledProviders } from '../account';
 import { muteButton } from '../audio/mute-button';
 import { catPortrait } from '../cat-portrait';
 import { h, openModal, replaceChildren, toast } from '../dom';
 import { lookPicker } from '../look-picker';
-import { errorText, listen, loadToken, request } from '../net';
+import { errorText, listen, request } from '../net';
 import { rankBadgeEl } from '../rank-badge';
 import type { AppContext, Screen } from '../router';
+import { saveProgress } from '../save-progress';
 import { scope } from '../scope';
-import { signInButtons } from '../sign-in-buttons';
 import { createChatBox } from './chat-box';
 import { openLeaderboard } from './leaderboard';
 import { RANKED_NEEDS_ACCOUNT, createPayload, mapName, roomForm, sizeLabel } from './room-form';
@@ -134,21 +134,6 @@ export function lobbyScreen(): Screen {
         s.add(close);
       };
 
-      /** Sign in, carrying this guest so the new account starts from it (same seat, same name). */
-      const saveProgress = (button: HTMLButtonElement) => {
-        const providers = enabledProviders();
-        if (providers.length === 1 && providers[0] === 'google') {
-          holdUntilPageLeaves(button);
-          return startSignIn('google', loadToken());
-        }
-        const close = openModal('Save your progress', h('div', { class: 'save-progress' },
-          h('p', { class: 'save-progress-note' }, 'Sign in to keep your cat, its name, gold and rank.'),
-          signInButtons(providers, loadToken),
-          h('div', { class: 'form-actions' },
-            h('button', { type: 'button', class: 'btn btn-plain', on: { click: () => close() } }, 'Cancel'))));
-        s.add(close);
-      };
-
       const signOut = async () => {
         if (busy) return;
         busy = true;
@@ -224,7 +209,7 @@ export function lobbyScreen(): Screen {
           a ? rankBadgeEl(a.rank) : null,
           h('span', { class: 'me-name' }, a?.nickname ?? me.nickname)),
           a ? h('span', { class: 'gold', title: 'Gold' }, `🪙 ${a.gold}`) : null,
-          !a && enabledProviders().length > 0 ? small('Save progress ⭐', saveProgress, 'btn-blue') : null,
+          !a && enabledProviders().length > 0 ? small('Save progress ⭐', (button) => saveProgress(button, s), 'btn-blue') : null,
           // Signed in, these fold into the Me menu on narrow screens.
           h('div', { class: `me-actions${a ? ' foldable' : ''}` }, actions.map(([label, run]) => small(label, run))),
           menuButton);
