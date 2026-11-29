@@ -43,7 +43,8 @@ test('two browsers play a 1v1 to the end', async ({ browser }) => {
     { page: host, nickname: 'Mochi', team: 'A' },
     { page: guest, nickname: 'Tofu', team: 'B' },
   ];
-  await playToTheEnd(players);
+  // Each cat's first shot is a slingshot pull and its second a power-bar drag; the rest use the keys.
+  await playToTheEnd(players, ['pull', 'bar']);
 
   // Both browsers end on the results screen with the same winner, one won and one lost.
   const winner = (page: Page) => page.locator('.results-screen .results-winner');

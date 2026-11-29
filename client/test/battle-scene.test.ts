@@ -680,6 +680,34 @@ describe('BattleScene', () => {
       expect(sent('match.fire')).toEqual([]);
     });
 
+    describe('the e2e aim hook', () => {
+      const query = (search: string) => history.replaceState(null, '', `/${search}`);
+      afterEach(() => query(''));
+      const xy = (p: { x: number; y: number }) => `${Math.round(p.x)},${Math.round(p.y)}`;
+
+      test('with ?e2e the canvas carries my body and pivot on screen on my turn, and drops them after', () => {
+        query('?e2e');
+        const { scene, fire } = myTurn();
+        const canvas = document.querySelector('canvas')!;
+        const s = inner(scene).aimScreen(cam(scene))!;
+        expect(canvas.dataset.aimBody).toBe(xy(s.body));
+        expect(canvas.dataset.aimPivot).toBe(xy(s.pivot));
+        // My shot plays: not my turn any more.
+        scene.onShot(fire(50).msg);
+        scene.tick(performance.now() + 16);
+        expect(canvas.dataset.aimBody).toBeUndefined();
+        expect(canvas.dataset.aimPivot).toBeUndefined();
+      });
+
+      test('without ?e2e the canvas carries nothing', () => {
+        const { scene } = myTurn();
+        scene.tick(performance.now() + 16);
+        const canvas = document.querySelector('canvas')!;
+        expect(canvas.dataset.aimBody).toBeUndefined();
+        expect(canvas.dataset.aimPivot).toBeUndefined();
+      });
+    });
+
     test('the handle is drawn only on touch screens', () => {
       const arcs = () => {
         const { scene } = myTurn();

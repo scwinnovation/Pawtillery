@@ -200,6 +200,8 @@ export class BattleScene implements DragFeedback {
   private activeTurn: number | null = null;
   /** The drag readout (band and chip) being shown, until it is cleared or my turn ends. */
   private readout: DragReadout | null = null;
+  /** E2E mode (`?e2e`, the room form's test): the canvas tells the drag tests where my cat is. */
+  private readonly e2e = new URLSearchParams(location.search).has('e2e');
 
   private shot: Running | null = null;
   private shotFrame: PlaybackFrame | null = null;
@@ -428,6 +430,7 @@ export class BattleScene implements DragFeedback {
     this.syncTurn();
     this.updateUnits(now, dt);
     this.updateCamera(dt);
+    if (this.e2e) this.exposeAim();
     this.draw(now);
     if (now - this.hudAt >= HUD_EVERY_MS) {
       this.hudAt = now;
@@ -729,6 +732,22 @@ export class BattleScene implements DragFeedback {
       handle: worldToScreen(cam, w, hgt, { x: pivot.x + d.x * HANDLE_DISTANCE, y: pivot.y + d.y * HANDLE_DISTANCE }),
       body: worldToScreen(cam, w, hgt, { x: u.x, y: u.y + CAT_FOCUS_DY }),
     };
+  }
+
+  /**
+   * E2E only: my unit's body and barrel pivot on screen (`"x,y"`, CSS px, rounded) on the canvas's
+   * `data-aim-body` and `data-aim-pivot`, on my turn; removed otherwise.
+   */
+  private exposeAim(): void {
+    const s = this.aimScreen(this.cam);
+    const d = this.canvas.dataset;
+    if (!s) {
+      delete d.aimBody;
+      delete d.aimPivot;
+      return;
+    }
+    d.aimBody = `${Math.round(s.body.x)},${Math.round(s.body.y)}`;
+    d.aimPivot = `${Math.round(s.pivot.x)},${Math.round(s.pivot.y)}`;
   }
 
   /** My aim guide (and on touch screens the handle) while I may aim. */

@@ -1628,7 +1628,11 @@ select {
   box-shadow: inset 0 3px 0 rgba(0, 0, 0, 0.25);
 }
 
-.hud-power[data-power-bar] { position: relative; }
+/* The bar is a control too: dragging it sets the power (the HUD lets everything else through). */
+.hud-power[data-power-bar] {
+  position: relative;
+  pointer-events: auto;
+}
 
 /* On touch screens the bar's grab area is at least 44 px tall, whatever the track draws. */
 @media (pointer: coarse) {
