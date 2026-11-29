@@ -11,7 +11,7 @@ Players will pick one of several **vegetable characters**. This is a cosmetic ch
 
 The sketches confirmed that the vegetables are as cute and expressive as the cat. The game's existing focus, shout and dizzy faces carry over unchanged, and one shared outfit can fit every shape through a small per-character "fit".
 
-**Success:** a new player sees a bright vegetable world with no cat left in it: characters, vehicles, weapons, ranks, words and sounds. Everything plays exactly as before, and every existing account and stat survives the change.
+**Success:** a new player sees a bright vegetable world with no cat left in it: characters, vehicles, weapons, ranks, words and sounds. Everything plays exactly as before. Accounts start fresh; the owner is the only player.
 
 ## 2. Scope
 
@@ -22,7 +22,14 @@ The sketches confirmed that the vegetables are as cute and expressive as the cat
 2. **Kitchen-and-garden arsenal:** every vehicle, weapon and item gets a new name, id and art. **Mechanics and numbers stay identical.**
 3. **Garden ranks:** new tier names, ids and badge art. The rating thresholds are unchanged.
 4. **Words and sounds:** lettering per weapon family, a death sound in place of the meow, and in-game text.
-5. **A full internal rename** (approach B): ids, types, art modules and tests. One database migration converts stored accounts, stats and match history.
+5. **A full internal rename** (approach B): ids, types, art modules and tests. Stored data is not converted; it is wiped (§4.6). The owner is the only player and will recreate their accounts.
+   - **The invisible plumbing is renamed too** (owner: "wipe the internal names"). It gets neutral names that never need to change again, whatever the final game name turns out to be:
+     - package scope `@paw/*` → `@game/*`, and the root package name → `game`;
+     - environment variables `PAW_*` → `GAME_*` (`GAME_DEV_AUTH`, `GAME_E2E`, `GAME_SERVER_URL`);
+     - the database file `pawtillery.db` → `game.db`;
+     - localStorage keys `pawtillery.*` → `game.*`.
+
+     The GitHub repository's name is the owner's to change and is out of scope.
    - This includes the engine's word for a unit. **"cat" becomes "unit"** everywhere in code and on the wire (builder check; my call, following the owner's choice of approach B: "the code matches the game"). For example: `CatState` → `UnitState`, `catId` → `unitId` on every event and message, `cats` → `units`, `shared/src/cat.ts` → `unit.ts`, and contact kind `'cat'` → `'unit'`.
    - The `WeaponBehavior` kind `'zap'` becomes `'beam'`.
    - This is a purely mechanical rename, done as its own first step before any art. The full unit suite and both e2e specs pass unchanged afterwards, apart from the renamed identifiers. Client and server deploy together, so the protocol needs no compatibility layer.
@@ -34,10 +41,10 @@ The sketches confirmed that the vegetables are as cute and expressive as the cat
 - More characters. The pumpkin is the next candidate, later.
 - Balance changes.
 - Map changes. The three maps (Sunny Isles, Kitchen Counter, Garden Fence) already fit the theme.
-- Renaming invisible plumbing: the `@paw/*` package names, the `PAW_*` environment variables, the `pawtillery.db` filename and the `pawtillery.*` localStorage keys. Renaming these would break deployments and log out every guest, and players never see them.
+- Converting existing data. There are no other players, so a database and browser storage written by the old build are simply discarded (§4.6).
 
 **Anti-goals**
-- **Lost data:** any account, rating, gold, stat or history row lost or garbled by the migration.
+- **Data from the new build corrupted:** accounts created after the switch must keep rating, gold, stats and history exactly as before. The old build's data is intentionally discarded.
 - **Resemblance to existing IP:** nothing may look or sound like existing IP.
   - **Plants vs. Zombies** (EA/PopCap): don't use or echo these names: Peashooter, Repeater, Snow Pea, Split Pea, Threepeater, Gatling Pea, Cabbage-pult, Kernel-pult, Melon-pult, Winter Melon, Cob Cannon, Wall-nut, Tall-nut, Potato Mine, Jalapeno, Chomper, Squash, Torchwood, Kabloom. Our characters ride vehicles; they are not turrets planted in lanes.
   - **No red-cap white-spot mushroom** (Nintendo's Super Mushroom).
@@ -48,7 +55,7 @@ The sketches confirmed that the vegetables are as cute and expressive as the cat
 ## 3. Approaches considered
 
 - **A. Re-skin only.** New names and art, but internal ids keep the cat words. Fastest, but the code would permanently say "orange coat" for a tomato, and the outfit shop would build on that.
-- **B. Full rename (chosen by the owner).** New ids everywhere, plus one migration for stored data. The game hasn't launched, so this is the cheapest the rename will ever be.
+- **B. Full rename (chosen by the owner).** New ids everywhere. The owner then chose to start the data fresh instead of converting it (§4.6). The game hasn't launched, so this is the cheapest the rename will ever be.
 - **C. Rename only the characters.** A new `character` field, but vehicles, weapons and ranks keep cat ids. This mixes vocabularies.
 
 ## 4. Design
@@ -64,22 +71,14 @@ export const CHARACTERS: readonly CharacterId[] = ['avocado', 'tomato', 'corn', 
 
 **The scarf is dropped.** Vegetables have no necks, and outfits will provide the personal touch later.
 
-**Defaults:**
-- A new player's default character is random. Today every guest starts as the same orange cat, so look collisions in matches are common.
-- The look picker on the nickname, signup and profile screens shows the four characters as large portraits, with names.
+**Players choose their character** (owner's decision):
+- The first-time screen (nickname for guests, signup for accounts) shows the four characters as large portraits with their names. **Nothing is pre-selected.** The Play / Create button stays disabled, with the hint "Pick your character", until one is chosen.
+- A returning player's saved choice is pre-selected.
+- The character can be changed later wherever the look can be changed today: lobby and profile, but not during a match.
 
-**Converting saved looks:**
-
-| Coat | Becomes |
-|---|---|
-| orange | tomato |
-| tuxedo | avocado |
-| cream | corn |
-| grey | mushroom |
-
+**Validation:**
 - `isValidLook` accepts only the new shape.
-- The server answers an old-shape look from a stale client with the existing look error.
-- The client converts a stored guest profile in the old shape on load, using the same table.
+- The server answers anything else with the existing look error.
 
 ### 4.2 Names and ids
 
@@ -112,7 +111,7 @@ The internal id is the kebab-case form of the display name, for example `crate-t
 | Big Cat | **Prize Pumpkin** | 1700 |
 | Lion Heart | **Golden Harvest** | 1900 |
 
-**Data:** ranks are computed from the rating and never stored, so they need no migration.
+**Data:** ranks are computed from the rating and never stored, so they need no data change.
 
 **Naming:** the display names above are the builder's starting set. The owner may rename any of them later; that is a one-line data change.
 
@@ -169,16 +168,28 @@ interface FitSpec { hatAnchor: Vec2; hatScale: number; hatTilt: number; keepVisi
 - **`GAME_NAME`:** every visible "Pawtillery" reads `GAME_NAME` from one shared constant. That covers the logo, the page `<title>` and in-game strings.
 - **Item and help texts and the README** are updated.
 
-### 4.6 Migration (database migration 3, in the existing append-only system)
+### 4.6 Data: start fresh (owner's decision; no conversion)
 
-1. **Accounts:**
-   - Add `character TEXT NOT NULL DEFAULT 'avocado'`.
-   - Fill it from `coat` using the §4.1 table.
-   - Drop `coat` and `scarf`. That needs a table rebuild, using the existing migration pattern with FKs off and then `foreign_key_check`.
-2. **`accounts.stats`** is JSON: rename the keys in `vehicles` by the vehicle map, and add any missing keys at 0.
-3. **`match_history.vehicle`:** map each value by the vehicle map.
-4. **One transaction:** the whole migration commits together or not at all.
-5. **Test:** seed a database at migration 2 with every coat, every vehicle and history rows, then migrate. Every row must map correctly, ratings, gold and counts must be unchanged, and nothing may be lost.
+**The schema:**
+- The migration list is squashed into a single new **migration 1** that creates the final schema directly.
+- `accounts` gets a `character` column and no `coat` or `scarf`.
+- The ladder index is included.
+- `stats.vehicles` uses the new vehicle ids, and so does `match_history.vehicle`.
+- The append-only rule applies again from this new baseline.
+
+**Old databases:**
+- A database file from the old build is `pawtillery.db` in the same data directory, and it is never opened: the new file is `game.db`.
+- At startup, if `pawtillery.db` exists, the server logs one line saying it is from an old build and can be deleted. It does not delete it.
+
+**Old browser storage:**
+- `pawtillery.*` localStorage keys are ignored, because the new keys are `game.*`.
+- The client removes the old keys once at startup.
+
+**Tests:**
+- The old migration tests are replaced by a schema test, which checks a fresh database has the expected tables, columns and index.
+- The store tests run against the new schema.
+
+**Docs:** the README's backup and data notes are updated for the new filename.
 
 ### 4.7 Effect on the combat-feel work
 
@@ -197,20 +208,22 @@ The owner's pending checkpoint feedback on the impact look (flash size, fireball
 
 - **Art:** the exact shapes and colours of the vehicles and projectiles, within the themes above and the anti-goals.
 - **Words:** the lettering list for each family.
-- **Defaults:** how the random default character is chosen and stored. It should be stable for a guest across reloads.
 - **Fit values:** the exact numbers, measured as the sketch did.
 - **Sketch files:** whether to delete the throwaway `client/veg-sketch*.html` and `.ts` files once their designs have moved into the art kit. They are never committed.
 
 ## 6. Testing and acceptance
 
 **Unit tests**
-- The look: validation, the old-to-new conversion table, and a random default.
+- The look: validation, and that the first-time screen can't continue until a character is picked.
 - The fit-spec non-overlap check for each character.
 - Every character, expression and vehicle draws without throwing.
 - The new ids are consistent: `weaponInfo` covers all 18, and `WORDS` and `FAMILY_FX` cover all 6 vehicles.
-- The migration test from §4.6.
+- The schema test from §4.6.
 
-**Ids are fully replaced:** a grep for every old id and display name in `client/`, `shared/` and `server/` (code and tests) finds nothing. The only exceptions are the migration's conversion tables and its test.
+**Ids are fully replaced:** a grep for every old id, display name, `cat`/`Cat` entity name, `@paw/`, `PAW_` and `pawtillery` in `client/`, `shared/`, `server/` and `e2e/` (code and tests) finds nothing. The only exceptions are:
+- the old-database log line and the old-localStorage cleanup;
+- `GAME_NAME`'s placeholder value;
+- the docs.
 
 **E2E:** both specs pass. Their helpers reference vehicle and character names, so update those.
 
