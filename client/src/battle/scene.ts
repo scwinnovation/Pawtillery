@@ -141,16 +141,19 @@ const CHIP_H = 26;
 const CHIP_PAD_X = 10;
 
 /**
- * The readout chip's rect (screen px): centred 48 px above the pointer and, for a pull, 48 px
- * toward the unit's body; clamped so the whole chip lies inside the view with an 8 px margin.
+ * The readout chip's rect (screen px), clamped so the whole chip lies inside the view with an 8 px
+ * margin. A pull's chip is centred 48 px above the pointer and 48 px toward the unit's body. A bar
+ * chip follows the pointer's x and sits 8 px above `hudTop`, the top of the HUD's centre column
+ * (the item bar over the power bar), so no item button covers it; without one, 48 px above the
+ * pointer.
  */
 export function chipRect(
-  r: DragReadout, body: Vec2, textW: number, viewW: number, viewH: number,
+  r: DragReadout, body: Vec2, textW: number, viewW: number, viewH: number, hudTop: number | null = null,
 ): { x: number; y: number; w: number; h: number } {
   const w = textW + CHIP_PAD_X * 2;
   const dx = r.kind === 'pull' ? Math.sign(body.x - r.pointer.x) * CHIP_OFFSET : 0;
   const cx = r.pointer.x + dx;
-  const cy = r.pointer.y - CHIP_OFFSET;
+  const cy = r.kind === 'bar' && hudTop !== null ? hudTop - CHIP_MARGIN - CHIP_H / 2 : r.pointer.y - CHIP_OFFSET;
   const maxX = Math.max(CHIP_MARGIN, viewW - CHIP_MARGIN - w);
   const maxY = Math.max(CHIP_MARGIN, viewH - CHIP_MARGIN - CHIP_H);
   return {
@@ -304,6 +307,10 @@ export class BattleScene implements DragFeedback {
     this.drag = new DirectDrag(this.controls, this.feedback, getAim, this.perfNow);
     this.s.add(installKeyboard(this.controls, window, this.drag));
     this.s.add(installTouch(this.controls, this.canvas, this.hud.el, getAim, this.drag));
+    this.s.on(window, 'blur', () => this.dropDrag());
+    this.s.on(document, 'visibilitychange', () => {
+      if (document.hidden) this.dropDrag();
+    });
 
     this.resize();
     this.s.on(window, 'resize', () => this.resize());
@@ -661,6 +668,15 @@ export class BattleScene implements DragFeedback {
     else this.predictor.end();
   }
 
+  /**
+   * Focus lost or the tab hidden: any drag (a touch pull or bar drag too, not just the mouse's)
+   * ends without firing. The controller still holding the pointer finds it gone, as after the
+   * turn ending above.
+   */
+  private dropDrag(): void {
+    this.drag.cancel();
+  }
+
   /** My unit follows the prediction; once a walk has stopped it eases onto the server's word. */
   private updatePrediction(now: number, dt: number): void {
     const p = this.predictor;
@@ -777,9 +793,14 @@ export class BattleScene implements DragFeedback {
       g.strokeStyle = READOUT_COLOR;
       g.stroke();
     }
-    const text = `${r.angle}° · ${r.power}`;
+    // The bar leaves the aim to ↑ ↓ (or the handle): show it live, not as of the last move.
+    const angle = r.kind === 'bar' ? Math.round(this.myAim()?.angle ?? r.angle) : r.angle;
+    const text = `${angle}° · ${r.power}`;
     g.font = `800 14px ${FONT}`;
-    const c = chipRect(r, s.body, g.measureText(text).width, this.viewW, this.viewH);
+    const hudTop = r.kind === 'bar'
+      ? this.hud.center.getBoundingClientRect().top - this.canvas.getBoundingClientRect().top
+      : null;
+    const c = chipRect(r, s.body, g.measureText(text).width, this.viewW, this.viewH, hudTop);
     g.beginPath();
     g.roundRect(c.x, c.y, c.w, c.h, 12);
     g.fillStyle = 'rgba(29, 26, 46, 0.85)';

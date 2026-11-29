@@ -65,6 +65,8 @@ export class Hud {
   readonly chatSlot: HTMLElement;
   readonly slotButtons: Record<ShotSlot, HTMLButtonElement>;
   readonly itemBar: HTMLElement;
+  /** Bottom middle: the item bar over the dash (angle, power bar, gauges). */
+  readonly center: HTMLElement;
   readonly fireButton: HTMLButtonElement;
   /** Shown while the camera is in free look; the scene wires it. */
   readonly recenterButton: HTMLButtonElement;
@@ -154,6 +156,18 @@ export class Hud {
     this.sdBanner.addEventListener('animationend', () => { this.sdBanner.hidden = true; });
     this.calloutEl = h('div', { class: 'hud-callout', role: 'status', 'aria-live': 'polite' });
 
+    this.center = h('div', { class: 'hud-center' },
+      h('div', { class: 'hud-items-row' }, this.itemBar, this.itemUsedEl),
+      h('div', { class: 'hud-dash' },
+        h('div', { class: 'hud-angle', 'aria-label': 'Angle' }, h('span', { class: 'hud-angle-icon', 'aria-hidden': 'true' }, '∠'), this.angleValue),
+        h('div', { class: 'hud-meters' },
+          h('div', { class: 'hud-power', role: 'meter', 'aria-label': 'Power', dataset: { powerBar: '' } },
+            h('span', { class: 'hud-power-track' }, this.powerFill, this.powerLast)),
+          h('div', { class: 'hud-gauges' },
+            h('div', { class: 'hud-gauge hud-move' },
+              h('span', { class: 'hud-gauge-label' }, 'Move'), h('span', { class: 'hud-gauge-track' }, this.moveFill)),
+            this.ssGauge))));
+
     this.el = h('div', { class: 'hud' },
       h('div', { class: 'hud-top' },
         h('div', { class: 'hud-top-left' }, this.windBadge, this.sdBadge, this.chatSlot),
@@ -163,17 +177,7 @@ export class Hud {
       this.calloutEl,
       h('div', { class: 'hud-bottom' },
         this.moveSlot,
-        h('div', { class: 'hud-center' },
-          h('div', { class: 'hud-items-row' }, this.itemBar, this.itemUsedEl),
-          h('div', { class: 'hud-dash' },
-            h('div', { class: 'hud-angle', 'aria-label': 'Angle' }, h('span', { class: 'hud-angle-icon', 'aria-hidden': 'true' }, '∠'), this.angleValue),
-            h('div', { class: 'hud-meters' },
-              h('div', { class: 'hud-power', role: 'meter', 'aria-label': 'Power', dataset: { powerBar: '' } },
-                h('span', { class: 'hud-power-track' }, this.powerFill, this.powerLast)),
-              h('div', { class: 'hud-gauges' },
-                h('div', { class: 'hud-gauge hud-move' },
-                  h('span', { class: 'hud-gauge-label' }, 'Move'), h('span', { class: 'hud-gauge-track' }, this.moveFill)),
-                this.ssGauge)))),
+        this.center,
         h('div', { class: 'hud-shots' },
           h('div', { class: 'hud-slots', role: 'group', 'aria-label': 'Shot' }, SLOTS.map((s) => this.slotButtons[s])),
           this.fireSlot)));

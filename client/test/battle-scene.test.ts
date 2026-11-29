@@ -54,7 +54,11 @@ beforeEach(() => {
   cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
 });
 
+/** Every scene a test builds: disposed after it, so no listeners or timers leak into the next. */
+const scenes: BattleScene[] = [];
+
 afterEach(() => {
+  for (const scene of scenes.splice(0)) scene.dispose();
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -74,6 +78,7 @@ function setup(
     socket: sock.asSocket(), me: profile, account: null, router: {} as Router, room: null, lobby: null, match: null, sound: opts.sound,
   };
   const scene = new BattleScene(root, ctx, snapshot ?? match.snapshot(), Date.now(), opts);
+  scenes.push(scene);
   /** Fires for whoever's turn it is, as the server would broadcast it. */
   const fire = (power: number, intoTurnMs = 0): { msg: MatchShotMessage; end: TurnEnd } => {
     const before = match.snapshot();
@@ -591,10 +596,29 @@ describe('BattleScene', () => {
       aimScreen(c: Camera): { pivot: { x: number; y: number }; handle: { x: number; y: number }; body: { x: number; y: number } } | null;
       mine(): { x: number; y: number };
       drag: { kind: 'pull' | 'bar' | null };
+      controls: { holdCancel(): void; setAngle(deg: number): void; aim(): { angle: number; min: number; max: number } | null };
       readout: unknown;
       viewW: number;
       viewH: number;
     };
+    /**
+     * The scene's canvas context from now on: the texts it draws, and `chip(text)`, the rounded
+     * rect (x, y, w, h) drawn last before that text (the readout chip's box).
+     */
+    const drawn = () => {
+      const ctx = vi.mocked(HTMLCanvasElement.prototype.getContext).mock.results.at(-1)!.value as Record<string, unknown>;
+      const texts: string[] = [];
+      const log: Array<string | number[]> = [];
+      ctx.fillText = (t: string) => { texts.push(t); log.push(t); };
+      ctx.roundRect = (...a: number[]) => { log.push(a); };
+      const chip = (text: string) => {
+        const i = log.indexOf(text);
+        return log.slice(0, i).reverse().find((x): x is number[] => Array.isArray(x))!;
+      };
+      return { texts, chip };
+    };
+    const rect = (left: number, top: number, width: number, height: number) =>
+      ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
     const inner = (scene: BattleScene) => scene as unknown as Internals;
     /** Plays as whoever has the first turn, with that turn running. */
     const myTurn = () => {
@@ -641,6 +665,77 @@ describe('BattleScene', () => {
       const bar = chipRect({ kind: 'bar', pointer: { x: 200, y: 200 }, angle: 1, power: 1 }, { x: 300, y: 100 }, 40, 800, 600);
       expect(bar.x + bar.w / 2).toBeCloseTo(200);
     });
+
+    test('a bar chip sits above the HUD centre column, whatever the pointer', () => {
+      for (const pointer of [{ x: 200, y: 610 }, { x: 200, y: 300 }, { x: 840, y: 380 }]) {
+        const c = chipRect({ kind: 'bar', pointer, angle: 45, power: 9 }, { x: 0, y: 0 }, 40, 844, 390, 282);
+        expect(c.y + c.h).toBeLessThanOrEqual(282 - 8);
+        expect(c.x).toBeGreaterThanOrEqual(8);
+        expect(c.x + c.w).toBeLessThanOrEqual(844 - 8);
+      }
+      // The x follows the pointer.
+      const c = chipRect({ kind: 'bar', pointer: { x: 300, y: 300 }, angle: 45, power: 9 }, { x: 0, y: 0 }, 40, 844, 390, 282);
+      expect(c.x + c.w / 2).toBeCloseTo(300);
+    });
+
+    test('the scene draws the bar chip above the HUD centre column (items and bar)', () => {
+      const { scene, root } = myTurn();
+      vi.spyOn(root.querySelector('.hud-center')!, 'getBoundingClientRect').mockReturnValue(rect(300, 600, 420, 160));
+      const { texts, chip: chipOf } = drawn();
+      scene.show({ kind: 'bar', pointer: { x: 400, y: 700 }, angle: 45, power: 30 });
+      scene.tick(performance.now());
+      const text = texts.find((t) => t.endsWith(' · 30'))!;
+      expect(text).toBeDefined();
+      const chip = chipOf(text);
+      expect(chip[1]! + chip[3]!).toBeLessThanOrEqual(600 - 8);
+      expect(chip[0]! + chip[2]! / 2).toBeCloseTo(400);
+    });
+
+    test('the bar chip shows the live angle when ↑ ↓ aim during the drag', () => {
+      const { scene, root } = myTurn();
+      const bar = root.querySelector<HTMLElement>('[data-power-bar]')!;
+      vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue(rect(100, 700, 200, 10));
+      bar.dispatchEvent(pointer('pointerdown', { x: 150, y: 705, id: 5 }));
+      bar.dispatchEvent(pointer('pointermove', { x: 200, y: 705, id: 5 }));
+      expect(inner(scene).drag.kind).toBe('bar');
+      const controls = inner(scene).controls;
+      const aim = controls.aim()!;
+      const next = aim.angle + (aim.angle + 10 <= aim.max ? 10 : -10);
+      controls.setAngle(next);
+      const { texts } = drawn();
+      scene.tick(performance.now());
+      expect(texts).toContain(`${next}° · 50`);
+      bar.dispatchEvent(pointer('pointercancel', { x: 200, y: 705, id: 5 }));
+    });
+
+    for (const how of ['window blur', 'hiding the tab'] as const) {
+      test(`${how} cancels a touch pull: no shot on the later release, the readout cleared`, () => {
+        const { scene, sent } = myTurn();
+        const holdCancel = vi.spyOn(inner(scene).controls, 'holdCancel');
+        const s = inner(scene).aimScreen(cam(scene))!;
+        const canvas = document.querySelector('canvas')!;
+        canvas.dispatchEvent(pointer('pointerdown', { x: s.body.x, y: s.body.y }));
+        canvas.dispatchEvent(pointer('pointermove', { x: s.pivot.x - 100, y: s.pivot.y + 60 }));
+        expect(inner(scene).drag.kind).toBe('pull');
+        expect(inner(scene).readout).not.toBeNull();
+        if (how === 'window blur') window.dispatchEvent(new Event('blur'));
+        else {
+          Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+          try {
+            document.dispatchEvent(new Event('visibilitychange'));
+          } finally {
+            delete (document as { hidden?: boolean }).hidden;
+          }
+        }
+        expect(holdCancel).toHaveBeenCalledTimes(1);
+        expect(inner(scene).drag.kind).toBeNull();
+        expect(inner(scene).readout).toBeNull();
+        vi.advanceTimersByTime(200);
+        canvas.dispatchEvent(pointer('pointerup', { x: s.pivot.x - 100, y: s.pivot.y + 60 }));
+        expect(sent('match.fire')).toEqual([]);
+        expect(holdCancel).toHaveBeenCalledTimes(1);
+      });
+    }
 
     test('a pull draws its band and the chip text; clears when my turn ends', () => {
       const { scene, fire } = myTurn();
