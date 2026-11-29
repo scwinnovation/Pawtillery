@@ -52,7 +52,7 @@ afterEach(() => {
 
 const BADGES: [string, RankBadge][] = [
   ...RANK_TIERS.map((t): [string, RankBadge] => [t.name, { tier: t.id, unranked: false }]),
-  ['Unranked', { tier: 'tomcat', unranked: true }],
+  ['Unranked', { tier: 'sapling', unranked: true }],
 ];
 
 describe('drawRankBadge', () => {
@@ -109,7 +109,7 @@ describe('drawRankBadge', () => {
         c.calls.push('stroke');
         if (c.props.strokeStyle === OUTLINE) outlines.push(c.props.lineWidth as number);
       };
-      drawRankBadge(c.ctx, { tier: 'kitten', unranked: false }, 10, 10, 20);
+      drawRankBadge(c.ctx, { tier: 'seed', unranked: false }, 10, 10, 20);
       // Badge units are 1/100 of the size: the outer outline is the snapped width in those units.
       expect(outlines.some((w) => Math.abs(w * 0.2 - outlineWidth(20, scale)) < 1e-9)).toBe(true);
     }
@@ -139,21 +139,21 @@ describe('rankBadgeCanvas', () => {
   test('is a labelled, DPR-sized canvas (DPR capped at 2)', () => {
     stubCanvases();
     vi.spyOn(window, 'devicePixelRatio', 'get').mockReturnValue(3);
-    const el = rankBadgeCanvas({ tier: 'night-hunter', unranked: false }, 20);
+    const el = rankBadgeCanvas({ tier: 'harvest', unranked: false }, 20);
     expect(el.tagName).toBe('CANVAS');
     expect(el.width).toBe(40);
     expect(el.height).toBe(40);
     expect(el.style.width).toBe('20px');
     expect(el.style.height).toBe('20px');
     expect(el.getAttribute('role')).toBe('img');
-    expect(el.getAttribute('aria-label')).toBe('Night Hunter');
-    expect(rankBadgeCanvas({ tier: 'night-hunter', unranked: true }, 20).getAttribute('aria-label')).toBe('Unranked');
+    expect(el.getAttribute('aria-label')).toBe('Harvest');
+    expect(rankBadgeCanvas({ tier: 'harvest', unranked: true }, 20).getAttribute('aria-label')).toBe('Unranked');
   });
 
   test('renders each bitmap once and hands out fresh copies of it', () => {
     const made = stubCanvases();
     vi.spyOn(window, 'devicePixelRatio', 'get').mockReturnValue(1);
-    const badge: RankBadge = { tier: 'big-cat', unranked: false };
+    const badge: RankBadge = { tier: 'prize-pumpkin', unranked: false };
     const a = rankBadgeCanvas(badge, 33);
     const b = rankBadgeCanvas(badge, 33);
     expect(a).not.toBe(b);
@@ -188,7 +188,7 @@ describe('rankBadgeCanvas sizes and cache', () => {
 
   test('rounds the size to whole CSS px, so near sizes share one bitmap', () => {
     const { renders } = stubCanvases();
-    const badge: RankBadge = { tier: 'house-cat', unranked: false };
+    const badge: RankBadge = { tier: 'seedling', unranked: false };
     for (const size of [23.6, 24, 24.4]) {
       const el = rankBadgeCanvas(badge, size);
       expect(el.width).toBe(24);
@@ -199,19 +199,19 @@ describe('rankBadgeCanvas sizes and cache', () => {
 
   test.each([0, -5, 0.4, Number.NaN, Number.POSITIVE_INFINITY])('size %s gives an empty labelled canvas, uncached', (size) => {
     const { made } = stubCanvases();
-    const badge: RankBadge = { tier: 'tomcat', unranked: false };
+    const badge: RankBadge = { tier: 'sapling', unranked: false };
     let el!: HTMLCanvasElement;
     expect(() => (el = rankBadgeCanvas(badge, size))).not.toThrow();
     expect(el.width).toBe(0);
     expect(el.height).toBe(0);
     expect(el.getAttribute('role')).toBe('img');
-    expect(el.getAttribute('aria-label')).toBe('Tomcat');
+    expect(el.getAttribute('aria-label')).toBe('Sapling');
     expect(made).toHaveLength(0);
   });
 
   test(`keeps at most BADGE_CACHE_MAX bitmaps, dropping the least recently used`, () => {
     const { renders } = stubCanvases();
-    const badge: RankBadge = { tier: 'lion-heart', unranked: false };
+    const badge: RankBadge = { tier: 'golden-harvest', unranked: false };
     expect(BADGE_CACHE_MAX).toBe(64);
     // Sizes no other test uses, enough to push everything older out.
     for (let size = 200; size < 200 + BADGE_CACHE_MAX; size++) rankBadgeCanvas(badge, size);
@@ -231,17 +231,17 @@ describe('rankBadgeEl', () => {
   test('wraps the 20 px badge canvas in a span; the canvas has the tier name as its tooltip', async () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => mockContext().ctx as never);
     const { rankBadgeEl } = await import('../src/rank-badge');
-    const el = rankBadgeEl({ tier: 'prowler', unranked: false });
+    const el = rankBadgeEl({ tier: 'bloom', unranked: false });
     expect(el.tagName).toBe('SPAN');
     expect(el.classList.contains('rank-badge')).toBe(true);
     // The title sits on the labelled canvas, not the wrapper, so the name isn't announced twice.
     expect(el.hasAttribute('title')).toBe(false);
     const canvas = el.querySelector('canvas')!;
-    expect(canvas.title).toBe('Prowler');
+    expect(canvas.title).toBe('Bloom');
     expect(canvas.style.width).toBe('20px');
-    expect(canvas.getAttribute('aria-label')).toBe('Prowler');
+    expect(canvas.getAttribute('aria-label')).toBe('Bloom');
 
-    const unranked = rankBadgeEl({ tier: 'prowler', unranked: true });
+    const unranked = rankBadgeEl({ tier: 'bloom', unranked: true });
     expect(unranked.classList.contains('unranked')).toBe(true);
     expect(unranked.querySelector('canvas')!.title).toMatch(/^Unranked: play 5 ranked matches/);
     expect(unranked.querySelector('canvas')!.getAttribute('aria-label')).toBe('Unranked');

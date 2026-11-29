@@ -6,7 +6,7 @@
  *   slow-motion and hit-stops in it: the lab's clock is held and stepped by hand at 60 fps;
  * - frames/<shot>-<size>-NN.png: those frames at full size;
  * - video-<shot>-<size>.webm: the same shot recorded live at 1×.
- * The shots: Cannonball (Box Tank S1), Mega Box (Box Tank SS) and a release (Box Tank S1 after a
+ * The shots: Cabbage (Crate Tank S1), Mega Melon (Crate Tank SS) and a release (Crate Tank S1 after a
  * 1 s charge).
  *
  * Usage: npx tsx e2e/fx-capture.ts <outDir>
@@ -53,9 +53,9 @@ const SIZES: Record<'desktop' | 'phone', BrowserContextOptions> = {
 
 interface Shot { name: string; title: string; query: string; slot: 's1' | 'ss'; charge: boolean }
 const SHOTS: Shot[] = [
-  { name: 'cannonball-s1', title: 'Cannonball (Box Tank S1)', query: 'vehicle=box-tank&slot=s1', slot: 's1', charge: false },
-  { name: 'megabox-ss', title: 'Mega Box (Box Tank SS)', query: 'vehicle=box-tank&slot=ss', slot: 'ss', charge: false },
-  { name: 'release-boxtank-s1', title: 'Release: Box Tank S1 after a 1 s charge', query: 'vehicle=box-tank&slot=s1&charge=1', slot: 's1', charge: true },
+  { name: 'cabbage-s1', title: 'Cabbage (Crate Tank S1)', query: 'vehicle=crate-tank&slot=s1', slot: 's1', charge: false },
+  { name: 'megamelon-ss', title: 'Mega Melon (Crate Tank SS)', query: 'vehicle=crate-tank&slot=ss', slot: 'ss', charge: false },
+  { name: 'release-cratetank-s1', title: 'Release: Crate Tank S1 after a 1 s charge', query: 'vehicle=crate-tank&slot=s1&charge=1', slot: 's1', charge: true },
 ];
 
 const outDir = process.argv[2];

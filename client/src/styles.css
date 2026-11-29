@@ -1094,9 +1094,9 @@ select {
 
 .item-double-shot { --item: var(--pink); }
 .item-teleport { --item: var(--violet); }
-.item-catnip-heal { --item: var(--green); }
+.item-herb-heal { --item: var(--green); }
 .item-team-heal { --item: var(--teal); }
-.item-power-claw { --item: var(--orange); }
+.item-power-spice { --item: var(--orange); }
 .slot.filled { background: var(--item); }
 
 .item-list {

@@ -164,7 +164,7 @@ describe('signup step', () => {
     // room.state arrived after the resume.
     sock.fire('room.state', {
       id: 'r1', name: 'Den', teamSize: 1, mapId: 'random', hostId: 'p1', status: 'waiting', mode: 'teamDeathmatch', ranked: false,
-      members: [{ playerId: 'p1', nickname: 'Tabby', look: guestLook, team: 'A', vehicle: 'box-tank', items: [], ready: false, connected: true }],
+      members: [{ playerId: 'p1', nickname: 'Tabby', look: guestLook, team: 'A', vehicle: 'crate-tank', items: [], ready: false, connected: true }],
     });
     expect(ctx.router.current).toBe('signup');
     sock.sent[2]!.ack(null, { ok: true, value: account({ nickname: 'Tabitha' }) });

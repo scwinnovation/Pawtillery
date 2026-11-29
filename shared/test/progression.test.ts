@@ -15,28 +15,28 @@ describe('rank tiers', () => {
   });
   test('tier table', () => {
     expect(RANK_TIERS.map((t) => t.name)).toEqual([
-      'Kitten', 'Alley Cat', 'House Cat', 'Tomcat', 'Prowler', 'Night Hunter', 'Big Cat', 'Lion Heart',
+      'Seed', 'Sprout', 'Seedling', 'Sapling', 'Bloom', 'Harvest', 'Prize Pumpkin', 'Golden Harvest',
     ]);
     expect(RANK_TIERS.map((t) => t.min)).toEqual([0, 900, 1050, 1200, 1350, 1500, 1700, 1900]);
   });
   test('boundaries', () => {
-    expect(tierFor(0)).toBe('kitten');
-    expect(tierFor(899)).toBe('kitten');
-    expect(tierFor(900)).toBe('alley-cat');
-    expect(tierFor(1049)).toBe('alley-cat');
-    expect(tierFor(1050)).toBe('house-cat');
-    expect(tierFor(1199)).toBe('house-cat');
-    expect(tierFor(1200)).toBe('tomcat');
-    expect(tierFor(1350)).toBe('prowler');
-    expect(tierFor(1500)).toBe('night-hunter');
-    expect(tierFor(1700)).toBe('big-cat');
-    expect(tierFor(1899)).toBe('big-cat');
-    expect(tierFor(1900)).toBe('lion-heart');
-    expect(tierFor(5000)).toBe('lion-heart');
+    expect(tierFor(0)).toBe('seed');
+    expect(tierFor(899)).toBe('seed');
+    expect(tierFor(900)).toBe('sprout');
+    expect(tierFor(1049)).toBe('sprout');
+    expect(tierFor(1050)).toBe('seedling');
+    expect(tierFor(1199)).toBe('seedling');
+    expect(tierFor(1200)).toBe('sapling');
+    expect(tierFor(1350)).toBe('bloom');
+    expect(tierFor(1500)).toBe('harvest');
+    expect(tierFor(1700)).toBe('prize-pumpkin');
+    expect(tierFor(1899)).toBe('prize-pumpkin');
+    expect(tierFor(1900)).toBe('golden-harvest');
+    expect(tierFor(5000)).toBe('golden-harvest');
   });
   test('unranked below 5 games', () => {
-    expect(rankBadge(1000, 4)).toEqual({ tier: 'alley-cat', unranked: true });
-    expect(rankBadge(1000, 5)).toEqual({ tier: 'alley-cat', unranked: false });
+    expect(rankBadge(1000, 4)).toEqual({ tier: 'sprout', unranked: true });
+    expect(rankBadge(1000, 5)).toEqual({ tier: 'sprout', unranked: false });
   });
 });
 

@@ -4,22 +4,22 @@ import { C, COAT_COLORS, SCARF_COLORS, type CatColors } from '../palette';
 import { EAR_TIP_Y, drawCatBack, drawCatHead, drawCatPaws } from '../cat';
 import { circle, ellipse, TAU, withAlpha } from '../draw';
 import { BARREL_LEN, PIVOT, RIG_SCALE, type UnitPose, type VehicleArt } from './rig';
-import { boxTank } from './box-tank';
-import { yarnLauncher } from './yarn-launcher';
-import { fishboneCatapult } from './fishbone-catapult';
-import { laserPointer } from './laser-pointer';
-import { hairballMortar } from './hairball-mortar';
-import { scratchDrill } from './scratch-drill';
+import { crateTank } from './crate-tank';
+import { podLauncher } from './pod-launcher';
+import { saladSlinger } from './salad-slinger';
+import { chiliBlaster } from './chili-blaster';
+import { popcornMortar } from './popcorn-mortar';
+import { rootDrill } from './root-drill';
 
 export type { UnitPose } from './rig';
 
 const VEHICLE_ART: Record<VehicleId, VehicleArt> = {
-  'box-tank': boxTank,
-  'yarn-launcher': yarnLauncher,
-  'fishbone-catapult': fishboneCatapult,
-  'laser-pointer': laserPointer,
-  'hairball-mortar': hairballMortar,
-  'scratch-drill': scratchDrill,
+  'crate-tank': crateTank,
+  'pod-launcher': podLauncher,
+  'salad-slinger': saladSlinger,
+  'chili-blaster': chiliBlaster,
+  'popcorn-mortar': popcornMortar,
+  'root-drill': rootDrill,
 };
 
 type Ctx = CanvasRenderingContext2D;

@@ -31,12 +31,12 @@ import {
 
 /** One-line pitch per vehicle (spec 5.6). */
 export const VEHICLE_BLURB: Record<VehicleId, string> = {
-  'box-tank': 'Balanced — the beginner pick',
-  'yarn-launcher': 'Shots bounce and roll',
-  'fishbone-catapult': 'High arcs, big hits, heavy delay',
-  'laser-pointer': 'Straight shots that ignore wind',
-  'hairball-mortar': 'Splits into a cluster',
-  'scratch-drill': 'Tunnels through ground',
+  'crate-tank': 'Balanced — the beginner pick',
+  'pod-launcher': 'Shots bounce and roll',
+  'salad-slinger': 'High arcs, big hits, heavy delay',
+  'chili-blaster': 'Straight shots that ignore wind',
+  'popcorn-mortar': 'Splits into a cluster',
+  'root-drill': 'Tunnels through ground',
 };
 
 const TEAMS: TeamId[] = ['A', 'B'];

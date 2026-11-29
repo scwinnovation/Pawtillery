@@ -428,14 +428,14 @@ function unranked(ctx: Ctx, d: Detail): void {
 }
 
 const TIER_ART: Record<RankTier, (ctx: Ctx, d: Detail) => void> = {
-  kitten,
-  'alley-cat': alleyCat,
-  'house-cat': houseCat,
-  tomcat,
-  prowler,
-  'night-hunter': nightHunter,
-  'big-cat': bigCat,
-  'lion-heart': lionHeart,
+  seed: kitten,
+  sprout: alleyCat,
+  seedling: houseCat,
+  sapling: tomcat,
+  bloom: prowler,
+  harvest: nightHunter,
+  'prize-pumpkin': bigCat,
+  'golden-harvest': lionHeart,
 };
 
 /**

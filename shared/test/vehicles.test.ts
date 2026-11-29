@@ -2,8 +2,8 @@ import { expect, test } from 'vitest';
 import { VEHICLES, VEHICLE_IDS, WEAPON_IDS, weaponInfo } from '../src/index';
 
 test('weaponInfo names the vehicle and slot of a weapon', () => {
-  expect(weaponInfo('mega-box')).toEqual({ vehicle: 'box-tank', slot: 'ss' });
-  expect(weaponInfo('zap')).toEqual({ vehicle: 'laser-pointer', slot: 'ss' });
+  expect(weaponInfo('mega-melon')).toEqual({ vehicle: 'crate-tank', slot: 'ss' });
+  expect(weaponInfo('chili-beam')).toEqual({ vehicle: 'chili-blaster', slot: 'ss' });
 });
 
 test('every weapon maps to exactly one (vehicle, slot), and back', () => {

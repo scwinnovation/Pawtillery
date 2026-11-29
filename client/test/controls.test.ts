@@ -6,7 +6,7 @@ import { FakeSocket } from './fake-socket';
 
 function setup() {
   const sock = new FakeSocket();
-  const state = { turn: 3 as number | null, aim: { angle: 45, facing: 1, min: 10, max: 80 } as AimState, items: ['teleport', 'catnip-heal'] as ItemId[] };
+  const state = { turn: 3 as number | null, aim: { angle: 45, facing: 1, min: 10, max: 80 } as AimState, items: ['teleport', 'herb-heal'] as ItemId[] };
   const host = {
     myTurn: vi.fn(() => state.turn),
     aim: vi.fn(() => state.aim),
@@ -188,9 +188,9 @@ describe('BattleControls', () => {
   test('shot and item intents go straight out', () => {
     const { c, sent } = setup();
     c.selectShot('ss');
-    c.useItem('catnip-heal');
-    expect(sent()).toEqual([['match.selectShot', { slot: 'ss' }], ['match.useItem', { item: 'catnip-heal' }]]);
-    expect(c.items()).toEqual(['teleport', 'catnip-heal']);
+    c.useItem('herb-heal');
+    expect(sent()).toEqual([['match.selectShot', { slot: 'ss' }], ['match.useItem', { item: 'herb-heal' }]]);
+    expect(c.items()).toEqual(['teleport', 'herb-heal']);
   });
 
   test('dispose drops a pending angle send', () => {

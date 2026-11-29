@@ -17,31 +17,31 @@ describe('findImpacts', () => {
   test('finds explosions and strikes with weapon, slot and direct', () => {
     const events: ShotEvent[] = [
       { t: 10, type: 'fire', unitId: 'c' } as unknown as ShotEvent,
-      boom(500, 'cannonball', 120, 40),
+      boom(500, 'cabbage', 120, 40),
       dmg(500, true),
-      { t: 900, type: 'strike', x: 300, fromY: 10, toY: 200, weapon: 'zap' },
-      boom(1200, 'hairball-storm'),
+      { t: 900, type: 'strike', x: 300, fromY: 10, toY: 200, weapon: 'chili-beam' },
+      boom(1200, 'popcorn-storm'),
       dmg(1200, false),
     ];
     const out = findImpacts(events);
     expect(out.map((i) => [i.kind, i.t, i.index, i.weapon, i.slot, i.direct])).toEqual([
-      ['explosion', 500, 0, 'cannonball', weaponInfo('cannonball').slot, true],
-      ['strike', 900, 1, 'zap', weaponInfo('zap').slot, false],
-      ['explosion', 1200, 2, 'hairball-storm', weaponInfo('hairball-storm').slot, false],
+      ['explosion', 500, 0, 'cabbage', weaponInfo('cabbage').slot, true],
+      ['strike', 900, 1, 'chili-beam', weaponInfo('chili-beam').slot, false],
+      ['explosion', 1200, 2, 'popcorn-storm', weaponInfo('popcorn-storm').slot, false],
     ]);
-    expect(out[0]).toMatchObject({ x: 120, y: 40, radius: 30, vehicle: weaponInfo('cannonball').vehicle });
+    expect(out[0]).toMatchObject({ x: 120, y: 40, radius: 30, vehicle: weaponInfo('cabbage').vehicle });
     expect(out[1]).toMatchObject({ x: 300, y: 10, radius: 0 });
   });
 
   test('a direct flag at a shared t goes to the first impact only', () => {
-    const out = findImpacts([boom(700, 'hairball'), boom(700, 'hairball'), dmg(700, true)]);
+    const out = findImpacts([boom(700, 'popcorn'), boom(700, 'popcorn'), dmg(700, true)]);
     expect(out.map((i) => i.direct)).toEqual([true, false]);
   });
 });
 
 describe('planBends', () => {
-  const s1 = 'cannonball';
-  const ss = 'hairball-storm';
+  const s1 = 'cabbage';
+  const ss = 'popcorn-storm';
   const freezes = (b: ReturnType<typeof planBends>) => b.filter((x) => x.kind === 'freeze');
   const slows = (b: ReturnType<typeof planBends>) => b.filter((x) => x.kind === 'slow');
 
@@ -73,7 +73,7 @@ describe('planBends', () => {
     expect(slows(two)[0]).toMatchObject({ to: 2000 });
   });
 
-  test('hairball storm with 8 impacts', () => {
+  test('popcorn storm with 8 impacts', () => {
     const impacts = Array.from({ length: 8 }, (_, i) => imp(1000 + i * 120, ss, 10 * i, 0));
     const b = planBends(impacts, [{ x: 0, y: 0 }]);
     const span = 7 * 120;

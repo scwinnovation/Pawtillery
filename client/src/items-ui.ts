@@ -4,7 +4,7 @@ import type { ItemId } from '@game/shared';
 export const ITEM_ICON: Record<ItemId, string> = {
   'double-shot': '✌️',
   'teleport': '✨',
-  'catnip-heal': '🌿',
+  'herb-heal': '🌿',
   'team-heal': '💚',
-  'power-claw': '🐾',
+  'power-spice': '🐾',
 };

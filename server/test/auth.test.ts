@@ -114,7 +114,7 @@ describe('auth routes', () => {
     expect(body).toEqual({
       account: {
         id: bound[0]![1].id, nickname: 'Mochi', look: TEST_LOOK, rating: 1000, rankedPlayed: 0,
-        rank: { tier: 'alley-cat', unranked: true }, gold: 0, providers: ['dev'], renameAvailableAt: null,
+        rank: { tier: 'sprout', unranked: true }, gold: 0, providers: ['dev'], renameAvailableAt: null,
       },
       providers: ['dev'],
     });
@@ -512,7 +512,7 @@ describe('auth routes', () => {
     for (let i = 0; i < 55; i++) {
       store.addHistory({
         accountId: a.id, at: clock + i, mapId: 'sunny-isles', ranked: false, team: 'A', result: 'win',
-        ratingDelta: null, gold: 20, damage: 0, kills: 0, vehicle: 'box-tank',
+        ratingDelta: null, gold: 20, damage: 0, kills: 0, vehicle: 'crate-tank',
       });
     }
     store.recordPair('x', 'y', clock - PAIR_WINDOW_MS - 1);

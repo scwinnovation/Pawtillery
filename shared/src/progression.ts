@@ -1,20 +1,20 @@
 // Progression rules: rank tiers, Elo rating maths, match gold. Pure functions, no I/O.
 
 export type RankTier =
-  | 'kitten' | 'alley-cat' | 'house-cat' | 'tomcat' | 'prowler' | 'night-hunter' | 'big-cat' | 'lion-heart';
+  | 'seed' | 'sprout' | 'seedling' | 'sapling' | 'bloom' | 'harvest' | 'prize-pumpkin' | 'golden-harvest';
 
 export interface RankBadge { tier: RankTier; unranked: boolean }
 
 /** Ascending by `min`. */
 export const RANK_TIERS: { id: RankTier; name: string; min: number }[] = [
-  { id: 'kitten', name: 'Kitten', min: 0 },
-  { id: 'alley-cat', name: 'Alley Cat', min: 900 },
-  { id: 'house-cat', name: 'House Cat', min: 1050 },
-  { id: 'tomcat', name: 'Tomcat', min: 1200 },
-  { id: 'prowler', name: 'Prowler', min: 1350 },
-  { id: 'night-hunter', name: 'Night Hunter', min: 1500 },
-  { id: 'big-cat', name: 'Big Cat', min: 1700 },
-  { id: 'lion-heart', name: 'Lion Heart', min: 1900 },
+  { id: 'seed', name: 'Seed', min: 0 },
+  { id: 'sprout', name: 'Sprout', min: 900 },
+  { id: 'seedling', name: 'Seedling', min: 1050 },
+  { id: 'sapling', name: 'Sapling', min: 1200 },
+  { id: 'bloom', name: 'Bloom', min: 1350 },
+  { id: 'harvest', name: 'Harvest', min: 1500 },
+  { id: 'prize-pumpkin', name: 'Prize Pumpkin', min: 1700 },
+  { id: 'golden-harvest', name: 'Golden Harvest', min: 1900 },
 ];
 
 export const START_RATING = 1000;

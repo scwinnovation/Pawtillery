@@ -19,7 +19,7 @@ function streaks(ctx: Ctx, heading: number, r: number): void {
   ctx.restore();
 }
 
-// --- Bombs (cannonball family), ported from the art sample's shot in flight. Unit: r = 11. ---
+// --- Bombs (Cabbage, Twin Sprouts), ported from the art sample's shot in flight. Unit: r = 11. ---
 const BOMB_SHADE = path('M0 -2 a11 11 0 0 0 9 8 a11 11 0 0 1 -18 0z');
 const FUSE = path('M8 -8 q4 -6 10 -4');
 
@@ -74,7 +74,7 @@ const FISH = path('M-10 0 C-6 -7 6 -8 12 -1 C13 0 13 1 12 2 C6 8 -6 7 -10 0Z');
 const FISH_TAIL = path('M-9 0 L-16 -6 L-14 0 L-16 6Z');
 const FISH_FIN = path('M-2 -5 L2 -10 L5 -5Z');
 
-function fishbone(ctx: Ctx, heading: number): void {
+function carrotDart(ctx: Ctx, heading: number): void {
   ctx.save();
   ctx.rotate(heading);
   ctx.lineCap = 'round';
@@ -101,7 +101,7 @@ function fish(ctx: Ctx, t: number, heading: number): void {
   ctx.restore();
 }
 
-function tunaCan(ctx: Ctx, t: number): void {
+function pickleJar(ctx: Ctx, t: number): void {
   ctx.save();
   ctx.rotate(t * 6);
   roundRect(ctx, -10, -7, 20, 14, 2, '#d5dcea', 2);
@@ -139,7 +139,7 @@ function glow(ctx: Ctx, r: number, core: string, rim: string): void {
 
 const SPARKS = path('M8 0 l4 -3 l2 4 l5 -2 M-8 0 l-4 3 l-2 -4 l-5 2 M0 8 l3 4 l-4 2 l2 5 M0 -8 l-3 -4 l4 -2 l-2 -5');
 
-function redDot(ctx: Ctx, t: number, r: number, beam: boolean): void {
+function hotChili(ctx: Ctx, t: number, r: number, beam: boolean): void {
   const pulse = 1 + 0.15 * Math.sin(t * 20);
   glow(ctx, r * 3 * pulse, 'rgba(255,255,255,.95)', 'rgba(255,50,70,.6)');
   if (beam) {
@@ -170,7 +170,7 @@ const FUZZ = path(fuzzD());
 const FUZZ_CURLS = path('M-5 0 l3 -2 M-1 5 l3 -1.5 M2 -2 l3 -2 M-2 -5 l2 -1');
 
 /** A fuzzy hairball of radius `r` at the origin, spun by `spin` radians. Also loads the mortar. */
-export function drawHairball(ctx: Ctx, spin: number, r: number, base: string, shade: string, light: string): void {
+export function drawPopcorn(ctx: Ctx, spin: number, r: number, base: string, shade: string, light: string): void {
   ctx.save();
   ctx.rotate(spin);
   ctx.scale(r / 10, r / 10);
@@ -215,15 +215,15 @@ function drill(ctx: Ctx, t: number, heading: number, k: number, housing: string,
   ctx.restore();
 }
 
-const QUAKE_RINGS = path('M-20 -10 q-6 10 0 20 M-26 -14 q-8 14 0 28');
+const GROUNDBREAKER_RINGS = path('M-20 -10 q-6 10 0 20 M-26 -14 q-8 14 0 28');
 
-const MEGA_BOX_FLAPS = path('M-11 -9 L-15 -16 L-4 -9Z M11 -9 L15 -16 L4 -9Z');
+const MEGA_MELON_FLAPS = path('M-11 -9 L-15 -16 L-4 -9Z M11 -9 L15 -16 L4 -9Z');
 
-function megaBox(ctx: Ctx, t: number): void {
+function megaMelon(ctx: Ctx, t: number): void {
   ctx.save();
   ctx.rotate(Math.sin(t * 3) * 0.5 + t * 1.5);
   ctx.lineJoin = 'round';
-  paint(ctx, MEGA_BOX_FLAPS(), C.cardFlap, 2);
+  paint(ctx, MEGA_MELON_FLAPS(), C.cardFlap, 2);
   ctx.beginPath();
   ctx.rect(-11, -9, 22, 18);
   paint(ctx, null, C.card, 0);
@@ -242,30 +242,30 @@ function megaBox(ctx: Ctx, t: number): void {
 }
 
 const SHOTS: Record<WeaponId, { r: number; draw: ShotArt }> = {
-  'cannonball': { r: 8, draw: (ctx, t) => bomb(ctx, t, 0.72, '#3a3a4a', '#22222e', C.gold) },
-  'twin-balls': { r: 7, draw: (ctx, t) => bomb(ctx, t, 0.6, '#3a4a6a', '#24304a', C.lens) },
-  'mega-box': { r: 12, draw: (ctx, t) => megaBox(ctx, t) },
-  'yarn-ball': { r: 7, draw: (ctx, t, h) => yarn(ctx, t, h, 7, C.yarn, C.yarnLine) },
-  'tangle-roll': { r: 8, draw: (ctx, t, h) => yarn(ctx, t, h, 8, C.pink, C.pinkShade, true) },
-  'giant-yarn': { r: 13, draw: (ctx, t, h) => yarn(ctx, t, h, 13, '#ff9d2e', '#d9731a', true) },
-  'fishbone': { r: 10, draw: (ctx, _t, h) => fishbone(ctx, h) },
-  'tuna-can': { r: 10, draw: (ctx, t) => tunaCan(ctx, t) },
-  'fish-rain': { r: 9, draw: (ctx, t, h) => fish(ctx, t, h) },
-  'red-dot': { r: 4, draw: (ctx, t) => redDot(ctx, t, 3.5, false) },
-  'double-dot': { r: 4, draw: (ctx, t) => redDot(ctx, t, 3.5, false) },
-  'zap': { r: 5, draw: (ctx, t) => redDot(ctx, t, 4.5, true) },
-  'hairball': { r: 7, draw: (ctx, t) => drawHairball(ctx, t * 5, 7, '#c9a27a', '#9a7552', '#ecd2b0') },
-  'mega-hairball': { r: 9, draw: (ctx, t) => drawHairball(ctx, t * 5, 9, '#ff9a2a', '#e0741a', '#ffc777') },
-  'hairball-storm': { r: 10, draw: (ctx, t) => drawHairball(ctx, t * 5, 10, '#9aa3b5', '#717a8e', '#cdd4e2') },
-  'drill-bit': { r: 8, draw: (ctx, t, h) => drill(ctx, t, h, 1, '#ff9d2e', '#d9731a') },
-  'deep-drill': { r: 10, draw: (ctx, t, h) => drill(ctx, t, h, 1.35, C.blue, C.blueShade) },
-  'quake': {
+  'cabbage': { r: 8, draw: (ctx, t) => bomb(ctx, t, 0.72, '#3a3a4a', '#22222e', C.gold) },
+  'twin-sprouts': { r: 7, draw: (ctx, t) => bomb(ctx, t, 0.6, '#3a4a6a', '#24304a', C.lens) },
+  'mega-melon': { r: 12, draw: (ctx, t) => megaMelon(ctx, t) },
+  'bouncy-pea': { r: 7, draw: (ctx, t, h) => yarn(ctx, t, h, 7, C.yarn, C.yarnLine) },
+  'rolling-onion': { r: 8, draw: (ctx, t, h) => yarn(ctx, t, h, 8, C.pink, C.pinkShade, true) },
+  'giant-pea': { r: 13, draw: (ctx, t, h) => yarn(ctx, t, h, 13, '#ff9d2e', '#d9731a', true) },
+  'carrot-dart': { r: 10, draw: (ctx, _t, h) => carrotDart(ctx, h) },
+  'pickle-jar': { r: 10, draw: (ctx, t) => pickleJar(ctx, t) },
+  'seed-rain': { r: 9, draw: (ctx, t, h) => fish(ctx, t, h) },
+  'hot-chili': { r: 4, draw: (ctx, t) => hotChili(ctx, t, 3.5, false) },
+  'double-chili': { r: 4, draw: (ctx, t) => hotChili(ctx, t, 3.5, false) },
+  'chili-beam': { r: 5, draw: (ctx, t) => hotChili(ctx, t, 4.5, true) },
+  'popcorn': { r: 7, draw: (ctx, t) => drawPopcorn(ctx, t * 5, 7, '#c9a27a', '#9a7552', '#ecd2b0') },
+  'mega-popcorn': { r: 9, draw: (ctx, t) => drawPopcorn(ctx, t * 5, 9, '#ff9a2a', '#e0741a', '#ffc777') },
+  'popcorn-storm': { r: 10, draw: (ctx, t) => drawPopcorn(ctx, t * 5, 10, '#9aa3b5', '#717a8e', '#cdd4e2') },
+  'radish-drill': { r: 8, draw: (ctx, t, h) => drill(ctx, t, h, 1, '#ff9d2e', '#d9731a') },
+  'deep-root': { r: 10, draw: (ctx, t, h) => drill(ctx, t, h, 1.35, C.blue, C.blueShade) },
+  'groundbreaker': {
     r: 13,
     draw: (ctx, t, h) => {
       ctx.save();
       ctx.rotate(h);
       ctx.lineCap = 'round';
-      withAlpha(ctx, 0.5 + 0.3 * Math.sin(t * 16), () => line(ctx, QUAKE_RINGS(), '#ffcf3a', 3));
+      withAlpha(ctx, 0.5 + 0.3 * Math.sin(t * 16), () => line(ctx, GROUNDBREAKER_RINGS(), '#ffcf3a', 3));
       ctx.restore();
       drill(ctx, t, h, 1.7, '#ff4d5e', '#c8283a');
     },

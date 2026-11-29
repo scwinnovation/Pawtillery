@@ -10,8 +10,8 @@ const me: PlayerProfile = { id: 'p1', nickname: 'Mochi', look: { coat: 'orange',
 const snapshot = () => new Match({
   mapId: 'garden-fence', seed: 2, mode: 'teamDeathmatch',
   players: [
-    { playerId: 'p1', nickname: 'Mochi', team: 'A', vehicle: 'box-tank', look: me.look, items: [] },
-    { playerId: 'p2', nickname: 'Tofu', team: 'B', vehicle: 'scratch-drill', look: { coat: 'grey', scarf: 'blue' }, items: [] },
+    { playerId: 'p1', nickname: 'Mochi', team: 'A', vehicle: 'crate-tank', look: me.look, items: [] },
+    { playerId: 'p2', nickname: 'Tofu', team: 'B', vehicle: 'root-drill', look: { coat: 'grey', scarf: 'blue' }, items: [] },
   ],
 }, Date.now()).snapshot();
 
@@ -91,22 +91,22 @@ describe('battle screen', () => {
     vi.mocked(window.requestAnimationFrame).mockImplementation((cb) => frames.push(cb));
     const { sock, shown, ctx } = mount(true);
     const member = (playerId: string, over: Partial<RoomMember> = {}): RoomMember => ({
-      playerId, nickname: playerId, look: me.look, team: 'A', vehicle: 'box-tank', items: [], ready: true, connected: true, ...over,
+      playerId, nickname: playerId, look: me.look, team: 'A', vehicle: 'crate-tank', items: [], ready: true, connected: true, ...over,
     });
     const room = (members: RoomMember[]): RoomState => ({
       id: 'r1', name: 'Den', teamSize: 1, mapId: 'garden-fence', hostId: 'p1', status: 'playing', mode: 'teamDeathmatch', ranked: true, members,
     });
     // As app.ts does: ctx.room first, then the screens hear room.state.
-    ctx.room = room([member('p1', { accountId: 'acc-1', rank: { tier: 'kitten', unranked: false } }), member('p2')]);
+    ctx.room = room([member('p1', { accountId: 'acc-1', rank: { tier: 'seed', unranked: false } }), member('p2')]);
     sock.fire('room.state', ctx.room);
     // After the rewards the room shows p1's new badge; the results keep the starting one.
-    ctx.room = room([member('p1', { accountId: 'acc-1', rank: { tier: 'alley-cat', unranked: false } })]);
+    ctx.room = room([member('p1', { accountId: 'acc-1', rank: { tier: 'sprout', unranked: false } })]);
     sock.fire('room.state', ctx.room);
     sock.fire('match.end', { winner: 'A', turns: 3, players: [] });
     const t0 = performance.now();
     frames.at(-1)!(t0);
     frames.at(-1)!(t0 + END_BEAT_MS + 10);
-    expect((shown[0]!.data as { accounts: unknown }).accounts).toEqual({ p1: { accountId: 'acc-1', rank: { tier: 'kitten', unranked: false } } });
+    expect((shown[0]!.data as { accounts: unknown }).accounts).toEqual({ p1: { accountId: 'acc-1', rank: { tier: 'seed', unranked: false } } });
   });
 
   test('unmount unsubscribes and disposes the scene', () => {

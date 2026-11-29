@@ -7,9 +7,9 @@ import {
 import { ofType } from './shot-helpers';
 
 const player = (playerId: string, team: 'A' | 'B', over: Partial<MatchPlayerConfig> = {}): MatchPlayerConfig => ({
-  playerId, nickname: `cat_${playerId}`, team, vehicle: 'box-tank',
+  playerId, nickname: `cat_${playerId}`, team, vehicle: 'crate-tank',
   look: { coat: 'orange', scarf: 'red' },
-  items: ['double-shot', 'catnip-heal', 'power-claw', 'teleport'],
+  items: ['double-shot', 'herb-heal', 'power-spice', 'teleport'],
   ...over,
 });
 
@@ -55,7 +55,7 @@ describe('Match', () => {
       expect(c).toMatchObject({
         hp: 1000, maxHp: 1000, angle: 45, ss: 0, alive: true, connected: true, forfeited: false,
         lastTurnIndex: 0, stats: { damageDealt: 0, kills: 0, shotsFired: 0 },
-        items: ['double-shot', 'catnip-heal', 'power-claw', 'teleport'],
+        items: ['double-shot', 'herb-heal', 'power-spice', 'teleport'],
       });
       expect(c.delay).toBeGreaterThanOrEqual(0);
       expect(c.delay).toBeLessThanOrEqual(START_DELAY_MAX);
@@ -114,7 +114,7 @@ describe('Match', () => {
     for (const p of [other(m), 'stranger']) {
       expect(m.setAngle(p, 30, 100)).toEqual(nope);
       expect(m.selectShot(p, 's2', 100)).toEqual(nope);
-      expect(m.useItem(p, 'catnip-heal', 100)).toEqual(nope);
+      expect(m.useItem(p, 'herb-heal', 100)).toEqual(nope);
       expect(m.walk(p, 1, 10, 100)).toEqual(nope);
       expect(m.fire(p, 50, 100)).toEqual(nope);
     }
@@ -150,10 +150,10 @@ describe('Match', () => {
     const aDelay = unit(m, a).delay;
     const bDelay = unit(m, b).delay;
 
-    // a walks 10 units, uses power claw (+100) and fires s2 (850) after 5 s (+50).
+    // a walks 10 units, uses power spice (+100) and fires s2 (850) after 5 s (+50).
     expect(m.walk(a, a === 'p1' ? 1 : -1, 10, 1000).ok).toBe(true);
     expect(m.selectShot(a, 's2', 1000)).toEqual({ ok: true, value: 's2' });
-    expect(m.useItem(a, 'power-claw', 1000).ok).toBe(true);
+    expect(m.useItem(a, 'power-spice', 1000).ok).toBe(true);
     const r1 = m.fire(a, 60, 5000);
     if (!r1.ok) throw new Error(r1.error);
     expect(unit(m, a).delay).toBe(aDelay + 850 + 100 + 10 + 50);
@@ -184,7 +184,7 @@ describe('Match', () => {
   test('angle clamps to vehicle range', () => {
     const m = new Match(cfg, 0);
     const p = current(m);
-    // box-tank: 10–80
+    // crate-tank: 10–80
     expect(m.setAngle(p, 5, 0)).toEqual({ ok: true, value: 10 });
     expect(unit(m, p).angle).toBe(10);
     expect(m.setAngle(p, 120, 0)).toEqual({ ok: true, value: 80 });
@@ -192,11 +192,11 @@ describe('Match', () => {
     expect(m.setAngle(p, NaN, 0)).toEqual({ ok: false, error: 'bad-angle' });
     expect(unit(m, p).angle).toBe(33.5);
 
-    // Other vehicles clamp to their own range (laser-pointer: 0–60).
-    const laser = new Match({ ...cfg, players: [player('p1', 'A', { vehicle: 'laser-pointer' }), player('p2', 'B')] }, 0);
-    expect(unit(laser, 'p1').angle).toBe(45);
-    skipTo(laser, 'p1');
-    expect(laser.setAngle('p1', 75, 0)).toEqual({ ok: true, value: 60 });
+    // Other vehicles clamp to their own range (chili-blaster: 0–60).
+    const blaster = new Match({ ...cfg, players: [player('p1', 'A', { vehicle: 'chili-blaster' }), player('p2', 'B')] }, 0);
+    expect(unit(blaster, 'p1').angle).toBe(45);
+    skipTo(blaster, 'p1');
+    expect(blaster.setAngle('p1', 75, 0)).toEqual({ ok: true, value: 60 });
   });
 
   test('ss requires full gauge and resets after firing', () => {
@@ -212,7 +212,7 @@ describe('Match', () => {
     const before = unit(m, p).delay;
     const r = m.fire(p, 60, 0);
     if (!r.ok) throw new Error(r.error);
-    expect(ofType(r.value.events, 'projectile').map((e) => e.weapon)).toEqual(['mega-box']);
+    expect(ofType(r.value.events, 'projectile').map((e) => e.weapon)).toEqual(['mega-melon']);
     expect(unit(m, p).delay).toBe(before + 1100);
     // Emptied first, then this shot's own gauge gain (if any) is added.
     const after = unit(m, p);
@@ -230,7 +230,7 @@ describe('Match', () => {
     const snap = m.snapshot();
     const direct = simulateShot(
       { terrain: m.terrain.clone(), units: structuredClone(liveUnits(m)), wind: snap.turn!.wind, suddenDeath: snap.turn!.suddenDeath },
-      { shooterId: c.id, slot: 'ss', angle: c.angle, power: 60, mods: { double: false, teleport: false, powerClaw: false } },
+      { shooterId: c.id, slot: 'ss', angle: c.angle, power: 60, mods: { double: false, teleport: false, powerSpice: false } },
     );
     const now = 1500;
     const r = m.fire(p, 60, now);
@@ -305,14 +305,14 @@ describe('Match', () => {
     const m = new Match(cfg, 0);
     const p = current(m);
     expect(m.useItem(p, 'team-heal', 0)).toEqual({ ok: false, error: 'item-unavailable' });
-    expect(m.useItem(p, 'power-claw', 0)).toEqual({ ok: true, value: [] });
-    expect(m.useItem(p, 'catnip-heal', 0)).toEqual({ ok: false, error: 'item-already-used' });
-    expect(m.snapshot().itemUsedThisTurn).toBe('power-claw');
-    expect(unit(m, p).items).toEqual(['double-shot', 'catnip-heal', 'teleport']);
+    expect(m.useItem(p, 'power-spice', 0)).toEqual({ ok: true, value: [] });
+    expect(m.useItem(p, 'herb-heal', 0)).toEqual({ ok: false, error: 'item-already-used' });
+    expect(m.snapshot().itemUsedThisTurn).toBe('power-spice');
+    expect(unit(m, p).items).toEqual(['double-shot', 'herb-heal', 'teleport']);
     m.timeout(0);
     // Each entry is a single use.
     skipTo(m, p);
-    expect(m.useItem(p, 'power-claw', 0)).toEqual({ ok: false, error: 'item-unavailable' });
+    expect(m.useItem(p, 'power-spice', 0)).toEqual({ ok: false, error: 'item-unavailable' });
 
     // Sudden death: every shot already fires twice.
     while (turn(m).turnNumber < SUDDEN_DEATH_TURN) m.timeout(0);
@@ -330,7 +330,7 @@ describe('Match', () => {
     const p = current(m);
     const me = liveUnits(m).find((c) => c.id === p)!;
     me.hp = 500;
-    expect(m.useItem(p, 'catnip-heal', 0)).toEqual({
+    expect(m.useItem(p, 'herb-heal', 0)).toEqual({
       ok: true, value: [{ t: 0, type: 'heal', unitId: p, amount: 300, hpAfter: 800 }],
     });
     expect(unit(m, p).hp).toBe(800);
@@ -339,7 +339,7 @@ describe('Match', () => {
     // Team heal: every alive teammate including self, capped at maxHp; enemies untouched.
     const teamCfg: MatchConfig = {
       ...cfg4,
-      players: cfg4.players.map((pl) => ({ ...pl, items: ['team-heal', 'catnip-heal'] })),
+      players: cfg4.players.map((pl) => ({ ...pl, items: ['team-heal', 'herb-heal'] })),
     };
     const t = new Match(teamCfg, 0);
     const healer = t.currentUnit()!;
@@ -387,7 +387,7 @@ describe('Match', () => {
     const q = other(m);
     const before = unit(m, p).delay;
     expect(m.walk(p, p === 'p1' ? 1 : -1, 30, 0).ok).toBe(true);
-    expect(m.useItem(p, 'power-claw', 0).ok).toBe(true);
+    expect(m.useItem(p, 'power-spice', 0).ok).toBe(true);
     const end = m.timeout(20_000);
     expect(unit(m, p).delay).toBe(before + TIMEOUT_DELAY);
     expect(unit(m, p).lastTurnIndex).toBe(1);
@@ -517,7 +517,7 @@ describe('Match', () => {
     const over = { ok: false, error: 'match-over' };
     expect(m.setAngle(q, 30, 200)).toEqual(over);
     expect(m.selectShot(q, 's2', 200)).toEqual(over);
-    expect(m.useItem(q, 'catnip-heal', 200)).toEqual(over);
+    expect(m.useItem(q, 'herb-heal', 200)).toEqual(over);
     expect(m.walk(q, 1, 1, 200)).toEqual(over);
     expect(m.fire(q, 50, 200)).toEqual(over);
     expect(m.forfeit(q, 200)).toBeNull();

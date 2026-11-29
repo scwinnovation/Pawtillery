@@ -7,7 +7,7 @@
 import { barrelTip } from '@game/shared';
 import type { Expression } from '../cat';
 
-/** World units per rig unit. A box tank is ~96 rig units wide, ~77 world units. */
+/** World units per rig unit. A crate tank is ~96 rig units wide, ~77 world units. */
 export const RIG_SCALE = 0.8;
 
 const flat = barrelTip({ x: 0, y: 0, facing: 1 }, 0);

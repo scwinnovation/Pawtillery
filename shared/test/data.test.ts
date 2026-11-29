@@ -12,14 +12,14 @@ test('every vehicle shot references an existing weapon', () => {
 });
 
 test('spec values', () => {
-  expect(VEHICLES['fishbone-catapult']).toMatchObject({ hp: 1050, angleMin: 30, angleMax: 89, delay: { s1: 850, s2: 1050, ss: 1300 } });
-  expect(WEAPONS['quake']).toMatchObject({ damage: 350, craterRadius: 110 });
+  expect(VEHICLES['salad-slinger']).toMatchObject({ hp: 1050, angleMin: 30, angleMax: 89, delay: { s1: 850, s2: 1050, ss: 1300 } });
+  expect(WEAPONS['groundbreaker']).toMatchObject({ damage: 350, craterRadius: 110 });
   expect(ITEMS['double-shot']).toMatchObject({ slots: 2, delay: 300 });
 });
 
 test('loadout validation', () => {
   expect(isValidLoadout(['double-shot', 'teleport', 'team-heal'])).toBe(true); // 6 slots
-  expect(isValidLoadout(['double-shot', 'teleport', 'team-heal', 'power-claw'])).toBe(false); // 7
+  expect(isValidLoadout(['double-shot', 'teleport', 'team-heal', 'power-spice'])).toBe(false); // 7
   expect(isValidLoadout(['nope'])).toBe(false);
 });
 
@@ -28,35 +28,35 @@ test('loadout validation', () => {
 type WeaponRow = [WeaponId, string, number, number, number, number, number, number, WeaponBehavior];
 
 const WEAPON_ROWS: WeaponRow[] = [
-  ['cannonball', 'Cannonball', 250, 40, 36, 1, 1, 1, { kind: 'explode' }],
-  ['twin-balls', 'Twin Balls', 170, 36, 32, 1, 1, 1, { kind: 'multi', count: 2, spreadDeg: 4, intervalMs: 0 }],
-  ['mega-box', 'Mega Box', 550, 75, 75, 1, 1, 1, { kind: 'explode' }],
-  ['yarn-ball', 'Yarn Ball', 210, 40, 34, 1, 1, 1, { kind: 'bounce', bounces: 2, explodeEachBounce: false }],
-  ['tangle-roll', 'Tangle Roll', 280, 45, 40, 1, 1, 1, { kind: 'roll', distance: 150 }],
-  ['giant-yarn', 'Giant Yarn', 200, 45, 40, 1, 1, 1, { kind: 'bounce', bounces: 2, explodeEachBounce: true }],
-  ['fishbone', 'Fishbone', 300, 42, 38, 1.3, 1, 1, { kind: 'explode' }],
-  ['tuna-can', 'Tuna Can', 420, 55, 55, 1, 1, 1, { kind: 'explode' }],
-  ['fish-rain', 'Fish Rain', 180, 38, 34, 1, 1, 1, { kind: 'rain-apex', count: 5, spread: 200 }],
-  ['red-dot', 'Red Dot', 180, 28, 18, 0.2, 0.35, 1, { kind: 'explode' }],
-  ['double-dot', 'Double Dot', 150, 28, 18, 0.2, 0.35, 1, { kind: 'multi', count: 2, spreadDeg: 0, intervalMs: 300 }],
-  ['zap', 'Zap', 0, 0, 14, 0.2, 0.35, 1, { kind: 'beam', strikeDamage: 450, halfWidth: 12, shaftDepth: 120 }],
-  ['hairball', 'Hairball', 110, 32, 28, 1, 1, 1, { kind: 'split-apex', count: 3, spreadSpeed: 60 }],
-  ['mega-hairball', 'Mega Hairball', 95, 32, 28, 1, 1, 1, { kind: 'split-apex', count: 5, spreadSpeed: 90 }],
-  ['hairball-storm', 'Hairball Storm', 90, 34, 30, 1, 1, 1, { kind: 'split-apex', count: 8, spreadSpeed: 140 }],
-  ['drill-bit', 'Drill Bit', 230, 40, 36, 1, 1, 1, { kind: 'drill', length: 60, passDamage: 0 }],
-  ['deep-drill', 'Deep Drill', 300, 45, 40, 1, 1, 1, { kind: 'drill', length: 140, passDamage: 120 }],
-  ['quake', 'Quake', 350, 70, 110, 1, 1, 1, { kind: 'explode' }],
+  ['cabbage', 'Cabbage', 250, 40, 36, 1, 1, 1, { kind: 'explode' }],
+  ['twin-sprouts', 'Twin Sprouts', 170, 36, 32, 1, 1, 1, { kind: 'multi', count: 2, spreadDeg: 4, intervalMs: 0 }],
+  ['mega-melon', 'Mega Melon', 550, 75, 75, 1, 1, 1, { kind: 'explode' }],
+  ['bouncy-pea', 'Bouncy Pea', 210, 40, 34, 1, 1, 1, { kind: 'bounce', bounces: 2, explodeEachBounce: false }],
+  ['rolling-onion', 'Rolling Onion', 280, 45, 40, 1, 1, 1, { kind: 'roll', distance: 150 }],
+  ['giant-pea', 'Giant Pea', 200, 45, 40, 1, 1, 1, { kind: 'bounce', bounces: 2, explodeEachBounce: true }],
+  ['carrot-dart', 'Carrot Dart', 300, 42, 38, 1.3, 1, 1, { kind: 'explode' }],
+  ['pickle-jar', 'Pickle Jar', 420, 55, 55, 1, 1, 1, { kind: 'explode' }],
+  ['seed-rain', 'Seed Rain', 180, 38, 34, 1, 1, 1, { kind: 'rain-apex', count: 5, spread: 200 }],
+  ['hot-chili', 'Hot Chili', 180, 28, 18, 0.2, 0.35, 1, { kind: 'explode' }],
+  ['double-chili', 'Double Chili', 150, 28, 18, 0.2, 0.35, 1, { kind: 'multi', count: 2, spreadDeg: 0, intervalMs: 300 }],
+  ['chili-beam', 'Chili Beam', 0, 0, 14, 0.2, 0.35, 1, { kind: 'beam', strikeDamage: 450, halfWidth: 12, shaftDepth: 120 }],
+  ['popcorn', 'Popcorn', 110, 32, 28, 1, 1, 1, { kind: 'split-apex', count: 3, spreadSpeed: 60 }],
+  ['mega-popcorn', 'Mega Popcorn', 95, 32, 28, 1, 1, 1, { kind: 'split-apex', count: 5, spreadSpeed: 90 }],
+  ['popcorn-storm', 'Popcorn Storm', 90, 34, 30, 1, 1, 1, { kind: 'split-apex', count: 8, spreadSpeed: 140 }],
+  ['radish-drill', 'Radish Drill', 230, 40, 36, 1, 1, 1, { kind: 'drill', length: 60, passDamage: 0 }],
+  ['deep-root', 'Deep Root', 300, 45, 40, 1, 1, 1, { kind: 'drill', length: 140, passDamage: 120 }],
+  ['groundbreaker', 'Groundbreaker', 350, 70, 110, 1, 1, 1, { kind: 'explode' }],
 ];
 
 type VehicleRow = [VehicleDef['id'], string, number, number, number, number, [number, number, number], [WeaponId, WeaponId, WeaponId]];
 
 const VEHICLE_ROWS: VehicleRow[] = [
-  ['box-tank', 'Box Tank', 1000, 10, 80, 900, [700, 850, 1100], ['cannonball', 'twin-balls', 'mega-box']],
-  ['yarn-launcher', 'Yarn Launcher', 950, 15, 75, 880, [700, 850, 1150], ['yarn-ball', 'tangle-roll', 'giant-yarn']],
-  ['fishbone-catapult', 'Fishbone Catapult', 1050, 30, 89, 920, [850, 1050, 1300], ['fishbone', 'tuna-can', 'fish-rain']],
-  ['laser-pointer', 'Laser Pointer', 900, 0, 60, 1100, [650, 800, 1100], ['red-dot', 'double-dot', 'zap']],
-  ['hairball-mortar', 'Hairball Mortar', 1000, 25, 85, 900, [700, 900, 1150], ['hairball', 'mega-hairball', 'hairball-storm']],
-  ['scratch-drill', 'Scratch Drill', 1000, 10, 80, 900, [700, 900, 1200], ['drill-bit', 'deep-drill', 'quake']],
+  ['crate-tank', 'Crate Tank', 1000, 10, 80, 900, [700, 850, 1100], ['cabbage', 'twin-sprouts', 'mega-melon']],
+  ['pod-launcher', 'Pod Launcher', 950, 15, 75, 880, [700, 850, 1150], ['bouncy-pea', 'rolling-onion', 'giant-pea']],
+  ['salad-slinger', 'Salad Slinger', 1050, 30, 89, 920, [850, 1050, 1300], ['carrot-dart', 'pickle-jar', 'seed-rain']],
+  ['chili-blaster', 'Chili Blaster', 900, 0, 60, 1100, [650, 800, 1100], ['hot-chili', 'double-chili', 'chili-beam']],
+  ['popcorn-mortar', 'Popcorn Mortar', 1000, 25, 85, 900, [700, 900, 1150], ['popcorn', 'mega-popcorn', 'popcorn-storm']],
+  ['root-drill', 'Root Drill', 1000, 10, 80, 900, [700, 900, 1200], ['radish-drill', 'deep-root', 'groundbreaker']],
 ];
 
 type ItemRow = [ItemId, string, 1 | 2, number];
@@ -64,9 +64,9 @@ type ItemRow = [ItemId, string, 1 | 2, number];
 const ITEM_ROWS: ItemRow[] = [
   ['double-shot', 'Double Shot', 2, 300],
   ['teleport', 'Teleport', 2, 200],
-  ['catnip-heal', 'Catnip Heal', 1, 100],
+  ['herb-heal', 'Herb Heal', 1, 100],
   ['team-heal', 'Team Heal', 2, 200],
-  ['power-claw', 'Power Claw', 1, 100],
+  ['power-spice', 'Power Spice', 1, 100],
 ];
 
 test('id arrays list every row', () => {
@@ -100,7 +100,7 @@ test.each(ITEM_ROWS)('item %s matches the brief', (id, name, slots, delay) => {
 
 test('loadoutSlots sums slots and counts duplicates', () => {
   expect(loadoutSlots([])).toBe(0);
-  expect(loadoutSlots(['double-shot', 'double-shot', 'power-claw'])).toBe(5);
+  expect(loadoutSlots(['double-shot', 'double-shot', 'power-spice'])).toBe(5);
 });
 
 test('item slot capacity is 6', () => {
@@ -117,6 +117,6 @@ test('isValidLoadout rejects non-arrays and non-item entries', () => {
 
 test('isValidLoadout allows duplicates and the empty loadout', () => {
   expect(isValidLoadout([])).toBe(true);
-  expect(isValidLoadout(['power-claw', 'power-claw', 'power-claw', 'power-claw', 'power-claw', 'power-claw'])).toBe(true);
-  expect(isValidLoadout(['power-claw', 'power-claw', 'power-claw', 'power-claw', 'power-claw', 'power-claw', 'power-claw'])).toBe(false);
+  expect(isValidLoadout(['power-spice', 'power-spice', 'power-spice', 'power-spice', 'power-spice', 'power-spice'])).toBe(true);
+  expect(isValidLoadout(['power-spice', 'power-spice', 'power-spice', 'power-spice', 'power-spice', 'power-spice', 'power-spice'])).toBe(false);
 });

@@ -1,4 +1,4 @@
-/** Box Tank: a cardboard box on treads with a blue toy cannon (from the art sample). */
+/** Crate Tank: a cardboard box on treads with a blue toy cannon (from the art sample). */
 import { C, OUTLINE } from '../palette';
 import { circle, line, paint, path, roundRect, withAlpha } from '../draw';
 import { BARREL_LEN, type VehicleArt } from './rig';
@@ -11,7 +11,7 @@ const TREAD_TEETH = path('M-36 -22 v-3 M-24 -22 v-3 M-12 -22 v-3 M0 -22 v-3 M12 
 const TAPE_CUT = path('M-42 -48 l4 4 l-4 4 M42 -48 l-4 4 l4 4');
 const WHEELS = [-33, -11, 11, 33];
 
-export const boxTank: VehicleArt = {
+export const crateTank: VehicleArt = {
   seat: { x: -10, y: 0 },
 
   body(ctx) {

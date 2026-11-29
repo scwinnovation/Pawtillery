@@ -89,7 +89,7 @@ describe('accounts on the socket', () => {
       accountId: account.id,
       nickname: 'Mochi',
       look: LOOK_B,
-      rank: { tier: 'alley-cat', unranked: true },
+      rank: { tier: 'sprout', unranked: true },
     });
     expect(welcome.you.id).not.toBe(account.id);
     expect(state).toMatchObject({ id: account.id, nickname: 'Mochi', look: LOOK_B, rating: 1000, providers: ['dev'], renameAvailableAt: null });
@@ -190,13 +190,13 @@ describe('accounts on the socket', () => {
     const account = store.getAccount(store.findIdentity('dev', 'bob')!)!;
     expect(res.value).toEqual({
       id: account.id, nickname: 'Bobcat', look: LOOK_B, rating: 1000, rankedPlayed: 0,
-      rank: { tier: 'alley-cat', unranked: true }, gold: 0, providers: ['dev'], renameAvailableAt: null,
+      rank: { tier: 'sprout', unranked: true }, gold: 0, providers: ['dev'], renameAvailableAt: null,
     });
     expect(await state).toEqual(res.value);
     // Same seat, now with the account's nickname and look.
     const st = await seen;
     expect(st.members.find((m) => m.playerId === me.id)).toMatchObject({ nickname: 'Bobcat', look: LOOK_B });
-    expect(s.game.ctx.registry.byId(me.id)).toMatchObject({ accountId: account.id, nickname: 'Bobcat', rank: { tier: 'alley-cat' } });
+    expect(s.game.ctx.registry.byId(me.id)).toMatchObject({ accountId: account.id, nickname: 'Bobcat', rank: { tier: 'sprout' } });
 
     // The browser session is signed in now, still on the pending hour until the client's /auth/me
     // slides it to 30 days and hands the browser the matching cookie.
@@ -264,7 +264,7 @@ describe('accounts on the socket', () => {
     const seat = async (nickname: string) => {
       const c = await connectClient(s.url, nickname);
       expect((await c.emit('room.join', { id })).ok).toBe(true);
-      expect((await c.emit('room.update', { team: 'B', vehicle: 'yarn-launcher' })).ok).toBe(true);
+      expect((await c.emit('room.update', { team: 'B', vehicle: 'pod-launcher' })).ok).toBe(true);
       return c;
     };
     /** The next room.state the host sees in which `playerId`'s seat is signed in. */
@@ -286,8 +286,8 @@ describe('accounts on the socket', () => {
     let st = await seen;
     expect(st.members.map((m) => m.playerId)).toEqual([host.welcome.you.id, guest.welcome.you.id]);
     expect(seatOf(st, guest.welcome.you.id)).toMatchObject({
-      team: 'B', vehicle: 'yarn-launcher', nickname: 'Mochi',
-      accountId: store.findIdentity('dev', 'alice')!, rank: { tier: 'alley-cat', unranked: true },
+      team: 'B', vehicle: 'pod-launcher', nickname: 'Mochi',
+      accountId: store.findIdentity('dev', 'alice')!, rank: { tier: 'sprout', unranked: true },
     });
 
     // A nickname an account took meanwhile: the signup step picks another, and the seat takes that.
@@ -302,8 +302,8 @@ describe('accounts on the socket', () => {
     st = await seen;
     expect(st.members.map((m) => m.playerId)).toEqual([host.welcome.you.id, guest.welcome.you.id, other.welcome.you.id]);
     expect(seatOf(st, other.welcome.you.id)).toMatchObject({
-      team: 'B', vehicle: 'yarn-launcher', nickname: 'Bobcat', look: LOOK_B,
-      accountId: store.findIdentity('dev', 'bob')!, rank: { tier: 'alley-cat', unranked: true },
+      team: 'B', vehicle: 'pod-launcher', nickname: 'Bobcat', look: LOOK_B,
+      accountId: store.findIdentity('dev', 'bob')!, rank: { tier: 'sprout', unranked: true },
     });
   });
 
@@ -517,11 +517,11 @@ describe('accounts on the socket', () => {
     store.updateAfterMatch(b.account.id, { rating: 1234, rankedPlayed: 6, gold: 50, goldDay: null, goldToday: 0, stats, lastSeenAt: clock });
     store.addHistory({
       accountId: b.account.id, at: clock, mapId: 'sunny-isles', ranked: true, team: 'A', result: 'win',
-      ratingDelta: 18, gold: 45, damage: 300, kills: 1, vehicle: 'box-tank',
+      ratingDelta: 18, gold: 45, damage: 300, kills: 1, vehicle: 'crate-tank',
     });
     store.addHistory({
       accountId: a.account.id, at: clock, mapId: 'sunny-isles', ranked: true, team: 'B', result: 'loss',
-      ratingDelta: -18, gold: 20, damage: 100, kills: 0, vehicle: 'box-tank',
+      ratingDelta: -18, gold: 20, damage: 100, kills: 0, vehicle: 'crate-tank',
     });
     const { c } = await helloWith(s, a.jar);
 
@@ -530,7 +530,7 @@ describe('accounts on the socket', () => {
     expect(other).toEqual({
       ok: true,
       value: {
-        accountId: b.account.id, nickname: 'Bobcat', look: LOOK_B, rank: { tier: 'tomcat', unranked: false },
+        accountId: b.account.id, nickname: 'Bobcat', look: LOOK_B, rank: { tier: 'sapling', unranked: false },
         stats, history: [{ ...store.history(b.account.id, 20)[0]!, ratingDelta: null }], position: 1, isSelf: false,
       },
     });
@@ -566,8 +566,8 @@ describe('accounts on the socket', () => {
     const res = await c.emit<LeaderboardView>('leaderboard.get', {});
     expect(res.value).toEqual({
       top: [
-        { accountId: b.account.id, nickname: 'Bobcat', look: LOOK_B, rank: { tier: 'prowler', unranked: false } },
-        { accountId: a.account.id, nickname: 'Mochi', look: TEST_LOOK, rank: { tier: 'house-cat', unranked: false }, rating: 1100 },
+        { accountId: b.account.id, nickname: 'Bobcat', look: LOOK_B, rank: { tier: 'bloom', unranked: false } },
+        { accountId: a.account.id, nickname: 'Mochi', look: TEST_LOOK, rank: { tier: 'seedling', unranked: false }, rating: 1100 },
       ],
       me: { position: 2, rating: 1100 },
     });
@@ -581,9 +581,9 @@ describe('accounts on the socket', () => {
     rate(a.account.id, 1500);
     const mine = (await c.emit<LeaderboardView>('leaderboard.get', {})).value!;
     expect(mine.top[1]).toEqual({
-      accountId: a.account.id, nickname: 'Mochi', look: TEST_LOOK, rank: { tier: 'night-hunter', unranked: false }, rating: 1500,
+      accountId: a.account.id, nickname: 'Mochi', look: TEST_LOOK, rank: { tier: 'harvest', unranked: false }, rating: 1500,
     });
-    expect(mine.top[0]!.rank).toEqual({ tier: 'prowler', unranked: false });
+    expect(mine.top[0]!.rank).toEqual({ tier: 'bloom', unranked: false });
     expect(mine.me).toEqual({ position: 2, rating: 1500 });
     clock += 29_999;
     expect((await guest.emit<LeaderboardView>('leaderboard.get', {})).value!.top[0]!.accountId).toBe(b.account.id);
@@ -658,9 +658,9 @@ describe('accounts on the socket', () => {
     const state = c.next<AccountSummary>('account.state');
     const seen = friend.next<RoomState>('room.state');
     ctx.syncAccount(account.id);
-    expect(await state).toMatchObject({ rating: 1400, gold: 60, rank: { tier: 'prowler', unranked: false } });
+    expect(await state).toMatchObject({ rating: 1400, gold: 60, rank: { tier: 'bloom', unranked: false } });
     expect((await seen).members.map((m) => m.playerId)).toContain(welcome.you.id);
-    expect(ctx.registry.byId(welcome.you.id)!.rank).toEqual({ tier: 'prowler', unranked: false });
+    expect(ctx.registry.byId(welcome.you.id)!.rank).toEqual({ tier: 'bloom', unranked: false });
 
     // No live session: nothing to do.
     const other = ctx.store.createAccount({ nickname: 'Offline', look: TEST_LOOK }, clock);

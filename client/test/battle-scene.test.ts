@@ -23,8 +23,8 @@ const me: PlayerProfile = { id: 'p1', nickname: 'Mochi', look: { coat: 'orange',
 const config: MatchConfig = {
   mapId: 'sunny-isles', seed: 4, mode: 'teamDeathmatch',
   players: [
-    { playerId: 'p1', nickname: 'Mochi', team: 'A', vehicle: 'box-tank', look: me.look, items: ['catnip-heal'] },
-    { playerId: 'p2', nickname: 'Tofu', team: 'B', vehicle: 'box-tank', look: { coat: 'grey', scarf: 'blue' }, items: [] },
+    { playerId: 'p1', nickname: 'Mochi', team: 'A', vehicle: 'crate-tank', look: me.look, items: ['herb-heal'] },
+    { playerId: 'p2', nickname: 'Tofu', team: 'B', vehicle: 'crate-tank', look: { coat: 'grey', scarf: 'blue' }, items: [] },
   ],
 };
 
@@ -117,18 +117,18 @@ describe('BattleScene', () => {
     });
 
     test("signed-in units' plates blit a cached 16 px badge; guests get none", () => {
-      const accounts = { p1: { rank: { tier: 'night-hunter' as const, unranked: false } } };
+      const accounts = { p1: { rank: { tier: 'harvest' as const, unranked: false } } };
       const { scene } = setup(undefined, 'p1', { accounts });
       const images = canvasImages.at(-1)!;
       scene.tick(performance.now());
       const draws = badgeDraws(images);
       expect(draws).toHaveLength(1); // p1 only
       expect(draws[0]!.slice(3)).toEqual([16, 16]);
-      expect((draws[0]![0] as HTMLCanvasElement).getAttribute('aria-label')).toBe('Night Hunter');
+      expect((draws[0]![0] as HTMLCanvasElement).getAttribute('aria-label')).toBe('Harvest');
     });
 
     test('steady-state frames neither measure text nor redraw the badge art', () => {
-      const accounts = { p1: { rank: { tier: 'night-hunter' as const, unranked: false } } };
+      const accounts = { p1: { rank: { tier: 'harvest' as const, unranked: false } } };
       const { scene } = setup(undefined, 'p1', { accounts });
       const calls = canvasCalls.at(-1)!;
       const images = canvasImages.at(-1)!;
@@ -149,7 +149,7 @@ describe('BattleScene', () => {
       const images = canvasImages.at(-1)!;
       scene.tick(performance.now());
       expect(badgeDraws(images)).toHaveLength(0);
-      accounts.p2 = { rank: { tier: 'kitten', unranked: false } };
+      accounts.p2 = { rank: { tier: 'seed', unranked: false } };
       scene.onRoomState(room());
       scene.tick(performance.now() + 16);
       expect(badgeDraws(images)).toHaveLength(1);
@@ -190,7 +190,7 @@ describe('BattleScene', () => {
       key('keydown', 'ArrowUp');
       key('keyup', 'ArrowUp');
       key('keydown', 'Digit2');
-      key('keydown', 'KeyZ'); // p1 has catnip-heal; p2 has no items
+      key('keydown', 'KeyZ'); // p1 has herb-heal; p2 has no items
       key('keydown', 'Space');
       key('keyup', 'Space');
       const events = sent().map((x) => x.event);
@@ -492,7 +492,7 @@ describe('BattleScene', () => {
       const { scene, fire } = setup(undefined, 'p1', { sound });
       const { msg } = fire(70);
       const events: ShotEvent[] = [
-        { t: 100, type: 'explosion', x: 1200, y: 600, radius: 60, weapon: 'cannonball' },
+        { t: 100, type: 'explosion', x: 1200, y: 600, radius: 60, weapon: 'cabbage' },
         { t: 110, type: 'damage', unitId: 'p2', amount: 120, hpAfter: 0, direct: true },
         { t: 120, type: 'death', unitId: 'p2', cause: 'hp' },
         { t: 130, type: 'bounce', x: 1000, y: 600 },
@@ -516,7 +516,7 @@ describe('BattleScene', () => {
       let wall = Date.now() - 500;
       const { scene, fire } = setup(undefined, 'p1', { sound, perfNow: () => perf, now: () => wall });
       const { msg } = fire(70);
-      const events: ShotEvent[] = [{ t: 100, type: 'explosion', x: 1200, y: 600, radius: 60, weapon: 'cannonball' }];
+      const events: ShotEvent[] = [{ t: 100, type: 'explosion', x: 1200, y: 600, radius: 60, weapon: 'cabbage' }];
       // The shot message arrives 100 ms later than that offset says: the clock eases 10% toward
       // the new sample, so the shot counts as 90 ms in.
       wall = msg.serverNow - 400;
@@ -533,7 +533,7 @@ describe('BattleScene', () => {
       const { scene, fire } = setup(undefined, 'p1', { sound });
       const { msg } = fire(70);
       const events: ShotEvent[] = [
-        { t: 100, type: 'explosion', x: 1200, y: 600, radius: 60, weapon: 'cannonball' },
+        { t: 100, type: 'explosion', x: 1200, y: 600, radius: 60, weapon: 'cabbage' },
         { t: 110, type: 'damage', unitId: 'p2', amount: 120, hpAfter: 0, direct: true },
         { t: 900, type: 'bounce', x: 1000, y: 600 },
       ];
@@ -863,7 +863,7 @@ describe('BattleScene', () => {
     const run = (scene: BattleScene, t0: number, from: number, to: number, step = 10) => {
       for (let r = from; r <= to; r += step) scene.tick(t0 + r);
     };
-    const ssBoom = (x: number, y: number, t = 100): ShotEvent => ({ t, type: 'explosion', x, y, radius: 75, weapon: 'mega-box' });
+    const ssBoom = (x: number, y: number, t = 100): ShotEvent => ({ t, type: 'explosion', x, y, radius: 75, weapon: 'mega-melon' });
     const elapsedAt = (ms: number) => Date.now() - ms / 0.9; // the clock eases 10% toward an older sample
 
     test('playback holds during a hit-stop', () => {
@@ -1029,7 +1029,7 @@ describe('BattleScene', () => {
       scene.onShot({
         ...msg,
         events: [
-          { t: 100, type: 'explosion', x: p2.x, y: p2.y - 25, radius: 40, weapon: 'cannonball' },
+          { t: 100, type: 'explosion', x: p2.x, y: p2.y - 25, radius: 40, weapon: 'cabbage' },
           { t: 100, type: 'damage', unitId: 'p2', amount: 50, hpAfter: p2.hp - 50, direct: true },
         ],
         durationMs: 3000,
@@ -1363,8 +1363,8 @@ describe('BattleScene', () => {
         const launch = frames.find((q) => q.flying > 0)!;
         expect(launch.r, as).toBe(SS_INTRO_MS);
         expect(launch.expression, as).toBe('shout');
-        // The banner names the Special Shot (the box tank's).
-        expect(titles, as).toEqual(new Set(['Mega Box']));
+        // The banner names the Special Shot (the crate tank's).
+        expect(titles, as).toEqual(new Set(['Mega Melon']));
         vi.mocked(art.drawUnit).mockRestore();
       }
     });

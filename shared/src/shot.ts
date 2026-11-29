@@ -30,7 +30,7 @@ export interface ShotInput {
   slot: ShotSlot;
   angle: number;
   power: number;
-  mods: { double: boolean; teleport: boolean; powerClaw: boolean };
+  mods: { double: boolean; teleport: boolean; powerSpice: boolean };
 }
 
 export interface ShotContext { terrain: Terrain; units: UnitState[]; wind: Wind; suddenDeath: boolean }
@@ -45,7 +45,7 @@ export interface ShotOutcome {
 }
 
 export const DIRECT_HIT_BONUS = 1.2;
-export const POWER_CLAW_FACTOR = 1.25;
+export const POWER_SPICE_FACTOR = 1.25;
 /**
  * The shooter's own hitbox does not block projectiles for this long after the run's launch
  * (measured from the launch, so children spawned later get no fresh window).
@@ -141,7 +141,7 @@ export class Sim {
   teleport: TeleportState = 'off';
   private nextId = 0;
 
-  constructor(readonly ctx: ShotContext, readonly shooter: UnitState, readonly powerClaw: boolean) {}
+  constructor(readonly ctx: ShotContext, readonly shooter: UnitState, readonly powerSpice: boolean) {}
 
   now(): number {
     return Math.round(this.step * 1000 * SIM_DT) + this.runOffsetMs;
@@ -281,19 +281,19 @@ export class Sim {
   }
 }
 
-/** Damage before the power claw and rounding. */
+/** Damage before the power spice and rounding. */
 export interface DamageHit { unit: UnitState; raw: number; direct: boolean }
 
 /**
- * Applies damage: × power claw, rounded, 0 skipped → damage events → hp deaths → settle units.
+ * Applies damage: × power spice, rounded, 0 skipped → damage events → hp deaths → settle units.
  * Settles even when nothing is hit (the caller may have carved terrain).
  */
 export function applyDamage(sim: Sim, hits: readonly DamageHit[]): void {
-  const claw = sim.powerClaw ? POWER_CLAW_FACTOR : 1;
+  const spice = sim.powerSpice ? POWER_SPICE_FACTOR : 1;
   const hurt: UnitState[] = [];
   for (const { unit, raw, direct } of hits) {
     if (!unit.alive) continue;
-    const amount = Math.round(raw * claw);
+    const amount = Math.round(raw * spice);
     if (amount <= 0) continue;
     sim.hurt(unit, amount, direct);
     hurt.push(unit);
@@ -476,7 +476,7 @@ export function simulateShot(ctx: ShotContext, input: ShotInput): ShotOutcome {
   shooter.angle = input.angle;
   shooter.stats.shotsFired += 1;
 
-  const sim = new Sim(ctx, shooter, input.mods.powerClaw);
+  const sim = new Sim(ctx, shooter, input.mods.powerSpice);
   const runs = input.mods.double || ctx.suddenDeath ? 2 : 1;
   for (let r = 0; r < runs && shooter.alive; r++) {
     if (r > 0) sim.startRun(sim.endT + DOUBLE_GAP_MS);

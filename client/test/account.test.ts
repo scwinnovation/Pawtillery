@@ -272,22 +272,22 @@ describe('lobby header', () => {
 
     // Signed in.
     document.body.textContent = '';
-    const a = account({ gold: 120, rank: { tier: 'tomcat', unranked: false } });
+    const a = account({ gold: 120, rank: { tier: 'sapling', unranked: false } });
     stubAuthFetch([signedIn(a)]);
     ({ sock } = await setup());
     sock.fire('welcome', welcome(member(a)));
     expect(button('Save progress ⭐', '.lobby-screen header')).toBeUndefined();
     expect(header().querySelector('.gold')!.textContent).toBe('🪙 120');
     const badge = header().querySelector('.rank-badge')!;
-    expect(badge.querySelector('canvas')!.title).toBe('Tomcat');
-    expect(badge.querySelector('canvas')!.getAttribute('aria-label')).toBe('Tomcat');
+    expect(badge.querySelector('canvas')!.title).toBe('Sapling');
+    expect(badge.querySelector('canvas')!.getAttribute('aria-label')).toBe('Sapling');
     expect(header().textContent).toContain('Mochi');
     expect(button('Sign out', '.lobby-screen header')).toBeDefined();
     // createApp provides the profile hook before the lobby renders.
     expect(button('Profile', '.lobby-screen header')).toBeDefined();
 
     // account.state re-renders the header.
-    sock.fire('account.state', { ...a, gold: 165, rank: { tier: 'kitten', unranked: true } });
+    sock.fire('account.state', { ...a, gold: 165, rank: { tier: 'seed', unranked: true } });
     expect(header().querySelector('.gold')!.textContent).toBe('🪙 165');
     expect(header().querySelector('.rank-badge canvas')!.getAttribute('aria-label')).toBe('Unranked');
   });

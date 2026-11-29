@@ -194,11 +194,11 @@ describe('installTouch: the HUD buttons', () => {
   });
 
   test('the item bar uses one delegated listener, so rebuilt buttons keep working', () => {
-    hud.update(hudState(['teleport', 'catnip-heal']));
-    q('[data-item="catnip-heal"]').click();
+    hud.update(hudState(['teleport', 'herb-heal']));
+    q('[data-item="herb-heal"]').click();
     hud.update(hudState(['double-shot']));
     q('[data-item="double-shot"]').click();
-    expect(sink.useItem.mock.calls).toEqual([['catnip-heal'], ['double-shot']]);
+    expect(sink.useItem.mock.calls).toEqual([['herb-heal'], ['double-shot']]);
   });
 
   test('uninstalling removes every listener', () => {

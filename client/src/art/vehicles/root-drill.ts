@@ -1,4 +1,4 @@
-/** Scratch Drill: a sisal-rope drum on a carpet base with a spinning drill nose. */
+/** Root Drill: a sisal-rope drum on a carpet base with a spinning drill nose. */
 import { C, OUTLINE } from '../palette';
 import { circle, line, paint, path, roundRect } from '../draw';
 import { BARREL_LEN, type VehicleArt } from './rig';
@@ -17,7 +17,7 @@ const CAP = path('M-36 -64 C-44 -64 -48 -56 -48 -46 C-48 -36 -44 -28 -36 -28 C-4
 const TUFTS = path('M-40 -26 l2 -3 l2 3 M-24 -26 l2 -3 l2 3 M-8 -26 l2 -3 l2 3 M8 -26 l2 -3 l2 3 M24 -26 l2 -3 l2 3');
 const BIT = path(`M18 -11 L${BARREL_LEN} 0 L18 11Z`);
 
-export const scratchDrill: VehicleArt = {
+export const rootDrill: VehicleArt = {
   seat: { x: -12, y: 0 },
 
   body(ctx) {

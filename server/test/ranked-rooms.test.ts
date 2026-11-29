@@ -148,7 +148,7 @@ describe('ranked rooms', () => {
     const bound = g.next<RoomState>('room.state');
     expect(await devSignIn(cookieJar(s.url), 'carol', g.welcome.token)).toBe('/?saved=1');
     const carol = s.game.ctx.store.findIdentity('dev', 'carol')!;
-    expect((await bound).members[1]).toMatchObject({ accountId: carol, rank: { tier: 'alley-cat', unranked: true } });
+    expect((await bound).members[1]).toMatchObject({ accountId: carol, rank: { tier: 'sprout', unranked: true } });
     expect(await a.c.emit('room.settings', { ranked: true })).toEqual({ ok: false, error: 'ranked-requires-account' });
     expect((await g.emit('room.leave', {})).ok).toBe(true);
 
@@ -250,7 +250,7 @@ describe('ranked rooms', () => {
     const g = await connectClient(s.url, 'Tabby');
     const joined = await g.emit<RoomState>('room.join', { id });
     const [host, guest] = joined.value!.members;
-    expect(host).toMatchObject({ playerId: a.you.id, accountId: a.account.id, rank: { tier: 'prowler', unranked: false } });
+    expect(host).toMatchObject({ playerId: a.you.id, accountId: a.account.id, rank: { tier: 'bloom', unranked: false } });
     // Others see the tier only, never the rating.
     expect(Object.keys(host!.rank!).sort()).toEqual(['tier', 'unranked']);
     expect(JSON.stringify(joined.value)).not.toContain('rating');
@@ -261,13 +261,13 @@ describe('ranked rooms', () => {
     rate(1600);
     let seen = g.next<RoomState>('room.state');
     s.game.ctx.syncAccount(a.account.id);
-    expect((await seen).members[0]!.rank).toEqual({ tier: 'night-hunter', unranked: false });
+    expect((await seen).members[0]!.rank).toEqual({ tier: 'harvest', unranked: false });
 
     // So does a look change (account.setLook refreshes the whole seat).
     rate(1750);
     seen = g.next<RoomState>('room.state');
     expect((await a.c.emit('account.setLook', { look: { coat: 'tuxedo', scarf: 'green' } })).ok).toBe(true);
-    expect((await seen).members[0]).toMatchObject({ look: { coat: 'tuxedo', scarf: 'green' }, rank: { tier: 'big-cat', unranked: false } });
+    expect((await seen).members[0]).toMatchObject({ look: { coat: 'tuxedo', scarf: 'green' }, rank: { tier: 'prize-pumpkin', unranked: false } });
   });
 
   it('quickJoin skips ranked rooms for guests', async () => {

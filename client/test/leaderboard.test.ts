@@ -7,7 +7,7 @@ import { FakeSocket } from './fake-socket';
 
 const entry = (i: number, over: Partial<LeaderboardEntry> = {}): LeaderboardEntry => ({
   accountId: `acc-top-${i}`, nickname: `Cat${i}`, look: { coat: 'orange', scarf: 'red' },
-  rank: { tier: 'prowler', unranked: false }, ...over,
+  rank: { tier: 'bloom', unranked: false }, ...over,
 });
 const top100 = Array.from({ length: 100 }, (_, i) => entry(i + 1));
 
@@ -44,7 +44,7 @@ describe('leaderboard modal', () => {
     expect(rows).toHaveLength(100);
     expect(rows[0]!.querySelector('.lb-pos')!.textContent).toBe('1');
     expect(rows[99]!.querySelector('.lb-pos')!.textContent).toBe('100');
-    expect(rows[0]!.querySelector('.rank-badge canvas')!.getAttribute('aria-label')).toBe('Prowler');
+    expect(rows[0]!.querySelector('.rank-badge canvas')!.getAttribute('aria-label')).toBe('Bloom');
     expect(rows[0]!.querySelector('.cat-portrait')).not.toBeNull();
     expect(rows[0]!.querySelector('.lb-name')!.textContent).toBe('Cat1');
     expect(document.querySelectorAll('.lb-rating')).toHaveLength(0);
@@ -60,7 +60,7 @@ describe('leaderboard modal', () => {
     expect(mine.querySelector('.lb-pos')!.textContent).toBe('150');
     expect(mine.querySelector('.lb-name')!.textContent).toBe('Mochi');
     expect(mine.querySelector('.lb-rating')!.textContent).toMatch(/1061/);
-    expect(mine.querySelector('.rank-badge canvas')!.getAttribute('aria-label')).toBe('Alley Cat');
+    expect(mine.querySelector('.rank-badge canvas')!.getAttribute('aria-label')).toBe('Sprout');
     expect(document.querySelectorAll('.lb-rating')).toHaveLength(1);
   });
 

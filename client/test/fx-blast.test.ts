@@ -118,7 +118,7 @@ describe('lettering', () => {
 
   it('every vehicle has its own words', () => {
     for (const v of VEHICLE_IDS) expect(WORDS[v].length).toBeGreaterThan(0);
-    expect(WORDS['box-tank']).toContain('KRAK!');
+    expect(WORDS['crate-tank']).toContain('KRAK!');
   });
 
   it('draws a starburst and the word, restoring the canvas', () => {

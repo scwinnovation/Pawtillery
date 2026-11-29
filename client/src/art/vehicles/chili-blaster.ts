@@ -1,4 +1,4 @@
-/** Laser Pointer: a rounded gadget cart with an antenna and a glowing red-lens pointer barrel. */
+/** Chili Blaster: a rounded gadget cart with an antenna and a glowing red-lens pointer barrel. */
 import { C, OUTLINE } from '../palette';
 import { circle, line, paint, path, roundRect, withAlpha } from '../draw';
 import { BARREL_LEN, type VehicleArt } from './rig';
@@ -14,7 +14,7 @@ const TRIM = path('M-46 -34 C-20 -30 20 -30 46 -34 L46 -28 C20 -24 -20 -24 -46 -
 const VENTS = path('M18 -50 l8 0 M17 -45 l10 0 M18 -40 l8 0');
 const ANTENNA = path('M-38 -56 C-42 -70 -50 -80 -54 -96');
 
-export const laserPointer: VehicleArt = {
+export const chiliBlaster: VehicleArt = {
   seat: { x: -12, y: -1 },
 
   back(ctx, pose) {

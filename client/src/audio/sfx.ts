@@ -5,7 +5,7 @@
  * first one (`installUnlock`); until then, and whenever the context is suspended, `play` does
  * nothing (no queue that would burst out later). Every sound is one short "voice": a gain node
  * into a modest master gain and a gentle compressor; at most `MAX_VOICES` play at once, the
- * oldest cut first, so a hairball storm can't clip. The mute flag lives in `game.muted`.
+ * oldest cut first, so a popcorn storm can't clip. The mute flag lives in `game.muted`.
  */
 
 export type Sfx = 'fire' | 'explosion' | 'bounce' | 'hit' | 'turn' | 'click' | 'meow' | 'heal' | 'teleport';

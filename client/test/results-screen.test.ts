@@ -143,13 +143,13 @@ describe('results rewards', () => {
   const signedIn = { account: account({ id: 'acc-1' }) };
   /** Mochi (p1, me) and Tofu (p2) are signed in; Pudding and Noodle are guests. */
   const accounts: ResultsData['accounts'] = {
-    p1: { accountId: 'acc-1', rank: { tier: 'alley-cat', unranked: false } },
-    p2: { accountId: 'acc-2', rank: { tier: 'house-cat', unranked: false } },
+    p1: { accountId: 'acc-1', rank: { tier: 'sprout', unranked: false } },
+    p2: { accountId: 'acc-2', rank: { tier: 'seedling', unranked: false } },
   };
   const rewards: MatchRewardsMessage = {
     perPlayer: [
-      { playerId: 'p1', gold: 68, rankBefore: { tier: 'alley-cat', unranked: false }, rankAfter: { tier: 'house-cat', unranked: false } },
-      { playerId: 'p2', gold: 25, rankBefore: { tier: 'house-cat', unranked: false }, rankAfter: { tier: 'alley-cat', unranked: false } },
+      { playerId: 'p1', gold: 68, rankBefore: { tier: 'sprout', unranked: false }, rankAfter: { tier: 'seedling', unranked: false } },
+      { playerId: 'p2', gold: 25, rankBefore: { tier: 'seedling', unranked: false }, rankAfter: { tier: 'sprout', unranked: false } },
     ],
     mine: { ratingBefore: 1040, ratingAfter: 1060 },
   };
@@ -167,7 +167,7 @@ describe('results rewards', () => {
     expect(mine.querySelector('.reward-gold')!.textContent).toBe('🪙 +68');
     expect(mine.querySelector('.reward-delta')!.textContent).toBe('+20');
     expect(mine.querySelector('.reward-rank.up')).not.toBeNull();
-    expect(mine.querySelector('.reward-rank .rank-badge canvas')!.getAttribute('aria-label')).toBe('House Cat');
+    expect(mine.querySelector('.reward-rank .rank-badge canvas')!.getAttribute('aria-label')).toBe('Seedling');
     const tofu = rowOf(root, 'Tofu');
     expect(tofu.querySelector('.reward-gold')!.textContent).toBe('🪙 +25');
     expect(tofu.querySelector('.reward-delta')).toBeNull(); // only my own rating change
@@ -220,7 +220,7 @@ describe('results rewards', () => {
     const openProfile = vi.fn(() => () => {});
     const { root } = mount({ result, looks, accounts }, me, 'playing', { openProfile });
     const tofu = rowOf(root, 'Tofu');
-    expect(tofu.querySelector('.rank-badge canvas')!.getAttribute('aria-label')).toBe('House Cat');
+    expect(tofu.querySelector('.rank-badge canvas')!.getAttribute('aria-label')).toBe('Seedling');
     tofu.querySelector<HTMLButtonElement>('button.name-link')!.click();
     expect(openProfile).toHaveBeenCalledWith('acc-2', expect.any(Function));
     const pudding = rowOf(root, 'Pudding');

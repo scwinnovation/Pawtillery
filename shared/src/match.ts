@@ -81,7 +81,7 @@ export interface TurnEnd {
 /** Every ss shot is delayed this long, so each client can play the cut-in in the gap. */
 export const SS_INTRO_MS = 500;
 const WALK_DEATH_MS = 800;
-const CATNIP_HEAL = 300;
+const HERB_HEAL = 300;
 const TEAM_HEAL = 150;
 
 const ok = <T>(value: T): R<T> => ({ ok: true, value });
@@ -198,7 +198,7 @@ export class Match {
       target.hp += applied;
       events.push({ t: 0, type: 'heal', unitId: target.id, amount: applied, hpAfter: target.hp });
     };
-    if (item === 'catnip-heal') heal(unit, CATNIP_HEAL);
+    if (item === 'herb-heal') heal(unit, HERB_HEAL);
     if (item === 'team-heal') {
       for (const c of this.units) if (c.alive && c.team === unit.team) heal(c, TEAM_HEAL);
     }
@@ -241,7 +241,7 @@ export class Match {
       { terrain: this.terrain, units: this.units, wind: turn.wind, suddenDeath: turn.suddenDeath },
       {
         shooterId: unit.id, slot, angle: unit.angle, power,
-        mods: { double: item === 'double-shot', teleport: item === 'teleport', powerClaw: item === 'power-claw' },
+        mods: { double: item === 'double-shot', teleport: item === 'teleport', powerSpice: item === 'power-spice' },
       },
     );
     this.terrainChanges.push(...out.terrainChanges);

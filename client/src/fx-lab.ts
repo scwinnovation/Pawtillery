@@ -9,7 +9,7 @@
  * stepped by hand (captures). It is the scene's injected `now` and `perfNow`, and it stamps the
  * scene's animation frames, so everything (hit-stops and the cut-in too) plays at that speed.
  *
- * Query: `?vehicle=box-tank&slot=ss&speed=0.25&auto=1` fires on load; with `&charge=1` the auto shot
+ * Query: `?vehicle=crate-tank&slot=ss&speed=0.25&auto=1` fires on load; with `&charge=1` the auto shot
  * is a 1 s charge and a release. `window.fxLab` is the capture script's handle (e2e/fx-capture.ts).
  */
 import './styles.css';
@@ -52,13 +52,13 @@ const TARGET_DISTANCE = 600;
 const ROW_GAP = 120;
 /** The stress stage's target outlasts three Special Shots. */
 const STRESS_TARGET_HP = 10_000;
-/** Hairball Storm, Fish Rain, Giant Yarn: the many-impact Special Shots, back to back. */
-const STRESS: readonly VehicleId[] = ['hairball-mortar', 'fishbone-catapult', 'yarn-launcher'];
+/** Popcorn Storm, Seed Rain, Giant Pea: the many-impact Special Shots, back to back. */
+const STRESS: readonly VehicleId[] = ['popcorn-mortar', 'salad-slinger', 'pod-launcher'];
 const LOOKS: readonly CatLook[] = [
   { coat: 'orange', scarf: 'red' }, { coat: 'tuxedo', scarf: 'yellow' }, { coat: 'cream', scarf: 'purple' },
 ];
 const TARGET_LOOK: CatLook = { coat: 'grey', scarf: 'blue' };
-const NO_MODS = { double: false, teleport: false, powerClaw: false };
+const NO_MODS = { double: false, teleport: false, powerSpice: false };
 
 /**
  * A shot as the scene got it: its start (lab ms), its length, and when its launch and first impact
@@ -191,7 +191,7 @@ function makeStage(vehicles: readonly VehicleId[]): Stage {
       ...vehicles.map((vehicle, i) => ({
         playerId: `unit-${i}`, nickname: VEHICLES[vehicle].name, team: 'A' as const, vehicle, look: LOOKS[i % LOOKS.length]!, items: [],
       })),
-      { playerId: TARGET, nickname: 'Target', team: 'B', vehicle: 'box-tank', look: TARGET_LOOK, items: [] },
+      { playerId: TARGET, nickname: 'Target', team: 'B', vehicle: 'crate-tank', look: TARGET_LOOK, items: [] },
     ],
   };
   const match = new Match(config, now);
@@ -381,7 +381,7 @@ const controls = (s: Stage): BattleControls => s.scene['controls'];
 
 // ---- what the panel and the capture script do -----------------------------------------------------
 
-let vehicle: VehicleId = VEHICLE_IDS.includes(params.get('vehicle') as VehicleId) ? params.get('vehicle') as VehicleId : 'box-tank';
+let vehicle: VehicleId = VEHICLE_IDS.includes(params.get('vehicle') as VehicleId) ? params.get('vehicle') as VehicleId : 'crate-tank';
 let status = '';
 
 /** A settled stage for these shooters: a fresh one gets SETTLE_MS for the camera to find the shooter. */
@@ -430,7 +430,7 @@ async function release(): Promise<ShotInfo> {
   return shot;
 }
 
-/** Hairball Storm, Fish Rain and Giant Yarn, each sent when the one before has played out. */
+/** Popcorn Storm, Seed Rain and Giant Pea, each sent when the one before has played out. */
 async function stress(): Promise<void> {
   const s = await ready(STRESS);
   let aim = aimPower(s.match, 'unit-0', 'ss');

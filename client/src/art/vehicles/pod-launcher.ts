@@ -1,4 +1,4 @@
-/** Yarn Launcher: a wicker basket on wooden wheels with a pink tube loaded with yarn (art sample). */
+/** Pod Launcher: a wicker basket on wooden wheels with a pink tube loaded with yarn (art sample). */
 import { C } from '../palette';
 import { circle, line, paint, path, roundRect, withAlpha } from '../draw';
 import { BARREL_LEN, type VehicleArt } from './rig';
@@ -21,7 +21,7 @@ const WEAVE_CROSS = path(Array.from({ length: 12 }, (_, i) => `M${-44 + i * 8} -
 const YARN_WRAP = path('M-8 -9 q8 6 16 0 M-11 -1 q11 7 22 0 M-8 7 q8 -6 16 0 M-3 -11 q-5 11 0 22');
 const STRAND = path('M10 6 q10 6 4 16 q-3 6 3 10');
 
-export const yarnLauncher: VehicleArt = {
+export const podLauncher: VehicleArt = {
   seat: { x: -10, y: 0 },
 
   body(ctx) {

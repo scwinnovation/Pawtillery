@@ -19,12 +19,12 @@ export const LETTER_MS = LETTER_IN_MS + LETTER_HOLD_MS + LETTER_OUT_MS;
 export const LETTER_PEAK = 1.25;
 
 export const WORDS: Record<VehicleId, readonly string[]> = {
-  'box-tank': ['KRAK!', 'BOOM!', 'KA-BLAM!'],
-  'yarn-launcher': ['FWUMP!', 'BOING!'],
-  'fishbone-catapult': ['SPLOOSH!', 'SPLAT!'],
-  'laser-pointer': ['ZZAP!', 'BZZT!'],
-  'hairball-mortar': ['HORK!', 'PFFT!'],
-  'scratch-drill': ['GRRIND!', 'KRUNCH!'],
+  'crate-tank': ['KRAK!', 'BOOM!', 'KA-BLAM!'],
+  'pod-launcher': ['FWUMP!', 'BOING!'],
+  'salad-slinger': ['SPLOOSH!', 'SPLAT!'],
+  'chili-blaster': ['ZZAP!', 'BZZT!'],
+  'popcorn-mortar': ['HORK!', 'PFFT!'],
+  'root-drill': ['GRRIND!', 'KRUNCH!'],
 };
 
 const FONT = 'ui-rounded, "Nunito", "Segoe UI Rounded", system-ui, sans-serif';

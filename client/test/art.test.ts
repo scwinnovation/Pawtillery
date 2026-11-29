@@ -105,7 +105,7 @@ describe('drawUnit', () => {
     const scales: [number, number][] = [];
     const { ctx } = mockContext();
     (ctx as unknown as Record<string, unknown>).scale = (sx: number, sy: number) => scales.push([sx, sy]);
-    art.drawUnit(ctx, 'box-tank', { coat: 'grey', scarf: 'blue' }, pose({ facing: -1 }));
+    art.drawUnit(ctx, 'crate-tank', { coat: 'grey', scarf: 'blue' }, pose({ facing: -1 }));
     expect(scales.some(([sx, sy]) => sx < 0 && sy > 0)).toBe(true);
   });
 
@@ -145,7 +145,7 @@ describe('unit pose: expressions, recoil, squash, charge, tint', () => {
   test('each expression draws a different face', () => {
     const faces = EXPRESSIONS.map((expression) => {
       const { ctx, log } = mockContext();
-      art.drawUnit(ctx, 'box-tank', look, pose({ expression }));
+      art.drawUnit(ctx, 'crate-tank', look, pose({ expression }));
       return JSON.stringify(log.map((e) => [e.name, e.args.map((a) => (typeof a === 'number' ? a : typeof a))]));
     });
     expect(new Set(faces).size).toBe(EXPRESSIONS.length);
@@ -154,7 +154,7 @@ describe('unit pose: expressions, recoil, squash, charge, tint', () => {
   test('dizzy spiral eyes rotate with t', () => {
     const at = (t: number) => {
       const { ctx, log } = mockContext();
-      art.drawUnit(ctx, 'box-tank', look, pose({ expression: 'dizzy', t }));
+      art.drawUnit(ctx, 'crate-tank', look, pose({ expression: 'dizzy', t }));
       return log.filter((e) => e.name === 'lineTo').map((e) => e.args);
     };
     expect(at(1)).not.toEqual(at(1.2));
@@ -175,7 +175,7 @@ describe('unit pose: expressions, recoil, squash, charge, tint', () => {
   test('squash scales about the feet', async () => {
     const { RIG_SCALE } = await import('../src/art/vehicles/rig');
     const { ctx, log } = mockContext();
-    art.drawUnit(ctx, 'box-tank', look, pose({ squashX: 1.08, squashY: 0.92 }));
+    art.drawUnit(ctx, 'crate-tank', look, pose({ squashX: 1.08, squashY: 0.92 }));
     const xf = log.filter((e) => ['translate', 'scale', 'rotate', 'setTransform', 'transform'].includes(e.name));
     const i = xf.findIndex((e) => e.name === 'scale' && e.args[0] === 1.08 && e.args[1] === 0.92);
     expect(i).toBeGreaterThan(0);
@@ -185,7 +185,7 @@ describe('unit pose: expressions, recoil, squash, charge, tint', () => {
     ]);
     // No squash, no extra scale.
     const plain = mockContext();
-    art.drawUnit(plain.ctx, 'box-tank', look, pose());
+    art.drawUnit(plain.ctx, 'crate-tank', look, pose());
     const scales = (l: typeof log) => l.filter((e) => e.name === 'scale').length;
     expect(scales(plain.log)).toBe(scales(log) - 1);
   });
@@ -193,7 +193,7 @@ describe('unit pose: expressions, recoil, squash, charge, tint', () => {
   test('charge vibrates the barrel at 27 Hz, deterministically from t', () => {
     const barrelYs = (charge: number, t: number) => {
       const { ctx, log } = mockContext();
-      art.drawUnit(ctx, 'box-tank', look, pose({ charge, t }));
+      art.drawUnit(ctx, 'crate-tank', look, pose({ charge, t }));
       return log.filter((e) => e.name === 'translate' && e.args[0] === 0).map((e) => e.args[1]);
     };
     // A quarter period of 27 Hz is the peak: 1.5 rig units × charge. (Not 30 Hz: that is half a
@@ -208,7 +208,7 @@ describe('unit pose: expressions, recoil, squash, charge, tint', () => {
   test('charge 0 draws no glow; charge > 0 draws one at the muzzle', () => {
     const glows = (charge: number) => {
       const { ctx, log } = mockContext();
-      art.drawUnit(ctx, 'box-tank', look, pose({ charge }));
+      art.drawUnit(ctx, 'crate-tank', look, pose({ charge }));
       return log.filter((e) => e.name === 'fill' && e.fillStyle === palette.C.muzzleGlow).length;
     };
     expect(glows(0)).toBe(0);
@@ -231,14 +231,14 @@ describe('unit pose: expressions, recoil, squash, charge, tint', () => {
     try {
       const none = mockContext();
       none.ctx.globalAlpha = 1;
-      art.drawUnit(none.ctx, 'box-tank', look, pose());
+      art.drawUnit(none.ctx, 'crate-tank', look, pose());
       expect(none.calls).not.toContain('drawImage');
       expect(offscreen.calls).toHaveLength(0);
 
       for (let i = 0; i < 3; i++) {
         const main = mockContext();
         main.ctx.globalAlpha = 1;
-        art.drawUnit(main.ctx, 'yarn-launcher', look, pose({ tint: 0.6 }));
+        art.drawUnit(main.ctx, 'pod-launcher', look, pose({ tint: 0.6 }));
         const blits = main.log.filter((e) => e.name === 'drawImage');
         expect(blits).toHaveLength(1);
         expect(blits[0]!.alpha).toBeCloseTo(0.6);
@@ -254,7 +254,7 @@ describe('unit pose: expressions, recoil, squash, charge, tint', () => {
     }
     // Without OffscreenCanvas (jsdom) the unit still draws.
     const { ctx } = mockContext();
-    expect(() => art.drawUnit(ctx, 'box-tank', look, pose({ tint: 1 }))).not.toThrow();
+    expect(() => art.drawUnit(ctx, 'crate-tank', look, pose({ tint: 1 }))).not.toThrow();
   });
 });
 

@@ -237,14 +237,14 @@ your tier.
 
 | Tier | Rating |
 | --- | --- |
-| Kitten | 0–899 |
-| Alley Cat | 900–1049 |
-| House Cat | 1050–1199 |
-| Tomcat | 1200–1349 |
-| Prowler | 1350–1499 |
-| Night Hunter | 1500–1699 |
-| Big Cat | 1700–1899 |
-| Lion Heart | 1900+ |
+| Seed | 0–899 |
+| Sprout | 900–1049 |
+| Seedling | 1050–1199 |
+| Sapling | 1200–1349 |
+| Bloom | 1350–1499 |
+| Harvest | 1500–1699 |
+| Prize Pumpkin | 1700–1899 |
+| Golden Harvest | 1900+ |
 
 **Gold** (signed-in players, every match): 20 for playing, +30 for a win (+15 for a draw), +1
 per 100 damage dealt and +5 per kill, capped at **100 per match**. A match that lasted fewer

@@ -20,7 +20,7 @@ export const account = (over: Partial<AccountSummary> = {}): AccountSummary => (
   look: { coat: 'grey', scarf: 'blue' },
   rating: 1000,
   rankedPlayed: 7,
-  rank: { tier: 'alley-cat', unranked: false },
+  rank: { tier: 'sprout', unranked: false },
   gold: 120,
   providers: ['google'],
   renameAvailableAt: null,

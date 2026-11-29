@@ -9,7 +9,7 @@ import { pointer } from './pointer';
 function fakeSink() {
   let aim: AimState = { angle: 45, facing: 1, min: 10, max: 80 };
   let walking: -1 | 0 | 1 = 0;
-  const items: ItemId[] = ['teleport', 'catnip-heal', 'double-shot'];
+  const items: ItemId[] = ['teleport', 'herb-heal', 'double-shot'];
   const sink = {
     // As the real controls: a walk turns the unit its way, and it can't be turned while walking.
     move: vi.fn((dir: -1 | 0 | 1) => {
@@ -113,7 +113,7 @@ describe('installKeyboard', () => {
     for (const code of ['Digit1', 'Digit2', 'Digit3', 'KeyQ', 'KeyW', 'KeyE']) tap(code);
     expect(sink.selectShot.mock.calls.map(([s]) => s)).toEqual(['s1', 's2', 'ss', 's1', 's2', 'ss']);
     for (const code of ['KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyB', 'KeyN']) tap(code);
-    expect(sink.useItem.mock.calls.map(([i]) => i)).toEqual(['teleport', 'catnip-heal', 'double-shot']);
+    expect(sink.useItem.mock.calls.map(([i]) => i)).toEqual(['teleport', 'herb-heal', 'double-shot']);
   });
 
   test('keys typed into a text field are left alone', () => {

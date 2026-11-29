@@ -16,7 +16,7 @@ export const SLAB = (() => {
 
 export function makeUnit(id: string, team: TeamId, x: number, over: Partial<UnitState> = {}): UnitState {
   return {
-    id, playerId: `p-${id}`, nickname: `cat_${id}`, team, vehicle: 'box-tank',
+    id, playerId: `p-${id}`, nickname: `cat_${id}`, team, vehicle: 'crate-tank',
     look: { coat: 'orange', scarf: 'red' },
     x, y: 0, facing: team === 'A' ? 1 : -1, angle: 45,
     hp: 1000, maxHp: 1000, alive: true, delay: 0, ss: 0, items: [], lastTurnIndex: 0,
@@ -34,7 +34,7 @@ export function makeCtx(units: UnitState[], terrain: Terrain = SLAB.clone()): Sh
 export function input(over: Partial<ShotInput> = {}, mods: Partial<ShotInput['mods']> = {}): ShotInput {
   return {
     shooterId: 'a', slot: 's1', angle: 45, power: 50,
-    mods: { double: false, teleport: false, powerClaw: false, ...mods },
+    mods: { double: false, teleport: false, powerSpice: false, ...mods },
     ...over,
   };
 }

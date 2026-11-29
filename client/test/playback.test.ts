@@ -6,8 +6,8 @@ import { PATH_STEP_MS, Playback } from '../src/battle/playback';
 const STEP = 2 * SIM_DT * 1000;
 
 const proj = (t: number, id: number, path: [number, number][]): ShotEvent =>
-  ({ t, type: 'projectile', id, weapon: 'cannonball', path });
-const boom = (t: number, x: number, y: number): ShotEvent => ({ t, type: 'explosion', x, y, radius: 40, weapon: 'cannonball' });
+  ({ t, type: 'projectile', id, weapon: 'cabbage', path });
+const boom = (t: number, x: number, y: number): ShotEvent => ({ t, type: 'explosion', x, y, radius: 40, weapon: 'cabbage' });
 
 describe('Playback', () => {
   test('a path point lasts two sim steps', () => {
@@ -20,7 +20,7 @@ describe('Playback', () => {
 
     const start = pb.at(100).projectiles;
     expect(start).toHaveLength(1);
-    expect(start[0]).toMatchObject({ id: 0, weapon: 'cannonball', x: 0, y: 0 });
+    expect(start[0]).toMatchObject({ id: 0, weapon: 'cabbage', x: 0, y: 0 });
 
     const mid = pb.at(100 + STEP / 2).projectiles[0]!;
     expect(mid.x).toBeCloseTo(5, 6);

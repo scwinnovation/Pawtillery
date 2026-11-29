@@ -1,9 +1,9 @@
-/** Hairball Mortar: a pot-bellied glazed ceramic pot on stubby paw legs with a fat mortar tube. */
+/** Popcorn Mortar: a pot-bellied glazed ceramic pot on stubby paw legs with a fat mortar tube. */
 import { OUTLINE } from '../palette';
 import { ellipse, line, paint, path, roundRect } from '../draw';
 import { BARREL_LEN, type VehicleArt } from './rig';
 import { hub } from './parts';
-import { drawHairball } from '../projectiles';
+import { drawPopcorn } from '../projectiles';
 
 const GLAZE = { base: '#5fc9a8', shade: '#3a9c80', light: '#b4f2dc', cream: '#f8ead0', creamShade: '#dcc59c' };
 const FUR = { base: '#c9a27a', shade: '#9a7552', light: '#ecd2b0' };
@@ -20,7 +20,7 @@ const TUBE_SHADE = path('M-4 11 C6 17 22 17 32 10 L36 9 L36 4 C26 11 8 12 -4 6Z'
 const TUFT = path('M-9 -14 L-8 -22 L-4 -16 L-1 -26 L2 -16 L6 -23 L7 -14Z');
 const TUFT_STRANDS = path('M-1 -17 l0 -5 M3 -16 l1 -3');
 
-export const hairballMortar: VehicleArt = {
+export const popcornMortar: VehicleArt = {
   seat: { x: -16, y: 2 },
 
   body(ctx) {
@@ -51,7 +51,7 @@ export const hairballMortar: VehicleArt = {
     // A loaded hairball first so the lip overlaps it.
     ctx.save();
     ctx.translate(L + 1, 0);
-    drawHairball(ctx, 0, 11, FUR.base, FUR.shade, FUR.light);
+    drawPopcorn(ctx, 0, 11, FUR.base, FUR.shade, FUR.light);
     ctx.restore();
     const tube = TUBE();
     paint(ctx, tube, GLAZE.base, 0);

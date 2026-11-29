@@ -10,7 +10,7 @@ const state = (over: Partial<HudState> = {}): HudState => ({
   moveLeft: 60,
   ss: 40,
   slot: 's1',
-  items: ['catnip-heal', 'teleport'],
+  items: ['herb-heal', 'teleport'],
   itemUsed: null,
   myTurn: true,
   suddenDeath: false,
@@ -58,18 +58,18 @@ describe('Hud', () => {
 
   test('marks the selected shot and lists items, with mount points for touch controls', () => {
     const hud = new Hud(root);
-    hud.update(state({ slot: 's2', shotNames: { s1: 'Cannonball', s2: 'Twin Balls', ss: 'Mega Box' } }));
+    hud.update(state({ slot: 's2', shotNames: { s1: 'Cabbage', s2: 'Twin Sprouts', ss: 'Mega Melon' } }));
     expect(hud.slotButtons.s2.getAttribute('aria-pressed')).toBe('true');
     expect(hud.slotButtons.s1.getAttribute('aria-pressed')).toBe('false');
-    expect(hud.slotButtons.s2.textContent).toContain('Twin Balls');
+    expect(hud.slotButtons.s2.textContent).toContain('Twin Sprouts');
     expect(hud.slotButtons.ss.dataset.slot).toBe('ss');
     const items = [...hud.itemBar.querySelectorAll<HTMLButtonElement>('button[data-item]')];
-    expect(items.map((b) => b.dataset.item)).toEqual(['catnip-heal', 'teleport']);
+    expect(items.map((b) => b.dataset.item)).toEqual(['herb-heal', 'teleport']);
     expect(items.every((b) => !b.disabled)).toBe(true);
     expect(hud.moveSlot.isConnected && hud.fireSlot.isConnected).toBe(true);
 
     // Used this turn: shown, and the rest can't be used until next turn.
-    hud.update(state({ items: ['teleport'], itemUsed: 'catnip-heal' }));
+    hud.update(state({ items: ['teleport'], itemUsed: 'herb-heal' }));
     expect(q('.hud-item-used').hidden).toBe(false);
     expect(hud.itemBar.querySelector<HTMLButtonElement>('button[data-item="teleport"]')!.disabled).toBe(true);
   });

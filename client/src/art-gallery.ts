@@ -133,12 +133,12 @@ addPanels([{
 
 // ---- Poses ----
 const POSES: { vehicle: (typeof VEHICLE_IDS)[number]; look: CatLook; over: Partial<UnitPose>; text: string }[] = [
-  { vehicle: 'box-tank', look: { coat: 'grey', scarf: 'green' }, over: { facing: -1, angle: 20 }, text: 'facing left, 20°' },
-  { vehicle: 'yarn-launcher', look: { coat: 'orange', scarf: 'pink' }, over: { angle: 75, recoil: 14 }, text: 'recoil 14, 75°' },
-  { vehicle: 'hairball-mortar', look: { coat: 'cream', scarf: 'yellow' }, over: { angle: 85, blink: true }, text: 'blink, 85°' },
-  { vehicle: 'laser-pointer', look: { coat: 'tuxedo', scarf: 'red' }, over: { angle: 0, charge: 1, expression: 'focus' }, text: 'charge 1, 0°' },
-  { vehicle: 'fishbone-catapult', look: { coat: 'grey', scarf: 'purple' }, over: { facing: -1, angle: 89, squashX: 1.08, squashY: 0.92 }, text: 'squash 1.08/0.92, 89°' },
-  { vehicle: 'scratch-drill', look: { coat: 'orange', scarf: 'blue' }, over: { facing: -1, angle: 10, tint: 0.6 }, text: 'tint 0.6, 10°' },
+  { vehicle: 'crate-tank', look: { coat: 'grey', scarf: 'green' }, over: { facing: -1, angle: 20 }, text: 'facing left, 20°' },
+  { vehicle: 'pod-launcher', look: { coat: 'orange', scarf: 'pink' }, over: { angle: 75, recoil: 14 }, text: 'recoil 14, 75°' },
+  { vehicle: 'popcorn-mortar', look: { coat: 'cream', scarf: 'yellow' }, over: { angle: 85, blink: true }, text: 'blink, 85°' },
+  { vehicle: 'chili-blaster', look: { coat: 'tuxedo', scarf: 'red' }, over: { angle: 0, charge: 1, expression: 'focus' }, text: 'charge 1, 0°' },
+  { vehicle: 'salad-slinger', look: { coat: 'grey', scarf: 'purple' }, over: { facing: -1, angle: 89, squashX: 1.08, squashY: 0.92 }, text: 'squash 1.08/0.92, 89°' },
+  { vehicle: 'root-drill', look: { coat: 'orange', scarf: 'blue' }, over: { facing: -1, angle: 10, tint: 0.6 }, text: 'tint 0.6, 10°' },
 ];
 const EXPRESSIONS: { expression: UnitPose['expression']; look: CatLook }[] = [
   { expression: 'idle', look: { coat: 'orange', scarf: 'red' } },
@@ -176,7 +176,7 @@ addPanels([{
         ctx.save();
         ctx.translate(cx + dx, 400);
         ctx.scale(zoom, zoom);
-        art.drawUnit(ctx, 'box-tank', s.look, pose(0, 0, t, 40 + i, { angle: 30, expression: s.expression }));
+        art.drawUnit(ctx, 'crate-tank', s.look, pose(0, 0, t, 40 + i, { angle: 30, expression: s.expression }));
         ctx.restore();
       }
       label(ctx, s.expression, cx + 40, 416);
@@ -351,7 +351,7 @@ addPanels([{
 // ---- Rank badges ----
 const BADGES: RankBadge[] = [
   ...RANK_TIERS.map((t): RankBadge => ({ tier: t.id, unranked: false })),
-  { tier: 'kitten', unranked: true },
+  { tier: 'seed', unranked: true },
 ];
 const BADGE_COL = 146;
 const BADGE_ROWS = [[128, 78], [64, 196], [32, 254], [20, 292]] as const;

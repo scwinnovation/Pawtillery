@@ -12,10 +12,10 @@ function fakeCanvas(w: number, h: number): HTMLCanvasElement {
 setSpriteFactory(fakeCanvas);
 
 const imp = (o: Partial<Impact> = {}): Impact => ({
-  t: 0, kind: 'explosion', x: 500, y: 400, radius: 40, weapon: 'cannonball', vehicle: 'box-tank', slot: 's1', direct: false, index: 0,
+  t: 0, kind: 'explosion', x: 500, y: 400, radius: 40, weapon: 'cabbage', vehicle: 'crate-tank', slot: 's1', direct: false, index: 0,
   ...o,
 });
-const ss = (o: Partial<Impact> = {}): Impact => imp({ weapon: 'mega-box', slot: 'ss', radius: 75, ...o });
+const ss = (o: Partial<Impact> = {}): Impact => imp({ weapon: 'mega-melon', slot: 'ss', radius: 75, ...o });
 
 function make(level: MotionLevel = 'full', phone = false) {
   const fx = new BattleFx({ motion: () => MOTION[level], phone: () => phone, terrainColors: ['#b88a5a', '#8a5f38', '#6fbf4a'], rand: () => 0 });
@@ -52,7 +52,7 @@ describe('BattleFx', () => {
     const fx = make();
     fx.impact(imp({ direct: true }), 0);
     fx.update(50, 50, () => null);
-    fx.impact(imp({ direct: true, weapon: 'yarn-ball', vehicle: 'yarn-launcher', x: 900 }), 50);
+    fx.impact(imp({ direct: true, weapon: 'bouncy-pea', vehicle: 'pod-launcher', x: 900 }), 50);
     expect(fx.lettering).toBe('FWUMP!');
   });
 
@@ -71,13 +71,13 @@ describe('BattleFx', () => {
     expect(fx.trauma.value).toBe(1);
   });
 
-  it('particles never exceed 300 over a hairball-storm impact list', () => {
+  it('particles never exceed 300 over a popcorn-storm impact list', () => {
     const fx = make();
     const rand = vi.fn(Math.random);
     const storm = new BattleFx({ motion: () => MOTION.full, phone: () => false, terrainColors: ['#b88a5a'], rand });
     for (const f of [fx, storm]) {
       for (let i = 0; i < 8; i++) {
-        f.impact(imp({ weapon: 'hairball-storm', vehicle: 'hairball-mortar', slot: 'ss', radius: 34, index: i, x: 200 + i * 30, t: i * 40 }), i * 40);
+        f.impact(imp({ weapon: 'popcorn-storm', vehicle: 'popcorn-mortar', slot: 'ss', radius: 34, index: i, x: 200 + i * 30, t: i * 40 }), i * 40);
         f.update(i * 40 + 20, 20, () => 420);
         expect(f.particles.count).toBeLessThanOrEqual(MAX_PARTICLES);
       }
@@ -102,9 +102,9 @@ describe('BattleFx', () => {
     const scorch = vi.fn();
     fx.onScorch = scorch;
     fx.impact(imp({ x: 321, y: 456 }), 0);
-    expect(scorch).toHaveBeenCalledWith(321, 456, 36); // cannonball: crater 36, blast 40
+    expect(scorch).toHaveBeenCalledWith(321, 456, 36); // cabbage: crater 36, blast 40
     scorch.mockClear();
-    fx.impact(imp({ kind: 'strike', weapon: 'zap', vehicle: 'laser-pointer', slot: 'ss', radius: 0 }), 0);
+    fx.impact(imp({ kind: 'strike', weapon: 'chili-beam', vehicle: 'chili-blaster', slot: 'ss', radius: 0 }), 0);
     expect(scorch).not.toHaveBeenCalled(); // a strike digs a column, not a crater
   });
 

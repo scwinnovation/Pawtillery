@@ -24,10 +24,10 @@ export const DEFAULT_FAMILY: FamilyFx = {
 };
 
 export const FAMILY_FX: Record<VehicleId, FamilyFx> = {
-  'box-tank': DEFAULT_FAMILY,
-  'yarn-launcher': DEFAULT_FAMILY,
-  'fishbone-catapult': DEFAULT_FAMILY,
-  'laser-pointer': DEFAULT_FAMILY,
-  'hairball-mortar': DEFAULT_FAMILY,
-  'scratch-drill': DEFAULT_FAMILY,
+  'crate-tank': DEFAULT_FAMILY,
+  'pod-launcher': DEFAULT_FAMILY,
+  'salad-slinger': DEFAULT_FAMILY,
+  'chili-blaster': DEFAULT_FAMILY,
+  'popcorn-mortar': DEFAULT_FAMILY,
+  'root-drill': DEFAULT_FAMILY,
 };

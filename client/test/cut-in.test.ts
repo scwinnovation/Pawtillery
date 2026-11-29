@@ -13,7 +13,7 @@ const PHONE = { w: 844, h: 390, phone: true } as const;
 function drawAt(ageMs: number, opts: { side?: CutInSide; slide?: boolean; view?: typeof DESKTOP | typeof PHONE } = {}) {
   const view = opts.view ?? DESKTOP;
   const portrait = document.createElement('canvas');
-  const cut = new CutIn(portrait, 'Mega Box', 'A', opts.side ?? 'left');
+  const cut = new CutIn(portrait, 'Mega Melon', 'A', opts.side ?? 'left');
   const m = mockContext();
   const look = opts.slide === false ? MOTION.off : MOTION.full;
   cut.draw(m.ctx, view.w, view.h, ageMs, look, view.phone);
@@ -70,7 +70,7 @@ describe('CutIn', () => {
     const portrait = document.createElement('canvas');
     for (const spot of [{ x: 640, y: 420, r: 110 }, { x: 300, y: 180, r: 110 }]) {
       const m = mockContext();
-      new CutIn(portrait, 'Mega Box', 'B', 'right').draw(m.ctx, 1280, 720, 250, MOTION.full, false, spot);
+      new CutIn(portrait, 'Mega Melon', 'B', 'right').draw(m.ctx, 1280, 720, 250, MOTION.full, false, spot);
       const ys = m.log.filter((c) => c.name === 'moveTo' || c.name === 'lineTo').map((c) => c.args[1] as number);
       const clear = Math.max(...ys) <= spot.y - spot.r || Math.min(...ys) >= spot.y + spot.r;
       expect(clear, `spot at ${spot.y}`).toBe(true);
@@ -95,7 +95,7 @@ describe('CutIn', () => {
 
   test('only the first frame lays out: later frames measure no text and build no gradient', () => {
     const portrait = document.createElement('canvas');
-    const cut = new CutIn(portrait, 'Mega Box', 'A', 'left');
+    const cut = new CutIn(portrait, 'Mega Melon', 'A', 'left');
     const spot = { x: 640, y: 420, r: 110 };
     const first = mockContext();
     cut.draw(first.ctx, 1280, 720, 100, MOTION.full, false, spot);

@@ -116,8 +116,8 @@ describe('match runner', () => {
     const snap = s.start.snapshot;
     expect(snap.mapId).toBe(MAP_IDS[randInt(createRng(seed), 0, MAP_IDS.length - 1)]);
     expect(snap.units.map((c) => [c.playerId, c.nickname, c.team, c.vehicle, c.items, c.look])).toEqual([
-      [a.welcome.you.id, 'Alice', 'A', 'box-tank', ['catnip-heal', 'power-claw', 'teleport', 'team-heal'], TEST_LOOK],
-      [b.welcome.you.id, 'Bobby', 'B', 'box-tank', ['catnip-heal', 'power-claw', 'teleport', 'team-heal'], TEST_LOOK],
+      [a.welcome.you.id, 'Alice', 'A', 'crate-tank', ['herb-heal', 'power-spice', 'teleport', 'team-heal'], TEST_LOOK],
+      [b.welcome.you.id, 'Bobby', 'B', 'crate-tank', ['herb-heal', 'power-spice', 'teleport', 'team-heal'], TEST_LOOK],
     ]);
     expect(snap).toMatchObject({ terrainChanges: [], moveLeft: MOVE_GAUGE, result: null });
     expect(typeof s.start.serverNow).toBe('number');
@@ -180,8 +180,8 @@ describe('match runner', () => {
     expect(await cur.emit('match.selectShot', { slot: 's2' })).toEqual({ ok: true, value: 's2' });
     expect(await slot).toEqual({ unitId: curId, slot: 's2' });
     const item = oth.next<MatchItemMessage>('match.item');
-    expect((await cur.emit('match.useItem', { item: 'power-claw' })).ok).toBe(true);
-    expect(await item).toEqual({ unitId: curId, item: 'power-claw', events: [] });
+    expect((await cur.emit('match.useItem', { item: 'power-spice' })).ok).toBe(true);
+    expect(await item).toEqual({ unitId: curId, item: 'power-spice', events: [] });
 
     const shotCur = cur.next<MatchShotMessage>('match.shot');
     const shotOth = oth.next<MatchShotMessage>('match.shot');

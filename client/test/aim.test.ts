@@ -36,11 +36,11 @@ describe('angleFromDrag', () => {
   });
 
   test('angle clamps to vehicle range', () => {
-    // Box Tank: 10–80.
+    // Crate Tank: 10–80.
     expect(angleFromDrag(pivot, { x: 150, y: 100 }, 1, 10, 80)).toEqual({ angle: 10, facing: 1 });
     expect(angleFromDrag(pivot, { x: 150, y: 140 }, 1, 10, 80)).toEqual({ angle: 10, facing: 1 }); // below the horizon
     expect(angleFromDrag(pivot, { x: 101, y: 0 }, 1, 10, 80)).toEqual({ angle: 80, facing: 1 });
-    // Laser Pointer: 0–60, dragged down-left flips and clamps to 0.
+    // Chili Blaster: 0–60, dragged down-left flips and clamps to 0.
     expect(angleFromDrag(pivot, { x: 40, y: 130 }, 1, 0, 60)).toEqual({ angle: 0, facing: -1 });
   });
 });

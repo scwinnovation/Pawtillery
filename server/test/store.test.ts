@@ -24,7 +24,7 @@ function ranked(id: string, rating: number, played: number, now: number) {
 }
 
 const histRow = (accountId: string, at: number): HistoryRow & { accountId: string } => ({
-  accountId, at, mapId: 'sunny-isles', ranked: true, team: 'A', result: 'win', ratingDelta: 12, gold: 50, damage: 300, kills: 2, vehicle: 'box-tank',
+  accountId, at, mapId: 'sunny-isles', ranked: true, team: 'A', result: 'win', ratingDelta: 12, gold: 50, damage: 300, kills: 2, vehicle: 'crate-tank',
 });
 
 describe('store', () => {
@@ -94,9 +94,9 @@ describe('store', () => {
     expect(a.rating).toBe(1000);
     expect(a.look).toEqual(look);
     expect(a.stats.matches).toBe(0);
-    expect(a.stats.vehicles['box-tank']).toBe(0);
+    expect(a.stats.vehicles['crate-tank']).toBe(0);
     expect(Object.keys(a.stats.vehicles)).toHaveLength(VEHICLE_IDS.length);
-    const stats = { ...a.stats, matches: 3, wins: 2, vehicles: { ...a.stats.vehicles, 'box-tank': 3 } };
+    const stats = { ...a.stats, matches: 3, wins: 2, vehicles: { ...a.stats.vehicles, 'crate-tank': 3 } };
     store.updateAfterMatch(a.id, { gold: 40, goldDay: '2026-11-23', goldToday: 40, stats, lastSeenAt: T0 + 5 });
     const b = store.getAccount(a.id)!;
     expect(b.stats).toEqual(stats);
@@ -112,7 +112,7 @@ describe('store', () => {
     const s = store.getAccount(a.id)!.stats;
     expect(s.matches).toBe(4);
     expect(s.rankedWins).toBe(0);
-    expect(s.vehicles['laser-pointer']).toBe(0);
+    expect(s.vehicles['chili-blaster']).toBe(0);
   });
 
   it('nickname uniqueness is case-insensitive', () => {
@@ -208,7 +208,7 @@ describe('store', () => {
     store.addHistory(histRow(a.id, 3));
     const h = store.history(a.id, 2);
     expect(h.map((r) => r.at)).toEqual([3, 2]);
-    expect(h[1]).toEqual({ at: 2, mapId: 'sunny-isles', ranked: false, team: 'A', result: 'win', ratingDelta: null, gold: 50, damage: 300, kills: 2, vehicle: 'box-tank' });
+    expect(h[1]).toEqual({ at: 2, mapId: 'sunny-isles', ranked: false, team: 'A', result: 'win', ratingDelta: null, gold: 50, damage: 300, kills: 2, vehicle: 'crate-tank' });
   });
 
   it('leaderboard orders by rating desc, ties by ranked_played desc then created_at asc, excludes < 5 ranked', () => {

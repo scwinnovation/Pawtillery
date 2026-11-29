@@ -39,7 +39,7 @@ test('projectiles collide with the taller collision box, so shells hit the head'
   expect(findContact(sim, { x: 900, y: GROUND - 106 }, { x: 1100, y: GROUND - 106 })).toBeNull();
 });
 
-test('cannonball direct hit deals 300 and carves a crater', () => {
+test('cabbage direct hit deals 300 and carves a crater', () => {
   const build = () => makeCtx([makeUnit('a', 'A', 600), makeUnit('b', 'B', 1200)]);
   const { ctx, out } = scanPower(build, {}, {}, (ev) =>
     ofType(ev, 'damage').some((d) => d.unitId === 'b' && d.direct));
@@ -50,7 +50,7 @@ test('cannonball direct hit deals 300 and carves a crater', () => {
   expect(dmg.filter((d) => d.unitId === 'a')).toEqual([]);
   expect(b.hp).toBe(700);
   expect(out.terrainChanges).toHaveLength(1);
-  expect(out.terrainChanges[0]).toMatchObject({ kind: 'circle', r: WEAPONS.cannonball.craterRadius });
+  expect(out.terrainChanges[0]).toMatchObject({ kind: 'circle', r: WEAPONS.cabbage.craterRadius });
   expect(ofType(out.events, 'terrain')).toHaveLength(1);
   expect(out.dealtToEnemies).toBe(300);
   expect(out.takenByUnit).toEqual({ b: 300 });
@@ -61,7 +61,7 @@ test('cannonball direct hit deals 300 and carves a crater', () => {
   const types = out.events.map((e) => e.type);
   expect(types.slice(0, 4)).toEqual(['projectile', 'explosion', 'terrain', 'damage']);
   const proj = ofType(out.events, 'projectile')[0]!;
-  expect(proj).toMatchObject({ t: 0, id: 0, weapon: 'cannonball' });
+  expect(proj).toMatchObject({ t: 0, id: 0, weapon: 'cabbage' });
   const ex = ofType(out.events, 'explosion')[0]!;
   expect(proj.path.at(-1)).toEqual([ex.x, ex.y]);
   for (const [x, y] of proj.path) { expect(Number.isInteger(x)).toBe(true); expect(Number.isInteger(y)).toBe(true); }
@@ -78,13 +78,13 @@ test('splash damage falls off linearly', () => {
   const [a, b, c] = ctx.units as [UnitState, UnitState, UnitState];
   const sim = new Sim(ctx, a, false);
   // 20 units right of b's hitbox center (1200, 775); blast radius 40 → half damage.
-  explode(sim, 1220, GROUND - 25, WEAPONS.cannonball);
+  explode(sim, 1220, GROUND - 25, WEAPONS.cabbage);
   expect(ofType(sim.events, 'damage')).toEqual([{ t: 0, type: 'damage', unitId: 'b', amount: 125, hpAfter: 875, direct: false }]);
   expect(b.hp).toBe(875);
 
   // Exactly at / beyond the radius: nothing, and no 0-damage events.
-  explode(sim, 1540, GROUND - 25, WEAPONS.cannonball);
-  explode(sim, 1500, GROUND - 25 - 41, WEAPONS.cannonball);
+  explode(sim, 1540, GROUND - 25, WEAPONS.cabbage);
+  explode(sim, 1500, GROUND - 25 - 41, WEAPONS.cabbage);
   expect(ofType(sim.events, 'damage')).toHaveLength(1);
   expect(c.hp).toBe(1000);
 
@@ -94,12 +94,12 @@ test('splash damage falls off linearly', () => {
   expect(sim.dealtToEnemies).toBe(125);
 });
 
-test('power claw multiplies by 1.25', () => {
+test('power spice multiplies by 1.25', () => {
   const ctx = makeCtx([makeUnit('a', 'A', 300), makeUnit('b', 'B', 1200), makeUnit('c', 'B', 1800)]);
   const [a, b, c] = ctx.units as [UnitState, UnitState, UnitState];
   const sim = new Sim(ctx, a, true);
-  explode(sim, 1220, GROUND - 25, WEAPONS.cannonball); // 125 × 1.25 = 156.25 → 156
-  explode(sim, 1800, GROUND - 25, WEAPONS.cannonball, { directUnitId: 'c' }); // 250 × 1.2 × 1.25
+  explode(sim, 1220, GROUND - 25, WEAPONS.cabbage); // 125 × 1.25 = 156.25 → 156
+  explode(sim, 1800, GROUND - 25, WEAPONS.cabbage, { directUnitId: 'c' }); // 250 × 1.2 × 1.25
   const dmg = ofType(sim.events, 'damage');
   expect(dmg.map((d) => [d.unitId, d.amount, d.direct])).toEqual([['b', 156, false], ['c', 375, true]]);
   expect(b.hp).toBe(844);
@@ -107,7 +107,7 @@ test('power claw multiplies by 1.25', () => {
 
   // End to end through simulateShot: the scanned direct hit becomes 375.
   const build = () => makeCtx([makeUnit('a', 'A', 600), makeUnit('b', 'B', 1200)]);
-  const { out } = scanPower(build, {}, { powerClaw: true }, (ev) =>
+  const { out } = scanPower(build, {}, { powerSpice: true }, (ev) =>
     ofType(ev, 'damage').some((d) => d.unitId === 'b' && d.direct));
   expect(ofType(out.events, 'damage')).toContainEqual(expect.objectContaining({ unitId: 'b', amount: 375, direct: true }));
 });
@@ -119,7 +119,7 @@ test('friendly fire damages teammates but does not add to damageDealt', () => {
   const [a, a2, b] = ctx.units as [UnitState, UnitState, UnitState];
   const sim = new Sim(ctx, a, false);
 
-  explode(sim, 900, GROUND - 25, WEAPONS.cannonball, { directUnitId: 'a2' });
+  explode(sim, 900, GROUND - 25, WEAPONS.cabbage, { directUnitId: 'a2' });
   expect(ofType(sim.events, 'damage')).toEqual([{ t: 0, type: 'damage', unitId: 'a2', amount: 300, hpAfter: 0, direct: true }]);
   expect(a2.alive).toBe(false);
   expect(ofType(sim.events, 'death')).toEqual([{ t: 0, type: 'death', unitId: 'a2', cause: 'hp' }]);
@@ -130,11 +130,11 @@ test('friendly fire damages teammates but does not add to damageDealt', () => {
   expect(sim.takenByUnit).toEqual({ a2: 100 });
 
   // Dead units are ignored from then on.
-  explode(sim, 900, GROUND - 25, WEAPONS.cannonball);
+  explode(sim, 900, GROUND - 25, WEAPONS.cabbage);
   expect(ofType(sim.events, 'damage')).toHaveLength(1);
 
   // Enemy: raw amount in the event, applied amount in stats, +1 kill.
-  explode(sim, 1500, GROUND - 25, WEAPONS.cannonball, { directUnitId: 'b' });
+  explode(sim, 1500, GROUND - 25, WEAPONS.cabbage, { directUnitId: 'b' });
   expect(ofType(sim.events, 'damage')[1]).toMatchObject({ unitId: 'b', amount: 300, hpAfter: 0 });
   expect(b.alive).toBe(false);
   expect(a.stats.damageDealt).toBe(100);
@@ -143,7 +143,7 @@ test('friendly fire damages teammates but does not add to damageDealt', () => {
   expect(sim.takenByUnit).toEqual({ a2: 100, b: 100 });
 
   // Self damage counts as taken, not dealt.
-  explode(sim, 300, GROUND - 25, WEAPONS.cannonball);
+  explode(sim, 300, GROUND - 25, WEAPONS.cabbage);
   expect(sim.takenByUnit.a).toBe(250);
   expect(a.stats.damageDealt).toBe(100);
 });
@@ -152,7 +152,7 @@ test('crater under a unit makes it fall; over void it dies', () => {
   const ctx = makeCtx([makeUnit('a', 'A', 300), makeUnit('b', 'B', 1200)]);
   const [a, b] = ctx.units as [UnitState, UnitState];
   const sim = new Sim(ctx, a, false);
-  explode(sim, 1200, GROUND + 10, WEAPONS.cannonball);
+  explode(sim, 1200, GROUND + 10, WEAPONS.cabbage);
   const fall = ofType(sim.events, 'fall');
   expect(fall).toHaveLength(1); // a did not move, so no event for it
   expect(fall[0]).toMatchObject({ unitId: 'b', fromY: GROUND });
@@ -169,7 +169,7 @@ test('crater under a unit makes it fall; over void it dies', () => {
   const ctx2 = makeCtx([makeUnit('a', 'A', 300), makeUnit('b', 'B', 1200)], t);
   const [a2, b2] = ctx2.units as [UnitState, UnitState];
   const sim2 = new Sim(ctx2, a2, false);
-  explode(sim2, 1200, GROUND + 10, WEAPONS.cannonball);
+  explode(sim2, 1200, GROUND + 10, WEAPONS.cabbage);
   expect(b2.alive).toBe(false);
   expect(b2.hp).toBeGreaterThan(0);
   expect(ofType(sim2.events, 'fall')).toEqual([{ t: 0, type: 'fall', unitId: 'b', fromY: GROUND, toY: null }]);
@@ -277,22 +277,22 @@ test('teleport moves shooter to first impact instead of exploding', () => {
 });
 
 test('multi spawns count projectiles with even spread and interval delays', () => {
-  // twin-balls: 2 balls, spread 4°, no delay → both at t 0 with different launch directions.
+  // twin-sprouts: 2 balls, spread 4°, no delay → both at t 0 with different launch directions.
   const ctx = makeCtx([makeUnit('a', 'A', 600), makeUnit('b', 'B', 2000)]);
   const out = simulateShot(ctx, input({ slot: 's2' }));
   const projs = ofType(out.events, 'projectile');
-  expect(projs.map((p) => [p.t, p.weapon])).toEqual([[0, 'twin-balls'], [0, 'twin-balls']]);
+  expect(projs.map((p) => [p.t, p.weapon])).toEqual([[0, 'twin-sprouts'], [0, 'twin-sprouts']]);
   expect(projs[0]!.path[0]).toEqual(projs[1]!.path[0]);
   // The ±2° spread sends them to different spots.
   const ends = projs.map((p) => p.path.at(-1)![0]);
   expect(ends[0]).not.toBe(ends[1]);
   expect(ofType(out.events, 'explosion')).toHaveLength(2);
 
-  // double-dot: 2 dots 300 ms apart, same direction.
-  const ctx2 = makeCtx([makeUnit('a', 'A', 600, { vehicle: 'laser-pointer' }), makeUnit('b', 'B', 2000)]);
+  // double-chili: 2 dots 300 ms apart, same direction.
+  const ctx2 = makeCtx([makeUnit('a', 'A', 600, { vehicle: 'chili-blaster' }), makeUnit('b', 'B', 2000)]);
   const out2 = simulateShot(ctx2, input({ slot: 's2', angle: 20, power: 60 }));
   const dots = ofType(out2.events, 'projectile');
-  expect(dots.map((p) => [p.t, p.weapon])).toEqual([[0, 'double-dot'], [300, 'double-dot']]);
+  expect(dots.map((p) => [p.t, p.weapon])).toEqual([[0, 'double-chili'], [300, 'double-chili']]);
   expect(dots[1]!.path[1]).toEqual(dots[0]!.path[1]);
 });
 
@@ -301,7 +301,7 @@ test('multi spawns count projectiles with even spread and interval delays', () =
 test('seam: a custom mover replaces ballistic flight and can hand back to it', () => {
   const ctx = makeCtx([makeUnit('a', 'A', 300), makeUnit('b', 'B', 2000)]);
   const sim = new Sim(ctx, ctx.units[0]!, false);
-  const proj = sim.spawn(WEAPONS.cannonball, { x: 1000, y: 500 }, { x: 0, y: 0 });
+  const proj = sim.spawn(WEAPONS.cabbage, { x: 1000, y: 500 }, { x: 0, y: 0 });
   let calls = 0;
   proj.move = (_sim, p) => {
     calls++;
@@ -319,7 +319,7 @@ test('seam: a custom mover replaces ballistic flight and can hand back to it', (
 test('seam: a mover can pass through terrain and units with findContact options', () => {
   const ctx = makeCtx([makeUnit('a', 'A', 300), makeUnit('b', 'B', 1200)]);
   const sim = new Sim(ctx, ctx.units[0]!, false);
-  const proj = sim.spawn(WEAPONS.cannonball, { x: 1200, y: 700 }, { x: 0, y: 0 });
+  const proj = sim.spawn(WEAPONS.cabbage, { x: 1200, y: 700 }, { x: 0, y: 0 });
   const passed: string[] = [];
   const seen = new Set<string>();
   proj.move = (s, p) => {
@@ -342,7 +342,7 @@ test('seam: a contact reports the touching sample and the last free one', () => 
   const ctx = makeCtx([makeUnit('a', 'A', 300), makeUnit('b', 'B', 1200)]);
   const t = ctx.terrain;
   const sim = new Sim(ctx, ctx.units[0]!, false);
-  const proj = sim.spawn(WEAPONS.cannonball, { x: 500, y: 500 }, { x: 0, y: 0 });
+  const proj = sim.spawn(WEAPONS.cabbage, { x: 500, y: 500 }, { x: 0, y: 0 });
   const solid = (p: { x: number; y: number }) => t.isSolid(Math.round(p.x), Math.round(p.y));
 
   for (const [from, to] of [[{ x: 500, y: 780 }, { x: 500, y: 830 }], [{ x: 600, y: 770 }, { x: 640, y: 815 }]] as const) {
@@ -370,7 +370,7 @@ test('seam: a contact reports the touching sample and the last free one', () => 
 test('runSim stops a projectile that never lands at MAX_SIM_SECONDS', () => {
   const ctx = makeCtx([makeUnit('a', 'A', 300), makeUnit('b', 'B', 2000)]);
   const sim = new Sim(ctx, ctx.units[0]!, false);
-  const proj = sim.spawn(WEAPONS.cannonball, { x: 1000, y: 300 }, { x: 0, y: 0 }, { gravityFactor: 0, windFactor: 0 });
+  const proj = sim.spawn(WEAPONS.cabbage, { x: 1000, y: 300 }, { x: 0, y: 0 }, { gravityFactor: 0, windFactor: 0 });
   runSim(sim);
   expect(proj.done).toBe(true);
   expect(sim.step).toBe(Math.round(MAX_SIM_SECONDS / SIM_DT));
@@ -383,18 +383,18 @@ test('explosion events carry the weapon', () => {
   const out = simulateShot(ctx, input({ angle: 45, power: 50 }));
   const ex = ofType(out.events, 'explosion');
   expect(ex.length).toBeGreaterThan(0);
-  for (const e of ex) expect(e.weapon).toBe('cannonball');
+  for (const e of ex) expect(e.weapon).toBe('cabbage');
 });
 
 test('beam strike carries the weapon', () => {
   // Scan powers until the beam lands on the map.
   for (let power = 20; power <= 100; power += 5) {
-    const ctx = makeCtx([makeUnit('a', 'A', 600, { vehicle: 'laser-pointer' }), makeUnit('b', 'B', 1200)]);
+    const ctx = makeCtx([makeUnit('a', 'A', 600, { vehicle: 'chili-blaster' }), makeUnit('b', 'B', 1200)]);
     const out = simulateShot(ctx, input({ slot: 'ss', angle: 45, power }));
     const strikes = ofType(out.events, 'strike');
     if (strikes.length === 0) continue;
     expect(strikes).toHaveLength(1);
-    expect(strikes[0]!.weapon).toBe('zap');
+    expect(strikes[0]!.weapon).toBe('chili-beam');
     return;
   }
   throw new Error('no beam landed');

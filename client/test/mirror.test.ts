@@ -4,15 +4,15 @@ import {
 } from '@game/shared';
 import { MatchMirror } from '../src/battle/mirror';
 
-const items: ItemId[] = ['catnip-heal', 'double-shot', 'power-claw'];
+const items: ItemId[] = ['herb-heal', 'double-shot', 'power-spice'];
 const config = (seed: number): MatchConfig => ({
   mapId: 'sunny-isles',
   seed,
   mode: 'teamDeathmatch',
   players: [
-    { playerId: 'p1', nickname: 'Mochi', team: 'A', vehicle: 'box-tank', look: { coat: 'orange', scarf: 'red' }, items: [...items] },
-    { playerId: 'p2', nickname: 'Tofu', team: 'B', vehicle: 'fishbone-catapult', look: { coat: 'grey', scarf: 'blue' }, items: [...items] },
-    { playerId: 'p3', nickname: 'Miso', team: 'A', vehicle: 'yarn-launcher', look: { coat: 'cream', scarf: 'green' }, items: [] },
+    { playerId: 'p1', nickname: 'Mochi', team: 'A', vehicle: 'crate-tank', look: { coat: 'orange', scarf: 'red' }, items: [...items] },
+    { playerId: 'p2', nickname: 'Tofu', team: 'B', vehicle: 'salad-slinger', look: { coat: 'grey', scarf: 'blue' }, items: [...items] },
+    { playerId: 'p3', nickname: 'Miso', team: 'A', vehicle: 'pod-launcher', look: { coat: 'cream', scarf: 'green' }, items: [] },
   ],
 });
 

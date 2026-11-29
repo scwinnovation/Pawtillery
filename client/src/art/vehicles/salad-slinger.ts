@@ -1,4 +1,4 @@
-/** Fishbone Catapult: a wooden cart with a tub seat and a throwing arm ending in a fish-shaped bucket. */
+/** Salad Slinger: a wooden cart with a tub seat and a throwing arm ending in a fish-shaped bucket. */
 import { C, OUTLINE } from '../palette';
 import { circle, ellipse, line, paint, path, roundRect } from '../draw';
 import { BARREL_LEN, type VehicleArt } from './rig';
@@ -21,7 +21,7 @@ const FISH_TAIL = path('M-11 1 L-20 -7 L-18 1 L-20 9Z');
 const FISH_SCALES = path('M-4 3 q2 2 4 0 M2 4 q2 2 4 0 M-1 7 q2 2 4 0');
 const BONE = path('M-6 -10 L3 -14 M-4 -13 l-2 -3 M-1 -14 l-1 -3 M1 -15 l0 -3');
 
-export const fishboneCatapult: VehicleArt = {
+export const saladSlinger: VehicleArt = {
   // The arm swings up to 89°, so it draws over the cat, who sits further back to keep the face clear.
   seat: { x: -22, y: 0 },
   barrelOverUnit: true,

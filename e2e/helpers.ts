@@ -23,8 +23,8 @@ import { CHARGE_MS } from '../client/src/battle/charge';
 
 export const MAX_TURNS = 60;
 const ANGLE = 45;
-/** Everyone rides the default Box Tank and fires its S1. */
-const VEHICLE = VEHICLES['box-tank'];
+/** Everyone rides the default Crate Tank and fires its S1. */
+const VEHICLE = VEHICLES['crate-tank'];
 const WEAPON = WEAPONS[VEHICLE.shots.s1];
 
 /** A player's browser; `touch` is a phone (a touch screen): its drags are fingers, not the mouse. */
