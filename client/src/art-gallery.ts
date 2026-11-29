@@ -1,7 +1,7 @@
 /**
  * Dev-only gallery for the art kit (client/art.html). Shows every vehicle with every character (also at
  * phone scale), the characters close up (every expression, the reference outfit, every vehicle, phone
- * scale and portraits), the projectiles, blast and lettering frames, the three backgrounds and the rank badges.
+ * scale and portraits), the projectiles (also at phone scale), blast and lettering frames, the three backgrounds and the rank badges.
  * `?debug` overlays hitboxes, barrel tips and hat fits; `?t=<seconds>` freezes time.
  */
 import {
@@ -449,31 +449,54 @@ function portraitDisc(ctx: CanvasRenderingContext2D, id: CharacterId, x: number,
 }
 
 // ---- Projectiles ----
+const THEMES: MapTheme[] = ['sunny', 'kitchen', 'garden'];
+/** WEAPON_IDS run three per vehicle, in VEHICLE_IDS order: column = vehicle, row = slot (S1, S2, SS). */
+const SHOT_COLS = VEHICLE_IDS.length;
+const SHOT_ROWS = 3;
+/** Seed Rain bursts into seeds that fall straight down (no sideways speed); each grid shows one beside the packet. */
+function drawShotGrid(ctx: CanvasRenderingContext2D, t: number, colW: number, rowH: number, zoom: number, labels: boolean): void {
+  WEAPON_IDS.forEach((weapon, i) => {
+    const x = colW * Math.floor(i / SHOT_ROWS) + colW / 2;
+    const y = rowH * (i % SHOT_ROWS) + rowH * (labels ? 0.4 : 0.5);
+    const seedRain = weapon === 'seed-rain';
+    const dx = seedRain ? -colW * 0.16 : 0;
+    ctx.save();
+    ctx.translate(x + dx, y);
+    ctx.scale(zoom, zoom);
+    art.drawProjectile(ctx, weapon, 0, 0, 300, -120, t);
+    if (seedRain) art.drawProjectile(ctx, weapon, (colW * 0.36) / zoom, 0, 0, 160, t);
+    ctx.restore();
+    if (labels) label(ctx, seedRain ? 'Seed Rain + seed' : WEAPONS[weapon].name, x, y + 44);
+  });
+}
+
 addPanels([{
   title: 'Projectiles',
-  note: 'Every weapon in flight (2.5×), heading up-right.',
+  note: 'Every weapon in flight (2.5×), heading up-right; one vehicle per column (S1, S2, SS down). Seed Rain shows its packet and one falling seed.',
   w: 1320,
-  h: 220,
+  h: 330,
   draw(ctx, t) {
-    const sky = ctx.createLinearGradient(0, 0, 0, 220);
+    const sky = ctx.createLinearGradient(0, 0, 0, 330);
     sky.addColorStop(0, '#2b6fd6');
     sky.addColorStop(1, '#a8dcff');
     ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, 1320, 220);
-    WEAPON_IDS.forEach((weapon, i) => {
-      const col = i % 9;
-      const row = Math.floor(i / 9);
-      const x = 75 + col * 146;
-      const y = 62 + row * 104;
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.scale(2.5, 2.5);
-      art.drawProjectile(ctx, weapon, 0, 0, 300, -120, t);
-      ctx.restore();
-      label(ctx, WEAPONS[weapon].name, x, y + 36);
-    });
+    ctx.fillRect(0, 0, 1320, 330);
+    drawShotGrid(ctx, t, 1320 / SHOT_COLS, 110, 2.5, true);
   },
 }]);
+
+const SHOT_PHONE_COL = 64;
+const SHOT_PHONE_ROW = 40;
+addPanels(THEMES.map((theme) => ({
+  title: `Projectiles at phone scale: ${theme}`,
+  note: 'Zoom 0.55, as in a phone match, over the map sky; same grid.',
+  w: SHOT_PHONE_COL * SHOT_COLS,
+  h: SHOT_PHONE_ROW * SHOT_ROWS,
+  draw(ctx: CanvasRenderingContext2D, t: number) {
+    art.drawBackground(ctx, theme, { x: 400, y: 0, zoom: 1 }, SHOT_PHONE_COL * SHOT_COLS, SHOT_PHONE_ROW * SHOT_ROWS, t);
+    drawShotGrid(ctx, t, SHOT_PHONE_COL, SHOT_PHONE_ROW, PHONE_ZOOM, false);
+  },
+})));
 
 // ---- Effects ----
 /** Blast ages (ms) across its 900 ms life; while animating, each frame loops through it. */
@@ -550,7 +573,6 @@ function radiusGuide(ctx: CanvasRenderingContext2D, x: number, y: number, r: num
 }
 
 // ---- Backgrounds ----
-const THEMES: MapTheme[] = ['sunny', 'kitchen', 'garden'];
 addPanels(THEMES.map((theme) => ({
   title: `Background: ${theme}`,
   note: 'Camera pans to show parallax.',

@@ -326,6 +326,40 @@ describe('unit pose: expressions, recoil, squash, charge, tint', () => {
 });
 
 describe('projectiles and effects', () => {
+  /**
+   * Recorded from the cat-world projectiles (d836bd0) before they were redrawn as produce. The radius
+   * places the speed streaks and is what combat-feel scales later; a re-skin never changes it.
+   */
+  const RECORDED_RADIUS: Record<string, number> = {
+    'cabbage': 8, 'twin-sprouts': 7, 'mega-melon': 12,
+    'bouncy-pea': 7, 'rolling-onion': 8, 'giant-pea': 13,
+    'carrot-dart': 10, 'pickle-jar': 10, 'seed-rain': 9,
+    'hot-chili': 4, 'double-chili': 4, 'chili-beam': 5,
+    'popcorn': 7, 'mega-popcorn': 9, 'popcorn-storm': 10,
+    'radish-drill': 8, 'deep-root': 10, 'groundbreaker': 13,
+  };
+
+  test('projectile radii are unchanged', async () => {
+    const { SHOT_RADIUS } = await import('../src/art/projectiles');
+    expect(Object.keys(RECORDED_RADIUS).sort()).toEqual([...WEAPON_IDS].sort());
+    expect({ ...SHOT_RADIUS }).toEqual(RECORDED_RADIUS);
+  });
+
+  test('every projectile draws without throwing', () => {
+    // Up-right, straight down (a Seed Rain seed), at rest, and leftwards; early and late in flight.
+    const VELOCITIES: [number, number][] = [[300, -120], [0, 200], [0, 0], [-250, 90]];
+    for (const weapon of WEAPON_IDS) {
+      for (const [vx, vy] of VELOCITIES) {
+        for (const t of [0, 0.4, 3.33]) {
+          const { ctx, calls } = mockContext();
+          expect(() => art.drawProjectile(ctx, weapon, 50, 60, vx, vy, t), `${weapon} ${vx},${vy} t${t}`).not.toThrow();
+          expect(paintCount(calls), weapon).toBeGreaterThan(2);
+          expect(balanced(calls), weapon).toBe(true);
+        }
+      }
+    }
+  });
+
   test.each([...WEAPON_IDS])('drawProjectile %s paints something', (weapon) => {
     const { ctx, calls } = mockContext();
     art.drawProjectile(ctx, weapon, 50, 60, 120, -80, 0.4);
