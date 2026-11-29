@@ -9,24 +9,13 @@
  *
  * Every HUD control is handled by one delegated listener per event type on the HUD root, so
  * buttons the HUD rebuilds (the item bar) need no rewiring. Mouse pointers on the battlefield
- * belong to the keyboard controller (wheel zoom, drag pan).
+ * belong to the keyboard controller (wheel zoom, drag pan, slingshot pull).
  */
 import type { ShotSlot, Vec2 } from '@paw/shared';
 import { HANDLE_GRAB_PX, angleFromDrag } from './aim';
 import type { InputSink } from './controls';
-import { DirectDrag, onMyCat } from './drag';
+import type { AimScreen, DirectDrag } from './drag';
 import { barPower } from './pull';
-
-/**
- * Where the aim is on screen (CSS px from the canvas's top-left): the barrel pivot, the handle,
- * and the unit's visual middle (the body).
- */
-export interface AimScreen { pivot: Vec2; handle: Vec2; body: Vec2 }
-
-/** What a drag shows: the rubber band (pull only) and the angle/power chip at the pointer. */
-export interface DragReadout { kind: 'pull' | 'bar'; pointer: Vec2; angle: number; power: number }
-/** Where the readout goes; null clears it. */
-export interface DragFeedback { show(r: DragReadout | null): void }
 
 type Hold = { kind: 'walk' | 'fire' | 'bar'; el: HTMLElement };
 
@@ -46,12 +35,9 @@ export function installTouch(
   canvas: HTMLCanvasElement,
   hudRoot: HTMLElement,
   getAim: () => AimScreen | null,
-  feedback: DragFeedback,
-  now: () => number = () => performance.now(),
+  /** The slingshot pull or the power-bar drag: the scene's one, shared with the mouse. */
+  drag: DirectDrag,
 ): () => void {
-  /** The slingshot pull or the power-bar drag (one at a time). */
-  const drag = new DirectDrag(sink, feedback, getAim, now);
-
   // ---- the battlefield ----
   /** Fingers down for panning and pinching, by pointer id. */
   const fingers = new Map<number, Vec2>();
@@ -96,7 +82,7 @@ export function installTouch(
         capture(canvas, e.pointerId);
         return;
       }
-      if (onMyCat(p, aim) && drag.start('pull')) {
+      if (drag.startPull(p)) {
         // Pulled back from my cat; the aim and power follow once the finger moves.
         pullId = e.pointerId;
         pullAt = p;

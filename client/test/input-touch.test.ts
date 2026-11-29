@@ -3,7 +3,8 @@ import type { ItemId } from '@paw/shared';
 import type { AimState, InputSink } from '../src/battle/controls';
 import { Hud, type HudState } from '../src/battle/hud';
 import { angleFromDrag } from '../src/battle/aim';
-import { installTouch, type AimScreen } from '../src/battle/input-touch';
+import { DirectDrag, type AimScreen } from '../src/battle/drag';
+import { installTouch } from '../src/battle/input-touch';
 import { pullToShot } from '../src/battle/pull';
 import { pointer } from './pointer';
 
@@ -60,7 +61,8 @@ beforeEach(() => {
   aimScreen = { pivot: { x: 200, y: 300 }, handle: { x: 235, y: 265 }, body: { x: 200, y: 300 } };
   feedback = { show: vi.fn() };
   clock = 0;
-  off = installTouch(sink, canvas, hud.el, () => aimScreen, feedback, () => clock);
+  const drag = new DirectDrag(sink, feedback, () => aimScreen, () => clock);
+  off = installTouch(sink, canvas, hud.el, () => aimScreen, drag);
 });
 
 afterEach(() => {

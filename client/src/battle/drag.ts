@@ -5,14 +5,25 @@
  * lift-off sample or cancels.
  *
  * Every drag that starts ends in exactly one `fireAt` or `holdCancel`, and the readout is cleared.
- * The turn ending (seen on a move or the release) cancels it.
+ * The turn ending (seen on a move or the release) cancels it. The scene owns one, shared by every
+ * input type, so at most one direct drag is live at a time.
  */
 import type { Vec2 } from '@paw/shared';
 import type { InputSink } from './controls';
-import type { AimScreen, DragFeedback } from './input-touch';
 import { BAR_CANCEL_POWER, LiftOffSampler, PULL_GRAB_PX, pullToShot, type ShotAim } from './pull';
 
 export type DragKind = 'pull' | 'bar';
+
+/**
+ * Where the aim is on screen (CSS px from the canvas's top-left): the barrel pivot, the handle,
+ * and the unit's visual middle (the body).
+ */
+export interface AimScreen { pivot: Vec2; handle: Vec2; body: Vec2 }
+
+/** What a drag shows: the rubber band (pull only) and the angle/power chip at the pointer. */
+export interface DragReadout { kind: DragKind; pointer: Vec2; angle: number; power: number }
+/** Where the readout goes; null clears it. */
+export interface DragFeedback { show(r: DragReadout | null): void }
 
 /** A press at `p` (screen px) is on my cat, where a pull starts. */
 export function onMyCat(p: Vec2, screen: AimScreen | null): boolean {
@@ -41,6 +52,11 @@ export class DirectDrag {
     this.current = kind;
     this.samples.clear();
     return true;
+  }
+
+  /** A press at `p` (screen px): starts a pull if it's on my cat; false if it didn't start. */
+  startPull(p: Vec2): boolean {
+    return onMyCat(p, this.getAim()) && this.start('pull');
   }
 
   /** The pull's pointer is at `p` (screen px). False if the drag ended instead (the turn is over). */

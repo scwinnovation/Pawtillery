@@ -590,6 +590,8 @@ describe('BattleScene', () => {
     type Internals = {
       aimScreen(c: Camera): { pivot: { x: number; y: number }; handle: { x: number; y: number }; body: { x: number; y: number } } | null;
       mine(): { x: number; y: number };
+      drag: { kind: 'pull' | 'bar' | null };
+      readout: unknown;
       viewW: number;
       viewH: number;
     };
@@ -659,6 +661,23 @@ describe('BattleScene', () => {
       texts.length = 0;
       scene.tick(performance.now() + 32);
       expect(texts).not.toContain('33° · 57');
+    });
+
+    test('a mouse pull from my cat is dropped when my turn ends; the release does not fire', () => {
+      const { scene, fire, sent } = myTurn();
+      const s = inner(scene).aimScreen(cam(scene))!;
+      const canvas = document.querySelector('canvas')!;
+      canvas.dispatchEvent(pointer('pointerdown', { x: s.body.x, y: s.body.y, kind: 'mouse' }));
+      window.dispatchEvent(pointer('pointermove', { x: s.pivot.x - 100, y: s.pivot.y + 60, kind: 'mouse' }));
+      expect(inner(scene).drag.kind).toBe('pull');
+      expect(inner(scene).readout).not.toBeNull();
+      // The turn ends (the shot of my timeout plays) with the mouse still held.
+      scene.onShot(fire(50).msg);
+      scene.tick(performance.now() + 16);
+      expect(inner(scene).drag.kind).toBeNull();
+      expect(inner(scene).readout).toBeNull();
+      window.dispatchEvent(pointer('pointerup', { x: s.pivot.x - 100, y: s.pivot.y + 60, kind: 'mouse' }));
+      expect(sent('match.fire')).toEqual([]);
     });
 
     test('the handle is drawn only on touch screens', () => {

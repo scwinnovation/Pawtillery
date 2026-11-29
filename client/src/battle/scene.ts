@@ -32,9 +32,10 @@ import { HANDLE_DISTANCE, aimDirection, drawGuide, drawHandle, guideSegment } fr
 import { clampCamera, fitWorldZoom, follow, MAX_ZOOM, MIN_ZOOM, screenToWorld, worldToScreen, type Camera } from './camera';
 import { ServerClock, secondsLeft } from './clock';
 import { BattleControls, type AimState } from './controls';
+import { DirectDrag, type AimScreen, type DragFeedback, type DragReadout } from './drag';
 import { Hud, type HudState } from './hud';
 import { installKeyboard } from './input-keyboard';
-import { installTouch, type AimScreen, type DragFeedback, type DragReadout } from './input-touch';
+import { installTouch } from './input-touch';
 import { createMatchChat, type MatchChat } from './match-chat';
 import { MatchMirror } from './mirror';
 import { Playback, type PlaybackFrame } from './playback';
@@ -179,6 +180,8 @@ export class BattleScene implements DragFeedback {
   /** Name plate outlines: the stylesheet's team colours. */
   private readonly teamColor: Record<TeamId, string> = teamColors();
   private readonly controls: BattleControls;
+  /** The one direct drag (slingshot pull or power bar), shared by the mouse and touch controllers. */
+  private readonly drag: DirectDrag;
   private readonly predictor: WalkPredictor;
   private readonly chat: MatchChat;
 
@@ -295,8 +298,10 @@ export class BattleScene implements DragFeedback {
       zoom: (factor, at) => this.zoomAt(factor, at),
     }, this.perfNow);
     this.s.add(() => this.controls.dispose());
-    this.s.add(installKeyboard(this.controls, window));
-    this.s.add(installTouch(this.controls, this.canvas, this.hud.el, () => this.aimScreen(this.cam), this.feedback));
+    const getAim = () => this.aimScreen(this.cam);
+    this.drag = new DirectDrag(this.controls, this.feedback, getAim, this.perfNow);
+    this.s.add(installKeyboard(this.controls, window, this.drag));
+    this.s.add(installTouch(this.controls, this.canvas, this.hud.el, getAim, this.drag));
 
     this.resize();
     this.s.on(window, 'resize', () => this.resize());
@@ -640,10 +645,12 @@ export class BattleScene implements DragFeedback {
     return { angle: u.angleTarget, facing: u.facing, min: v.angleMin, max: v.angleMax };
   }
 
-  /** Starts the walk prediction when my turn begins and drops it when it ends. */
+  /** Starts the walk prediction when my turn begins and drops it (and any drag) when it ends. */
   private syncTurn(): void {
     const t = this.myTurn();
     if (t === this.activeTurn) return;
+    // The turn I could act in is over: a drag still held must not carry on (or into my next turn).
+    if (this.activeTurn !== null) this.drag.cancel();
     this.activeTurn = t;
     if (t === null) this.readout = null;
     const cat = this.meId ? this.mirror.cat(this.meId) : undefined;
