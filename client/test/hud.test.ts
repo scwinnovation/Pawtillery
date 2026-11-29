@@ -123,4 +123,10 @@ describe('Hud', () => {
     expect(q('.hud-callout').textContent).toBe('Your turn!');
     expect(q('.hud-callout').classList.contains('mine')).toBe(true);
   });
+
+  test('power bar has data-power-bar', () => {
+    const hud = new Hud(root);
+    hud.update(state());
+    expect(q('.hud-power').hasAttribute('data-power-bar')).toBe(true);
+  });
 });

@@ -7,9 +7,9 @@ import { drawRankBadge } from '../src/art/rank';
 import type { SoundBoard } from '../src/audio/sfx';
 import type { AppContext, Router } from '../src/router';
 import type { Camera } from '../src/battle/camera';
-import { clampCamera, screenToWorld } from '../src/battle/camera';
+import { clampCamera, screenToWorld, worldToScreen } from '../src/battle/camera';
 import { TerrainLayer } from '../src/battle/terrain-layer';
-import { BattleScene, END_BEAT_MS, type SceneOptions } from '../src/battle/scene';
+import { BattleScene, END_BEAT_MS, chipRect, type SceneOptions } from '../src/battle/scene';
 import { FakeSocket } from './fake-socket';
 import { installFakePath2D, mockContext } from './mock-canvas';
 import { pointer } from './pointer';
@@ -583,6 +583,95 @@ describe('BattleScene', () => {
         input.dispatchEvent(new KeyboardEvent('keyup', { code, key, bubbles: true, cancelable: true }));
       }
       expect(sent().filter((x) => x.event.startsWith('match.') && x.event !== 'match.chat')).toEqual([]);
+    });
+  });
+
+  describe('drag readout', () => {
+    type Internals = {
+      aimScreen(c: Camera): { pivot: { x: number; y: number }; handle: { x: number; y: number }; body: { x: number; y: number } } | null;
+      mine(): { x: number; y: number };
+      viewW: number;
+      viewH: number;
+    };
+    const inner = (scene: BattleScene) => scene as unknown as Internals;
+    /** Plays as whoever has the first turn, with that turn running. */
+    const myTurn = () => {
+      const t = setup(undefined, 'current');
+      vi.setSystemTime(t.match.snapshot().turn!.startsAt + 1);
+      t.scene.tick(performance.now());
+      return t;
+    };
+
+    test('aimScreen is available to mouse players on my turn', () => {
+      const { scene } = myTurn();
+      const s = inner(scene).aimScreen(cam(scene))!;
+      expect(s).not.toBeNull();
+      const u = inner(scene).mine();
+      const expected = worldToScreen(cam(scene), inner(scene).viewW, inner(scene).viewH, { x: u.x, y: u.y - 60 });
+      expect(s.body.x).toBeCloseTo(expected.x);
+      expect(s.body.y).toBeCloseTo(expected.y);
+    });
+
+    test('aimScreen is null when it is not my turn', () => {
+      const { scene } = setup(undefined, 'other');
+      scene.tick(performance.now());
+      expect(inner(scene).aimScreen(cam(scene))).toBeNull();
+    });
+
+    test('chip stays inside the view', () => {
+      const r = { kind: 'pull' as const, pointer: { x: 2, y: 2 }, angle: 45, power: 80 };
+      for (const body of [{ x: 200, y: 150 }, { x: -50, y: 150 }]) {
+        const c = chipRect(r, body, 60, 400, 300);
+        expect(c.x).toBeGreaterThanOrEqual(8);
+        expect(c.y).toBeGreaterThanOrEqual(8);
+        expect(c.x + c.w).toBeLessThanOrEqual(392);
+        expect(c.y + c.h).toBeLessThanOrEqual(292);
+      }
+      const far = chipRect({ ...r, kind: 'bar', pointer: { x: 399, y: 299 } }, { x: 0, y: 0 }, 60, 400, 300);
+      expect(far.x + far.w).toBeLessThanOrEqual(392);
+      expect(far.y + far.h).toBeLessThanOrEqual(292);
+    });
+
+    test('chip sits 48 px up and toward the body; a bar chip straight above', () => {
+      const pull = chipRect({ kind: 'pull', pointer: { x: 200, y: 200 }, angle: 1, power: 1 }, { x: 300, y: 100 }, 40, 800, 600);
+      expect(pull.x + pull.w / 2).toBeCloseTo(248);
+      expect(pull.y + pull.h / 2).toBeCloseTo(152);
+      const bar = chipRect({ kind: 'bar', pointer: { x: 200, y: 200 }, angle: 1, power: 1 }, { x: 300, y: 100 }, 40, 800, 600);
+      expect(bar.x + bar.w / 2).toBeCloseTo(200);
+    });
+
+    test('a pull draws its band and the chip text; clears when my turn ends', () => {
+      const { scene, fire } = myTurn();
+      const calls = canvasCalls.at(-1)!;
+      const texts: string[] = [];
+      const ctx = vi.mocked(HTMLCanvasElement.prototype.getContext).mock.results.at(-1)!.value as Record<string, unknown>;
+      ctx.fillText = (t: string) => { texts.push(t); };
+      const s = inner(scene).aimScreen(cam(scene))!;
+      scene.show({ kind: 'pull', pointer: { x: s.pivot.x - 90, y: s.pivot.y + 40 }, angle: 33, power: 57 });
+      calls.length = 0;
+      scene.tick(performance.now());
+      expect(texts).toContain('33° · 57');
+      expect(calls).toContain('roundRect');
+      expect(calls.filter((c) => c === 'lineTo').length).toBeGreaterThan(1);
+      // The turn ends (my shot plays): the readout is gone.
+      scene.onShot(fire(50).msg);
+      scene.tick(performance.now() + 16);
+      texts.length = 0;
+      scene.tick(performance.now() + 32);
+      expect(texts).not.toContain('33° · 57');
+    });
+
+    test('the handle is drawn only on touch screens', () => {
+      const arcs = () => {
+        const { scene } = myTurn();
+        const calls = canvasCalls.at(-1)!;
+        calls.length = 0;
+        scene.tick(performance.now());
+        return calls.filter((c) => c === 'arc').length;
+      };
+      const mouse = arcs();
+      vi.spyOn(window, 'matchMedia').mockImplementation((q: string) => ({ matches: q === '(pointer: coarse)', addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList);
+      expect(arcs()).toBeGreaterThan(mouse);
     });
   });
 });

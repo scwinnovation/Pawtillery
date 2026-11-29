@@ -34,7 +34,7 @@ import { ServerClock, secondsLeft } from './clock';
 import { BattleControls, type AimState } from './controls';
 import { Hud, type HudState } from './hud';
 import { installKeyboard } from './input-keyboard';
-import { installTouch, type AimScreen } from './input-touch';
+import { installTouch, type AimScreen, type DragFeedback, type DragReadout } from './input-touch';
 import { createMatchChat, type MatchChat } from './match-chat';
 import { MatchMirror } from './mirror';
 import { Playback, type PlaybackFrame } from './playback';
@@ -133,7 +133,34 @@ export function defaultZoom(viewW: number, viewH: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.min(viewW / 1300, viewH / 720)));
 }
 
-export class BattleScene {
+const READOUT_COLOR = '#ffcf3a';
+const CHIP_OFFSET = 48;
+const CHIP_MARGIN = 8;
+const CHIP_H = 26;
+const CHIP_PAD_X = 10;
+
+/**
+ * The readout chip's rect (screen px): centred 48 px above the pointer and, for a pull, 48 px
+ * toward the unit's body; clamped so the whole chip lies inside the view with an 8 px margin.
+ */
+export function chipRect(
+  r: DragReadout, body: Vec2, textW: number, viewW: number, viewH: number,
+): { x: number; y: number; w: number; h: number } {
+  const w = textW + CHIP_PAD_X * 2;
+  const dx = r.kind === 'pull' ? Math.sign(body.x - r.pointer.x) * CHIP_OFFSET : 0;
+  const cx = r.pointer.x + dx;
+  const cy = r.pointer.y - CHIP_OFFSET;
+  const maxX = Math.max(CHIP_MARGIN, viewW - CHIP_MARGIN - w);
+  const maxY = Math.max(CHIP_MARGIN, viewH - CHIP_MARGIN - CHIP_H);
+  return {
+    x: clamp(cx - w / 2, CHIP_MARGIN, maxX),
+    y: clamp(cy - CHIP_H / 2, CHIP_MARGIN, maxY),
+    w,
+    h: CHIP_H,
+  };
+}
+
+export class BattleScene implements DragFeedback {
   private readonly s = scope();
   private readonly map: MapDef;
   private readonly mirror: MatchMirror;
@@ -168,6 +195,8 @@ export class BattleScene {
   private touch = false;
   /** My turn's number while I may act in it (see `myTurn`), as of the last frame. */
   private activeTurn: number | null = null;
+  /** The drag readout (band and chip) being shown, until it is cleared or my turn ends. */
+  private readout: DragReadout | null = null;
 
   private shot: Running | null = null;
   private shotFrame: PlaybackFrame | null = null;
@@ -616,6 +645,7 @@ export class BattleScene {
     const t = this.myTurn();
     if (t === this.activeTurn) return;
     this.activeTurn = t;
+    if (t === null) this.readout = null;
     const cat = this.meId ? this.mirror.cat(this.meId) : undefined;
     if (t !== null && cat) this.predictor.begin(cat, this.mirror.moveLeft);
     else this.predictor.end();
@@ -669,9 +699,18 @@ export class BattleScene {
     return clamp(this.userZoom ?? defaultZoom(this.viewW, this.viewH), MIN_ZOOM, MAX_ZOOM);
   }
 
-  /** The touch aim handle on screen (touch screens, my turn only). */
+  /** The drag feedback sink for the touch and mouse controllers. */
+  get feedback(): DragFeedback {
+    return this;
+  }
+
+  show(r: DragReadout | null): void {
+    this.readout = r;
+  }
+
+  /** My aim on screen (any pointer type, my turn only). */
   private aimScreen(cam: Camera): AimScreen | null {
-    if (!this.touch || this.activeTurn === null) return null;
+    if (this.activeTurn === null) return null;
     const u = this.mine();
     if (!u) return null;
     const pivot = barrelPivot(u);
@@ -681,6 +720,7 @@ export class BattleScene {
     return {
       pivot: worldToScreen(cam, w, hgt, pivot),
       handle: worldToScreen(cam, w, hgt, { x: pivot.x + d.x * HANDLE_DISTANCE, y: pivot.y + d.y * HANDLE_DISTANCE }),
+      body: worldToScreen(cam, w, hgt, { x: u.x, y: u.y + CAT_FOCUS_DY }),
     };
   }
 
@@ -689,13 +729,43 @@ export class BattleScene {
     const u = this.mine();
     if (this.activeTurn === null || !u) return;
     const s = this.aimScreen(cam);
-    if (s) {
+    if (s && this.touch) {
       const v = VEHICLES[u.cat.vehicle];
       drawHandle(g, s.pivot, s.handle, u.facing, u.angleTarget, v.angleMin, v.angleMax);
     }
     // Over the handle: on phones the knob sits on the guide's line.
     const [a, b] = guideSegment(barrelTip(u, u.angleTarget), u.angleTarget, u.facing);
     drawGuide(g, worldToScreen(cam, this.viewW, this.viewH, a), worldToScreen(cam, this.viewW, this.viewH, b));
+    if (s && this.readout) this.drawReadout(g, this.readout, s);
+  }
+
+  /** The rubber band (pull only) and the angle/power chip, in screen space. */
+  private drawReadout(g: CanvasRenderingContext2D, r: DragReadout, s: AimScreen): void {
+    g.save();
+    if (r.kind === 'pull') {
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(s.pivot.x, s.pivot.y);
+      g.lineTo(r.pointer.x, r.pointer.y);
+      g.lineWidth = 3;
+      g.strokeStyle = READOUT_COLOR;
+      g.stroke();
+    }
+    const text = `${r.angle}° · ${r.power}`;
+    g.font = `800 14px ${FONT}`;
+    const c = chipRect(r, s.body, g.measureText(text).width, this.viewW, this.viewH);
+    g.beginPath();
+    g.roundRect(c.x, c.y, c.w, c.h, 12);
+    g.fillStyle = 'rgba(29, 26, 46, 0.85)';
+    g.fill();
+    g.lineWidth = 2;
+    g.strokeStyle = READOUT_COLOR;
+    g.stroke();
+    g.fillStyle = '#fff';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(text, c.x + c.w / 2, c.y + c.h / 2 + 1);
+    g.restore();
   }
 
   // ---- per frame ------------------------------------------------------------------------------

@@ -201,4 +201,65 @@ describe('BattleControls', () => {
     vi.advanceTimersByTime(500);
     expect(sent()).toEqual([['match.angle', { deg: 50 }]]);
   });
+
+  describe('direct power', () => {
+    test('powerHold sets charging and power (rounded, clamped)', () => {
+      const { c } = setup();
+      c.powerHold(42.6);
+      expect(c.charging).toBe(true);
+      expect(c.power).toBe(43);
+      c.powerHold(250);
+      expect(c.power).toBe(100);
+      c.powerHold(-5);
+      expect(c.power).toBe(0);
+    });
+
+    test('fireAt sends match.fire with that power once per turn', () => {
+      const { c, fires } = setup();
+      c.powerHold(30);
+      c.fireAt(61.4);
+      c.fireAt(90);
+      expect(fires().map((f) => f.payload)).toEqual([{ power: 61 }]);
+      expect(c.charging).toBe(false);
+      expect(c.power).toBe(61);
+      expect(c.myTurn()).toBe(false);
+    });
+
+    test('fireAt sends the pending angle first', () => {
+      const { c, sent } = setup();
+      c.setAngle(50);
+      c.setAngle(60); // throttled: still pending
+      c.fireAt(70);
+      expect(sent()).toEqual([['match.angle', { deg: 50 }], ['match.angle', { deg: 60 }], ['match.fire', { power: 70 }]]);
+    });
+
+    test('fireAt stops a walk', () => {
+      const { c, sent, host } = setup();
+      c.move(1);
+      c.fireAt(10);
+      // The server drops the walk with the fire: the stop is local only.
+      expect(host.walk).toHaveBeenLastCalledWith(0);
+      expect(sent()).toEqual([['match.move', { dir: 1 }], ['match.fire', { power: 10 }]]);
+    });
+
+    test('holdCancel clears without sending', () => {
+      const { c, sent } = setup();
+      c.powerHold(55);
+      c.holdCancel();
+      expect(c.charging).toBe(false);
+      expect(c.power).toBe(0);
+      expect(sent()).toEqual([]);
+    });
+
+    test('powerHold and fireAt are ignored when it is not my turn', () => {
+      const { c, state, sent } = setup();
+      state.turn = null;
+      c.powerHold(50);
+      c.fireAt(50);
+      expect(c.charging).toBe(false);
+      expect(c.power).toBe(0);
+      expect(c.myTurn()).toBe(false);
+      expect(sent()).toEqual([]);
+    });
+  });
 });

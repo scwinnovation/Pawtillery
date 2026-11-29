@@ -31,6 +31,14 @@ export interface InputSink {
   chargeRelease(): void;
   /** Drops a charge without firing (focus lost, touch cancelled). */
   chargeCancel(): void;
+  /** True while it's my turn and I may still act in it (not yet fired). */
+  myTurn(): boolean;
+  /** Direct power (slingshot pull, power bar): holds `power` (rounded, 0-100) on the bar. */
+  powerHold(power: number): void;
+  /** Fires at `power` now (flushes the pending angle first; once per turn). */
+  fireAt(power: number): void;
+  /** Drops a held power without firing. */
+  holdCancel(): void;
   /** Turns my cat in place (the aim handle dragged over to the other side). */
   face(dir: 1 | -1): void;
   /** Moves the view by (dx, dy) screen px: the world follows the finger or mouse. */
@@ -126,20 +134,28 @@ export class BattleControls implements InputSink {
   chargeRelease(): void {
     if (!this.charging) return;
     this.charging = false;
-    const turn = this.active();
-    if (turn === null) return;
-    this.power = Math.round(powerAt(this.now() - this.chargeAt));
-    // The server fires at the angle it has: send the latest first (the socket keeps order).
-    this.flushAngle(true);
-    // The fire ends the turn (the server drops the walk with it); stop the local prediction.
-    this.firedTurn = turn;
-    if (this.moveDir !== 0) this.move(0);
-    void request(this.sock, 'match.fire', { power: this.power }).then((res) => {
-      if (res.ok || this.firedTurn !== turn) return;
-      // Refused (or lost): this turn may try again.
-      this.firedTurn = null;
-      toast(errorText(res.error), 'error');
-    });
+    this.fire(Math.round(powerAt(this.now() - this.chargeAt)));
+  }
+
+  myTurn(): boolean {
+    return this.active() !== null;
+  }
+
+  powerHold(power: number): void {
+    if (this.active() === null) return;
+    this.charging = true;
+    this.power = clamp(Math.round(power), 0, 100);
+  }
+
+  fireAt(power: number): void {
+    this.charging = false;
+    this.fire(clamp(Math.round(power), 0, 100));
+  }
+
+  holdCancel(): void {
+    if (!this.charging) return;
+    this.charging = false;
+    this.power = 0;
   }
 
   chargeCancel(): void {
@@ -170,6 +186,24 @@ export class BattleControls implements InputSink {
 
   items(): readonly ItemId[] {
     return this.host.items();
+  }
+
+  /** Sends the shot at `power` (the turn's one fire; retried only if the server refuses it). */
+  private fire(power: number): void {
+    const turn = this.active();
+    if (turn === null) return;
+    this.power = power;
+    // The server fires at the angle it has: send the latest first (the socket keeps order).
+    this.flushAngle(true);
+    // The fire ends the turn (the server drops the walk with it); stop the local prediction.
+    this.firedTurn = turn;
+    if (this.moveDir !== 0) this.move(0);
+    void request(this.sock, 'match.fire', { power }).then((res) => {
+      if (res.ok || this.firedTurn !== turn) return;
+      // Refused (or lost): this turn may try again.
+      this.firedTurn = null;
+      toast(errorText(res.error), 'error');
+    });
   }
 
   /** The turn I may act in (my turn, not yet fired), noticing turn changes on the way. */

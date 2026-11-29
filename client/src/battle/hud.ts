@@ -168,7 +168,7 @@ export class Hud {
           h('div', { class: 'hud-dash' },
             h('div', { class: 'hud-angle', 'aria-label': 'Angle' }, h('span', { class: 'hud-angle-icon', 'aria-hidden': 'true' }, '∠'), this.angleValue),
             h('div', { class: 'hud-meters' },
-              h('div', { class: 'hud-power', role: 'meter', 'aria-label': 'Power' },
+              h('div', { class: 'hud-power', role: 'meter', 'aria-label': 'Power', dataset: { powerBar: '' } },
                 h('span', { class: 'hud-power-track' }, this.powerFill, this.powerLast)),
               h('div', { class: 'hud-gauges' },
                 h('div', { class: 'hud-gauge hud-move' },

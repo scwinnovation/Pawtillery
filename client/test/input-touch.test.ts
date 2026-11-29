@@ -16,6 +16,10 @@ function fakeSink() {
     chargeStart: vi.fn(),
     chargeRelease: vi.fn(),
     chargeCancel: vi.fn(),
+    myTurn: vi.fn(() => true),
+    powerHold: vi.fn(),
+    fireAt: vi.fn(),
+    holdCancel: vi.fn(),
     face: vi.fn((dir: 1 | -1) => { aim = { ...aim, facing: dir }; }),
     pan: vi.fn(),
     zoom: vi.fn(),
@@ -45,7 +49,7 @@ beforeEach(() => {
   hud = new Hud(root);
   sink = fakeSink();
   // Pivot at (200, 300); the handle 50 px out at 45°.
-  aimScreen = { pivot: { x: 200, y: 300 }, handle: { x: 235, y: 265 } };
+  aimScreen = { pivot: { x: 200, y: 300 }, handle: { x: 235, y: 265 }, body: { x: 200, y: 300 } };
   off = installTouch(sink, canvas, hud.el, () => aimScreen);
 });
 

@@ -13,8 +13,16 @@ import type { ShotSlot, Vec2 } from '@paw/shared';
 import { HANDLE_GRAB_PX, angleFromDrag } from './aim';
 import type { InputSink } from './controls';
 
-/** Where the aim is on screen (CSS px from the canvas's top-left): the barrel pivot and the handle. */
-export interface AimScreen { pivot: Vec2; handle: Vec2 }
+/**
+ * Where the aim is on screen (CSS px from the canvas's top-left): the barrel pivot, the handle,
+ * and the unit's visual middle (the body).
+ */
+export interface AimScreen { pivot: Vec2; handle: Vec2; body: Vec2 }
+
+/** What a drag shows: the rubber band (pull only) and the angle/power chip at the pointer. */
+export interface DragReadout { kind: 'pull' | 'bar'; pointer: Vec2; angle: number; power: number }
+/** Where the readout goes; null clears it. */
+export interface DragFeedback { show(r: DragReadout | null): void }
 
 type Hold = { kind: 'walk'; el: HTMLElement } | { kind: 'fire'; el: HTMLElement };
 
