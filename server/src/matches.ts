@@ -1,5 +1,8 @@
+import type { MatchResult, MatchRewardsEntry, MatchRewardsMessage } from '@paw/shared';
 import type { Ctx, GameSocket } from './app';
 import { MATCH_EVENTS, MatchRunner, roomChannel } from './match-runner';
+import type { Room } from './room';
+import { RewardsService, type MatchRewards, type RewardsPlayer } from './rewards';
 
 export interface Matches {
   register(socket: GameSocket): void;
@@ -23,8 +26,61 @@ export function createMatches(ctx: Ctx): Matches {
     return runner?.has(playerId) ? runner : undefined;
   };
 
+  const rewards = new RewardsService(ctx.store, ctx.now);
+
+  /**
+   * Each socket still in the room gets `match.rewards`: everyone's gold and rank tiers, plus its own
+   * exact rating (others never see it).
+   */
+  const sendRewards = (room: Room, out: MatchRewards) => {
+    const perPlayer = out.perPlayer.map(({ playerId, gold, rankBefore, rankAfter }): MatchRewardsEntry => ({
+      playerId, gold, ...(rankBefore && rankAfter ? { rankBefore, rankAfter } : {}),
+    }));
+    for (const sid of [...(ctx.io.sockets.adapter.rooms.get(roomChannel(room.id)) ?? [])]) {
+      const playerId = ctx.registry.bySocket(sid)?.id;
+      const own = out.perPlayer.find((p) => p.playerId === playerId);
+      const msg: MatchRewardsMessage = { perPlayer };
+      if (own?.ratingBefore !== undefined && own.ratingAfter !== undefined) {
+        msg.mine = { ratingBefore: own.ratingBefore, ratingAfter: own.ratingAfter };
+      }
+      ctx.io.sockets.sockets.get(sid)?.emit('match.rewards', msg);
+    }
+  };
+
+  /** Saves the match's rewards (all or nothing), tells the room, then refreshes the live accounts. */
+  const reward = (
+    room: Room, runner: MatchRunner, lineup: { ranked: boolean; players: RewardsPlayer[] }, result: MatchResult, forfeited: Set<string>,
+  ) => {
+    let out: MatchRewards;
+    try {
+      out = rewards.applyMatch({ result, ranked: lineup.ranked, mapId: runner.mapId, players: lineup.players, forfeited });
+    } catch (err) {
+      console.error('match rewards failed', err); // rolled back: nothing was written
+      return;
+    }
+    if (out.perPlayer.length === 0) return;
+    sendRewards(room, out);
+    for (const p of out.perPlayer) {
+      try {
+        ctx.syncAccount(p.accountId);
+      } catch (err) {
+        console.error('account sync after rewards failed', err);
+      }
+    }
+  };
+
   ctx.startMatch = (room) => {
     runners.get(room.id)?.dispose();
+    // Who played on which account, as room.start confirmed it: members may leave mid-match, and the
+    // room's snapshot is replaced by its next start.
+    const snapshot = room.startSnapshot;
+    const lineup = {
+      ranked: snapshot?.ranked ?? false,
+      players: room.members.map((m): RewardsPlayer => {
+        const accountId = snapshot?.accountIds.get(m.playerId);
+        return { playerId: m.playerId, team: m.team, vehicle: m.vehicle, ...(accountId ? { accountId } : {}) };
+      }),
+    };
     const runner: MatchRunner = new MatchRunner(room, ctx.io, ctx.timing, ctx.now, ctx.seed(), {
       chatLimiter: ctx.chatLimiter,
       socketOf,
@@ -32,6 +88,7 @@ export function createMatches(ctx: Ctx): Matches {
         runners.delete(room.id);
         if (lobby.roomById(room.id) === room) lobby.finishMatch(room);
       },
+      onResult: (result, forfeited) => reward(room, runner, lineup, result, forfeited),
     });
     runners.set(room.id, runner);
     runner.start();

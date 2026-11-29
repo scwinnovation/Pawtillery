@@ -22,9 +22,22 @@ export function battleScreen(): Screen {
         return;
       }
       const looks = Object.fromEntries(m.snapshot.cats.map((c) => [c.id, c.look]));
+      // Who plays signed in, with the badge they started with (the name plates show it; the
+      // results show any change next to it), noted while they are in the room: a cat that leaves
+      // mid-match keeps its badge.
+      const accounts: NonNullable<ResultsData['accounts']> = {};
+      const noteAccounts = () => {
+        for (const mem of ctx.room?.members ?? []) {
+          if (mem.accountId) accounts[mem.playerId] ??= { accountId: mem.accountId, rank: mem.rank };
+        }
+      };
+      noteAccounts();
+      // The same starting badges on the name plates (noted before the scene hears room.state).
       const scene = new BattleScene(root, ctx, m.snapshot, m.serverNow, {
-        onResult: (result) => ctx.router.show('results', { result, looks } satisfies ResultsData),
+        accounts,
+        onResult: (result) => ctx.router.show('results', { result, looks, accounts } satisfies ResultsData),
       });
+      s.add(listen(ctx.socket, 'room.state', s.guard(noteAccounts)));
       s.add(() => scene.dispose());
       // Handlers run only while mounted (the scope removes them on unmount).
       const on = s.guard;

@@ -28,6 +28,14 @@ export class FakeSocket {
     return this;
   }
 
+  /** Number of `disconnect()` calls (client-side drops). */
+  disconnectCalls = 0;
+
+  disconnect(): this {
+    this.disconnectCalls++;
+    return this;
+  }
+
   timeout(): this {
     return this;
   }

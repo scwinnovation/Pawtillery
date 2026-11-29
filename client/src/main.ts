@@ -7,4 +7,4 @@ const sound = new SoundBoard();
 sound.installUnlock(window);
 installClickSounds(document, sound);
 
-createApp(document.getElementById('app')!, connect(), DEFAULT_SCREENS, sound);
+void createApp(document.getElementById('app')!, connect(), DEFAULT_SCREENS, sound);

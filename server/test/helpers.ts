@@ -42,9 +42,16 @@ export function closeAllClients(): void {
   for (const c of open.splice(0)) c.close();
 }
 
-/** `headers` are sent with the handshake (e.g. X-Forwarded-For). */
-export async function connectRaw(url: string, headers?: Record<string, string>): Promise<RawClient> {
-  const socket: Socket<ServerToClient, ClientToServer> = io(url, { transports: ['websocket'], forceNew: true, extraHeaders: headers });
+/**
+ * `headers` are sent with the handshake (e.g. X-Forwarded-For). WebSocket only by default;
+ * `['polling']` handshakes over HTTP long-polling, as browsers do by default.
+ */
+export async function connectRaw(
+  url: string,
+  headers?: Record<string, string>,
+  transports: Array<'websocket' | 'polling'> = ['websocket'],
+): Promise<RawClient> {
+  const socket: Socket<ServerToClient, ClientToServer> = io(url, { transports, forceNew: true, extraHeaders: headers });
   await new Promise<void>((resolve, reject) => {
     socket.once('connect', () => resolve());
     socket.once('connect_error', reject);
@@ -80,4 +87,68 @@ export async function connectClient(url: string, nickname: string, token?: strin
   const res = await raw.hello(nickname, token);
   if (!res.ok) throw new Error(`hello failed: ${res.error}`);
   return { ...raw, welcome: res.value as WelcomeMessage };
+}
+
+/**
+ * A tiny cookie jar around `fetch` for the HTTP auth routes. Never follows redirects (read
+ * `location` yourself, or use `follow`). Keeps every cookie regardless of Secure/Path; drops a
+ * cookie the server clears with `Max-Age=0`.
+ */
+export interface CookieJar {
+  fetch(path: string, init?: RequestInit): Promise<Response>;
+  /** Fetches `path` (with `init`), then each relative `/auth/...` redirect, and returns the last response. */
+  follow(path: string, init?: RequestInit): Promise<Response>;
+  /** POSTs `form` to a sign-in start route as this site's own page would (same-origin `Origin`). */
+  startSignIn(path: string, form: Record<string, string>, headers?: Record<string, string>): Promise<Response>;
+  get(name: string): string | undefined;
+  set(name: string, value: string): void;
+  /** The `Cookie` request header for the jar's current cookies ('' when empty). */
+  header(): string;
+  /** The raw `Set-Cookie` lines of the last response. */
+  lastSetCookies: string[];
+}
+
+export function cookieJar(baseUrl: string): CookieJar {
+  const cookies = new Map<string, string>();
+  const jar: CookieJar = {
+    lastSetCookies: [],
+    async fetch(path, init = {}) {
+      const headers = new Headers(init.headers);
+      if (cookies.size && !headers.has('cookie')) headers.set('cookie', jar.header());
+      const res = await fetch(new URL(path, baseUrl), { ...init, headers, redirect: 'manual' });
+      jar.lastSetCookies = res.headers.getSetCookie();
+      for (const line of jar.lastSetCookies) {
+        const [pair = '', ...attrs] = line.split(';');
+        const eq = pair.indexOf('=');
+        const name = pair.slice(0, eq).trim();
+        const cleared = attrs.some((a) => /^\s*max-age=0\s*$/i.test(a));
+        if (cleared) cookies.delete(name);
+        else cookies.set(name, pair.slice(eq + 1).trim());
+      }
+      return res;
+    },
+    async follow(path, init) {
+      let res = await jar.fetch(path, init);
+      for (let hops = 0; hops < 5; hops++) {
+        const loc = res.headers.get('location');
+        if (!loc?.startsWith('/auth/')) break;
+        res = await jar.fetch(loc);
+      }
+      return res;
+    },
+    startSignIn: (path, form, headers = {}) =>
+      jar.fetch(path, { method: 'POST', body: new URLSearchParams(form), headers: { origin: new URL(baseUrl).origin, ...headers } }),
+    get: (name) => cookies.get(name),
+    set: (name, value) => void cookies.set(name, value),
+    header: () => [...cookies].map(([k, v]) => `${k}=${v}`).join('; '),
+  };
+  return jar;
+}
+
+/** Signs `jar` in through the dev provider. Resolves to the final redirect's location (e.g. '/?signup=1'). */
+export async function devSignIn(jar: CookieJar, user: string, guestToken?: string): Promise<string | null> {
+  let res = await jar.startSignIn('/auth/dev/start', { user, ...(guestToken ? { guest: guestToken } : {}) });
+  const loc = res.headers.get('location');
+  if (loc?.startsWith('/auth/')) res = await jar.follow(loc);
+  return res.headers.get('location');
 }

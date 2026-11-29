@@ -75,11 +75,21 @@ export function toast(message: string, kind: 'info' | 'error' = 'info'): void {
   toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
 }
 
+export interface ModalOptions {
+  /** Extra class for the panel. */
+  panelClass?: string;
+  /** While this says false, Escape and a backdrop tap leave the modal open (`close()` still works). */
+  canDismiss?: () => boolean;
+}
+
 /**
  * A modal panel over the current screen. Returns a `close` function.
- * Escape and a backdrop tap close it too.
+ * Escape (the topmost modal only) and a backdrop tap close it too, unless `canDismiss` says no.
  */
-export function openModal(title: string, body: Child, onClose?: () => void): () => void {
+export function openModal(title: string, body: Child, onClose?: () => void, opts: ModalOptions = {}): () => void {
+  const dismiss = () => {
+    if (opts.canDismiss?.() ?? true) close();
+  };
   let closed = false;
   const close = () => {
     if (closed) return;
@@ -89,17 +99,20 @@ export function openModal(title: string, body: Child, onClose?: () => void): () 
     onClose?.();
   };
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') close();
+    if (e.key !== 'Escape') return;
+    // Stacked modals (a confirm over a profile): Escape closes the one on top.
+    const open = document.querySelectorAll('.modal-backdrop');
+    if (open[open.length - 1] === backdrop) dismiss();
   };
   const panel = h(
     'div',
-    { class: 'modal panel', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+    { class: `modal panel${opts.panelClass ? ` ${opts.panelClass}` : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
     h('h2', { class: 'modal-title' }, title),
     body,
   );
   const backdrop = h('div', {
     class: 'modal-backdrop',
-    on: { click: (e) => e.target === backdrop && close() },
+    on: { click: (e) => e.target === backdrop && dismiss() },
   }, panel);
   document.addEventListener('keydown', onKey);
   document.body.appendChild(backdrop);

@@ -1,6 +1,9 @@
-import { beforeEach, describe, expect, test } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { io } from 'socket.io-client';
 import { ERROR_CODES } from '@paw/shared';
-import { errorText, loadProfile, loadToken, request, saveProfile, saveToken } from '../src/net';
+import { connect, errorText, loadProfile, loadToken, request, saveProfile, saveToken, SOCKET_OPTIONS } from '../src/net';
+
+vi.mock('socket.io-client', () => ({ io: vi.fn(() => ({})) }));
 import { FakeSocket } from './fake-socket';
 
 const PROFILE_KEY = 'pawtillery.profile';
@@ -79,5 +82,15 @@ describe('errorText', () => {
 
   test('has a message for every server error code', () => {
     for (const code of ERROR_CODES) expect(errorText(code), code).not.toBe('');
+  });
+});
+
+describe('connect', () => {
+  test('tries WebSocket first and really falls back to polling when it fails', () => {
+    // WebSocket first: its handshake carries an Origin (the server's cookie check). engine.io only
+    // moves on to the next transport after a failure with tryAllTransports.
+    expect(SOCKET_OPTIONS).toEqual({ autoConnect: true, transports: ['websocket', 'polling'], tryAllTransports: true });
+    connect();
+    expect(io).toHaveBeenCalledWith(SOCKET_OPTIONS);
   });
 });

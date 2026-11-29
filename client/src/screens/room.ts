@@ -13,15 +13,21 @@ import {
   type TeamSize,
   type VehicleId,
 } from '@paw/shared';
+import { enabledProviders } from '../account';
 import { muteButton } from '../audio/mute-button';
 import { catPortrait } from '../cat-portrait';
 import { h, openModal, replaceChildren, toast } from '../dom';
 import { ITEM_ICON } from '../items-ui';
 import { errorText, listen, request, type RequestResult } from '../net';
+import { rankBadgeEl } from '../rank-badge';
 import type { AppContext, Screen } from '../router';
+import { saveProgress } from '../save-progress';
 import { scope } from '../scope';
 import { createChatBox } from './chat-box';
-import { TEAM_SIZES, mapName, roomForm, settingsPayload, sizeLabel } from './room-form';
+import { nameLink } from './profile';
+import {
+  RANKED_NEEDS_ACCOUNT, RANKED_NEEDS_EVERYONE, TEAM_SIZES, mapName, roomForm, settingsPayload, sizeLabel,
+} from './room-form';
 
 /** One-line pitch per vehicle (spec 5.6). */
 export const VEHICLE_BLURB: Record<VehicleId, string> = {
@@ -69,6 +75,12 @@ export function roomScreen(): Screen {
       const settingsBtn = h('button', {
         type: 'button', class: 'btn btn-blue btn-small', hidden: true, on: { click: () => openSettings() },
       }, '⚙ Settings');
+      // Spec 5.2: a guest can save progress here too, while the room waits (never mid-match).
+      // The account takes this seat in place.
+      const saveBtn: HTMLButtonElement = h('button', {
+        type: 'button', class: 'btn btn-blue btn-small save-progress-btn', hidden: true,
+        on: { click: () => saveProgress(saveBtn, s) },
+      }, 'Save progress ⭐');
       const leaveBtn = h('button', {
         type: 'button', class: 'btn btn-red btn-small',
         on: { click: () => void act(request(ctx.socket, 'room.leave', {})) },
@@ -98,11 +110,14 @@ export function roomScreen(): Screen {
         const canKick = room.hostId === meId && !isMe;
         const armed = kickArmed === m.playerId;
         return h('li', { class: `member team-${m.team}${isMe ? ' me' : ''}${m.connected ? '' : ' offline'}` },
-          h('span', { class: 'portrait-frame small' }, catPortrait(m.look)),
+          // A signed-in cat's rank badge sits on its portrait's corner.
+          h('span', { class: 'member-portrait' },
+            h('span', { class: 'portrait-frame small' }, catPortrait(m.look)),
+            m.rank ? rankBadgeEl(m.rank) : null),
           h('div', { class: 'member-info' },
             h('span', { class: 'member-name' },
               isHost ? h('span', { class: 'crown', title: 'Host', 'aria-label': 'Host' }, '👑') : null,
-              m.nickname,
+              nameLink(ctx, s, m.nickname, m.accountId, 'member-nick'),
               isMe ? h('span', { class: 'you' }, ' (you)') : null),
             h('span', { class: 'member-vehicle' }, VEHICLES[m.vehicle].name, m.connected ? '' : ' · away')),
           isHost
@@ -136,14 +151,18 @@ export function roomScreen(): Screen {
         if (!room) return;
         const largest = Math.max(...TEAMS.map((t) => room.members.filter((m) => m.team === t).length));
         const remove = h('input', { id: 'remove-password', type: 'checkbox' });
+        const rankedBlock = !ctx.account
+          ? RANKED_NEEDS_ACCOUNT
+          : room.members.some((m) => !m.accountId) ? RANKED_NEEDS_EVERYONE : null;
         const close = openModal('Room settings', roomForm({
-          initial: { name: room.name, teamSize: room.teamSize, mapId: room.mapId, password: '' },
+          initial: { name: room.name, teamSize: room.teamSize, mapId: room.mapId, password: '', ranked: room.ranked },
+          ranked: { disabledReason: rankedBlock },
           submitLabel: 'Save',
           passwordHint: 'Leave empty to keep the current one',
           disabledSizes: TEAM_SIZES.filter((n: TeamSize) => n < largest),
           extra: h('label', { class: 'check' }, remove, ' Open room (remove the password)'),
           onSubmit: async (v) => {
-            const res = await request(ctx.socket, 'room.settings', settingsPayload(v, remove.checked));
+            const res = await request(ctx.socket, 'room.settings', settingsPayload(v, remove.checked, room.ranked));
             if (res.ok) close();
             return res.ok ? null : errorText(res.error);
           },
@@ -235,13 +254,21 @@ export function roomScreen(): Screen {
         if (amHost) {
           const waiting = room.members.filter((m) => m.playerId !== room.hostId && !m.ready).length;
           const teamsOk = count('A') >= 1 && count('B') >= 1;
+          // Ranked matches start only with every seat signed in and even teams. The server checks
+          // both (and whether each session is still signed in); this just says why up front.
+          const signedInOk = !room.ranked || room.members.every((m) => m.accountId !== undefined && m.rank !== undefined);
+          const evenOk = !room.ranked || count('A') === count('B');
           mainBtn.textContent = 'Start!';
           mainBtn.className = 'btn btn-big btn-yellow';
-          mainBtn.disabled = !teamsOk || waiting > 0;
+          mainBtn.disabled = !teamsOk || !signedInOk || !evenOk || waiting > 0;
           mainBtn.onclick = () => void act(request(ctx.socket, 'room.start', {}));
           hint.textContent = !teamsOk
             ? 'Each team needs at least one cat.'
-            : waiting > 0
+            : !signedInOk
+              ? 'Ranked matches need every cat signed in.'
+              : !evenOk
+              ? 'Ranked matches need even teams.'
+              : waiting > 0
               ? `Waiting for ${waiting} cat${waiting > 1 ? 's' : ''} to get ready…`
               : 'Everyone is ready. Start the battle!';
         } else {
@@ -263,8 +290,11 @@ export function roomScreen(): Screen {
         }
         if (kickArmed && !room.members.some((m) => m.playerId === kickArmed)) kickArmed = null;
         title.textContent = room.name;
-        meta.textContent = `${sizeLabel(room.teamSize)} · ${mapName(room.mapId)} · ${room.members.length}/${room.teamSize * 2} cats`;
+        replaceChildren(meta,
+          room.ranked ? h('span', { class: 'ranked-tag' }, '🏆 Ranked') : null,
+          `${sizeLabel(room.teamSize)} · ${mapName(room.mapId)} · ${room.members.length}/${room.teamSize * 2} cats`);
         settingsBtn.hidden = room.hostId !== meId;
+        saveBtn.hidden = ctx.account !== null || enabledProviders().length === 0 || room.status !== 'waiting';
 
         replaceChildren(teamCols, TEAMS.map((t) => {
           const members = room.members.filter((m) => m.team === t);
@@ -285,12 +315,14 @@ export function roomScreen(): Screen {
         myItems = null;
         render();
       })));
+      // app.ts has already taken the new account (its listener comes first).
+      s.add(listen(ctx.socket, 'account.state', s.guard(() => render())));
       s.add(listen(ctx.socket, 'chat.message', s.guard((m) => { if (m.channel === 'room') chat.add(m); })));
 
       root.appendChild(h('main', { class: 'screen room-screen' },
         h('header', { class: 'topbar' },
           h('div', { class: 'room-heading' }, title, meta),
-          h('div', { class: 'topbar-actions' }, settingsBtn, ctx.sound ? muteButton(ctx.sound) : null, leaveBtn)),
+          h('div', { class: 'topbar-actions' }, saveBtn, settingsBtn, ctx.sound ? muteButton(ctx.sound) : null, leaveBtn)),
         h('div', { class: 'room-body' },
           teamCols,
           chat.el,

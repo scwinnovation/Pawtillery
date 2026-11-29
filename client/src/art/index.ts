@@ -2,18 +2,20 @@
  * Pawtillery's art kit: everything the game shows is drawn here in Canvas 2D. Game code draws only
  * through `art`, so the look can later be swapped for sprite sheets without touching game logic.
  */
-import type { CatLook, MapTheme, VehicleId, WeaponId } from '@paw/shared';
+import type { CatLook, MapTheme, RankBadge, VehicleId, WeaponId } from '@paw/shared';
 import { COAT_COLORS, SCARF_COLORS } from './palette';
 import { drawCatPortrait } from './cat';
 import { drawUnit, type UnitPose } from './vehicles';
 import { drawProjectile } from './projectiles';
 import { drawDust, drawExplosion, drawStrike } from './effects';
 import { drawBackground, terrainStyle, type Cam, type TerrainStyle } from './background';
+import { drawRankBadge } from './rank';
 
 export { UNIT_VISUAL_TOP, type UnitPose } from './vehicles';
 export type { Cam, TerrainStyle } from './background';
 export { COAT_COLORS, SCARF_COLORS, OUTLINE, type CatColors } from './palette';
 export { isBlinking } from './cat';
+export { rankBadgeCanvas, rankBadgeLabel, rankBadgeTitle } from './rank';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -51,6 +53,12 @@ export interface ArtKit {
   terrainStyle(theme: MapTheme): TerrainStyle;
   /** The cat's head and scarf fitted to a `size`×`size` square at the current origin. */
   drawPortrait(ctx: Ctx, look: CatLook, size: number): void;
+  /**
+   * The rank insignia for `badge` (the grey "?" tag when `badge.unranked`), centred on (x, y) and
+   * `size` px tall. Below 28 px it drops fine detail so the silhouette reads at name-plate size.
+   * For the DOM use `rankBadgeCanvas(badge, cssSize)`, which caches the rendered bitmap.
+   */
+  drawRankBadge(ctx: Ctx, badge: RankBadge, x: number, y: number, size: number): void;
 }
 
 export const art: ArtKit = {
@@ -62,4 +70,5 @@ export const art: ArtKit = {
   drawBackground,
   terrainStyle,
   drawPortrait: (ctx, look, size) => drawCatPortrait(ctx, COAT_COLORS[look.coat], SCARF_COLORS[look.scarf], size),
+  drawRankBadge,
 };

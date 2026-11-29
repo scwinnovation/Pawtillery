@@ -18,10 +18,10 @@ import {
   MAPS, MOVE_GAUGE, VEHICLES, WEAPONS, barrelPivot, barrelTip, clamp,
   type CatState, type ChatMessage, type MapDef, type MatchAngleMessage, type MatchEventsMessage, type MatchItemMessage,
   type MatchResult, type MatchSelectShotMessage, type MatchShotMessage, type MatchSnapshot, type MatchTurnMessage,
-  type MatchWalkMessage, type RoomState, type ShotEvent, type ShotSlot, type TeamId, type TurnInfo, type Vec2,
+  type MatchWalkMessage, type RankBadge, type RoomState, type ShotEvent, type ShotSlot, type TeamId, type TurnInfo, type Vec2,
   type WeaponId,
 } from '@paw/shared';
-import { art, isBlinking, OUTLINE, UNIT_VISUAL_TOP, type Cam, type UnitPose } from '../art';
+import { art, isBlinking, OUTLINE, rankBadgeCanvas, UNIT_VISUAL_TOP, type Cam, type UnitPose } from '../art';
 import { muteButton } from '../audio/mute-button';
 import { h, toast } from '../dom';
 import { errorText, request } from '../net';
@@ -59,6 +59,9 @@ const CAT_FOCUS_DY = -60;
 const LEAVE_CONFIRM_MS = 3000;
 /** After the last shot of the match has played out: a moment to see it land before the results. */
 export const END_BEAT_MS = 1200;
+/** The rank badge on a name plate (CSS px), and its gap to the name. */
+const PLATE_BADGE = 16;
+const PLATE_BADGE_GAP = 4;
 /** An explosion this big sounds at intensity 1. */
 const BOOM_RADIUS = 75;
 /** Events that come due later than this (frames stopped: a hidden tab) play silently. */
@@ -71,6 +74,11 @@ export interface SceneOptions {
   now?: () => number;
   /** Frame-time ms, the clock `tick` is driven by (default performance.now). */
   perfNow?: () => number;
+  /**
+   * The signed-in players' starting rank badges, by player id (the battle screen's map, which it
+   * fills from the room before `onRoomState`). Read when the scene starts and on each room state.
+   */
+  accounts?: Readonly<Record<string, { rank?: RankBadge }>>;
 }
 
 interface UnitView {
@@ -94,7 +102,14 @@ interface UnitView {
   deathAt: number;
   hurtUntil: number;
   recoilAt: number;
+  /** Plate width; 0 until measured, and again when the badge changes. */
   plateW: number;
+  /** Name widths, measured once: the plain name and the "away" one. */
+  nameW: number;
+  awayW: number;
+  /** The rank badge's bitmap (drawn once by the art kit), or null for a guest. */
+  badge: HTMLCanvasElement | null;
+  badgeKey: string;
 }
 
 type Effect =
@@ -206,11 +221,12 @@ export class BattleScene {
         cat, seed: hashSeed(cat.id), x: cat.x, y: cat.y, hp: cat.hp, alive: cat.alive,
         angle: cat.angle, angleTarget: cat.angle, facing: cat.facing,
         fromX: cat.x, fromY: cat.y, toX: cat.x, toY: cat.y, moveStart: 0, moveDur: 0, easeIn: false,
-        deathAt: cat.alive ? -1 : -Infinity, hurtUntil: 0, recoilAt: -Infinity, plateW: 0,
+        deathAt: cat.alive ? -1 : -Infinity, hurtUntil: 0, recoilAt: -Infinity, plateW: 0, nameW: -1, awayW: -1, badge: null, badgeKey: '',
       };
       this.byId.set(cat.id, u);
       return u;
     });
+    this.resolveBadges();
 
     this.canvas = h('canvas', { class: 'battle-canvas', 'aria-label': 'Battlefield' });
     this.g = this.canvas.getContext('2d');
@@ -348,6 +364,19 @@ export class BattleScene {
     for (const m of room.members) {
       const cat = this.mirror.cat(m.playerId);
       if (cat) cat.connected = m.playerId === this.meId || m.connected;
+    }
+    this.resolveBadges();
+  }
+
+  /** Each cat's plate badge, from the starting badges (fixed for the match once known). */
+  private resolveBadges(): void {
+    for (const u of this.units) {
+      const rank = this.opts.accounts?.[u.cat.playerId]?.rank;
+      const key = rank ? `${rank.unranked ? 'unranked' : rank.tier}` : '';
+      if (key === u.badgeKey) continue;
+      u.badgeKey = key;
+      u.badge = rank ? rankBadgeCanvas(rank, PLATE_BADGE) : null;
+      u.plateW = 0;
     }
   }
 
@@ -826,7 +855,13 @@ export class BattleScene {
       const c = u.cat;
       const away = !c.connected && c.id !== this.meId;
       const label = away ? `${c.nickname} 💤` : c.nickname;
-      if (!u.plateW) u.plateW = Math.max(64, g.measureText(`${c.nickname} 💤`).width + 18);
+      // Widths are measured once (measureText allocates): the plate never resizes mid-match.
+      if (u.nameW < 0) {
+        u.nameW = g.measureText(c.nickname).width;
+        u.awayW = g.measureText(`${c.nickname} 💤`).width;
+      }
+      const badgeW = u.badge ? PLATE_BADGE + PLATE_BADGE_GAP : 0;
+      if (!u.plateW) u.plateW = Math.max(64, u.awayW + 18 + badgeW);
       const pw = u.plateW;
       const x0 = s.x - pw / 2;
       g.globalAlpha = alpha * (away ? 0.7 : 1);
@@ -839,7 +874,15 @@ export class BattleScene {
       g.strokeStyle = this.teamColor[c.team];
       g.stroke();
       g.fillStyle = '#ffffff';
-      g.fillText(label, s.x, cy - 3);
+      if (u.badge) {
+        // Badge (a cached bitmap) and name, centred together.
+        const tw = away ? u.awayW : u.nameW;
+        const left = s.x - (badgeW + tw) / 2;
+        g.drawImage(u.badge, left, cy - 3 - PLATE_BADGE / 2, PLATE_BADGE, PLATE_BADGE);
+        g.fillText(label, left + badgeW + tw / 2, cy - 3);
+      } else {
+        g.fillText(label, s.x, cy - 3);
+      }
       const bw = pw - 20;
       const frac = clamp01(u.hp / c.maxHp);
       g.beginPath();

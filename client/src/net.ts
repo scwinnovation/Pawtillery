@@ -1,4 +1,4 @@
-import { io, type Socket } from 'socket.io-client';
+import { io, type ManagerOptions, type Socket, type SocketOptions } from 'socket.io-client';
 import {
   isValidLook,
   type AckResult,
@@ -16,9 +16,20 @@ export type RequestResult = AckResult | TimeoutResult;
 
 export const ACK_TIMEOUT_MS = 8000;
 
+/**
+ * WebSocket first: its handshake carries an Origin, which the server needs before it trusts the
+ * session cookie. Polling is the fallback for networks that block WebSockets (its same-origin GETs
+ * rely on Sec-Fetch-Site); engine.io only falls back after a failure with `tryAllTransports`.
+ */
+export const SOCKET_OPTIONS = {
+  autoConnect: true,
+  transports: ['websocket', 'polling'],
+  tryAllTransports: true,
+} satisfies Partial<ManagerOptions & SocketOptions>;
+
 /** Connects to the same origin (Vite proxies /socket.io to the game server in dev). */
 export function connect(): GameSocket {
-  return io({ autoConnect: true });
+  return io(SOCKET_OPTIONS);
 }
 
 /**
@@ -59,6 +70,10 @@ const ERROR_TEXT: Record<ErrorCode | 'timeout', string> = {
   'rate-limited': 'Whoa, slow down a little!',
   'not-in-room': "You're not in a room any more.",
   'session-expired': 'Welcome back! Pick your cat and jump in.',
+  'not-signed-in': 'Sign in first to do that.',
+  'nickname-reserved': 'That name belongs to a saved cat — try another!',
+  'rename-too-soon': 'You can only rename once every 30 days.',
+  'ranked-requires-account': 'Ranked rooms are for signed-in players.',
   'not-your-turn': "It's not your turn.",
   'match-over': 'The match is over.',
   'bad-angle': "That angle won't work.",
@@ -116,6 +131,11 @@ export function loadProfile(): SavedProfile | null {
 
 export function saveProfile(p: SavedProfile): void {
   write(PROFILE_KEY, JSON.stringify({ nickname: p.nickname, look: p.look }));
+}
+
+/** Forgets the saved nickname and look (a deleted account leaves nothing behind). */
+export function clearProfile(): void {
+  write(PROFILE_KEY, null);
 }
 
 export function loadToken(): string | null {

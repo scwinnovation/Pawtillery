@@ -73,6 +73,22 @@ export function createLobby(ctx: Ctx): Lobby {
     return id ? ctx.io.sockets.sockets.get(id) : undefined;
   };
 
+  /**
+   * The account member `playerId`'s live session is confirmed signed in to, for ranked play: read
+   * from its current socket's `paw_sid` session, and only when that is the account on its profile.
+   * Null for a guest, a member in its grace period (no socket), a socket signed out or switched
+   * since it connected, and a guest saved to an account whose page hasn't reloaded with the cookie.
+   * `acting`: the member is the one asking, so `sessionAccount` (a lapsed session drops its socket,
+   * as for any account action); otherwise a peek that never disconnects another player.
+   */
+  const liveAccountId = (playerId: string, acting: boolean): string | null => {
+    const accountId = ctx.registry.byId(playerId)?.accountId;
+    const sock = socketOf(playerId);
+    if (accountId === undefined || !sock) return null;
+    const account = acting ? ctx.sessionAccount(sock) : ctx.peekAccount(sock);
+    return account?.id === accountId ? accountId : null;
+  };
+
   const broadcastRoom = (room: Room) => {
     ctx.io.to(roomChannel(room.id)).emit('room.state', room.state());
     scheduleState();
@@ -119,8 +135,11 @@ export function createLobby(ctx: Ctx): Lobby {
     else scheduleState();
   };
 
-  const newRoom = (player: PlayerProfile, name: string, teamSize: 1 | 2 | 3 | 4, mapId: 'random' | string, password?: string): Room => {
+  const newRoom = (
+    player: PlayerProfile, name: string, teamSize: 1 | 2 | 3 | 4, mapId: 'random' | string, password?: string, ranked = false,
+  ): Room => {
     const room = new Room(randomUUID().slice(0, 8), name, teamSize, mapId as never, password);
+    room.ranked = ranked;
     rooms.set(room.id, room);
     room.add(player);
     enterRoom(room, player.id);
@@ -136,7 +155,10 @@ export function createLobby(ctx: Ctx): Lobby {
     if (name.length < 1 || name.length > NAME_MAX) return bad();
     if (!isTeamSize(p.teamSize) || !isMapChoice(p.mapId, ctx.extraMaps)) return bad();
     if (p.password !== undefined && !validPassword(p.password)) return bad();
-    return { ok: true, room: newRoom(player, name, p.teamSize, p.mapId, p.password as string | undefined) };
+    if (p.ranked !== undefined && typeof p.ranked !== 'boolean') return bad();
+    const ranked = p.ranked === true;
+    if (ranked && !liveAccountId(player.id, true)) return bad('ranked-requires-account');
+    return { ok: true, room: newRoom(player, name, p.teamSize, p.mapId, p.password as string | undefined, ranked) };
   };
 
   const joinRoom = (player: PlayerProfile, payload: unknown): RoomOutcome => {
@@ -147,6 +169,7 @@ export function createLobby(ctx: Ctx): Lobby {
     const room = rooms.get(p.id);
     if (!room) return bad('room-not-found');
     if (room.status !== 'waiting') return bad();
+    if (room.ranked && !liveAccountId(player.id, true)) return bad('ranked-requires-account');
     if (!room.checkPassword(p.password)) return bad('wrong-password');
     const added = room.add(player);
     if (!added.ok) return bad(added.error);
@@ -157,8 +180,10 @@ export function createLobby(ctx: Ctx): Lobby {
   const quickJoin = (player: PlayerProfile): RoomOutcome => {
     if (roomByPlayer.has(player.id)) return bad();
     let best: Room | undefined;
+    let signedIn: boolean | undefined; // looked up on the first open ranked room only
     for (const r of rooms.values()) {
       if (r.status !== 'waiting' || r.locked || r.isFull()) continue;
+      if (r.ranked && !(signedIn ??= liveAccountId(player.id, true) !== null)) continue;
       if (!best || r.members.length > best.members.length) best = r;
     }
     if (!best) return { ok: true, room: newRoom(player, `${player.nickname}'s room`, 1, 'random') };
@@ -265,7 +290,12 @@ export function createLobby(ctx: Ctx): Lobby {
           if (p.password !== undefined && p.password !== null && !validPassword(p.password)) {
             return ack({ ok: false, error: 'bad-request' });
           }
-          const res = room.applySettings({ name, teamSize: p.teamSize as never, mapId: p.mapId as never });
+          if (p.ranked !== undefined && typeof p.ranked !== 'boolean') return ack({ ok: false, error: 'bad-request' });
+          // Turning Ranked on needs every member signed in right now; turning it off is always allowed.
+          if (p.ranked === true && !room.ranked && !room.members.every((m) => liveAccountId(m.playerId, m.playerId === player.id))) {
+            return ack({ ok: false, error: 'ranked-requires-account' });
+          }
+          const res = room.applySettings({ name, teamSize: p.teamSize as never, mapId: p.mapId as never, ranked: p.ranked as never });
           if (!res.ok) return ack(res);
           if (p.password !== undefined) room.setPassword(p.password as string | null);
           broadcastRoom(room);
@@ -289,8 +319,15 @@ export function createLobby(ctx: Ctx): Lobby {
       ctx.handle(socket, 'room.start', (player, _p, ack) => {
         withRoom(player.id, ack, (room) => {
           if (room.hostId !== player.id) return ack({ ok: false, error: 'not-host' });
-          if (!room.canStart()) return ack({ ok: false, error: 'cannot-start' });
+          // Sessions are confirmed now, not when Ranked was turned on: anyone may have signed out since.
+          const accountIds = new Map<string, string>();
+          for (const m of room.members) {
+            const accountId = liveAccountId(m.playerId, room.ranked && m.playerId === player.id);
+            if (accountId) accountIds.set(m.playerId, accountId);
+          }
+          if (!room.canStart((id) => accountIds.has(id))) return ack({ ok: false, error: 'cannot-start' });
           if ((ctx.matches?.count() ?? 0) >= ctx.maxMatches) return ack({ ok: false, error: 'cannot-start' });
+          room.startSnapshot = { ranked: room.ranked, accountIds };
           ctx.startMatch?.(room);
           room.status = 'playing';
           broadcastRoom(room);

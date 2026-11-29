@@ -13,6 +13,16 @@ const MIME: Record<string, string> = {
   '.woff2': 'font/woff2',
 };
 
+/**
+ * Sent with every static response: no MIME sniffing, no framing by other sites, and no full URL in
+ * the Referer to other origins. Deliberately no script or style policy (it could break the app).
+ */
+export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
+  'X-Content-Type-Options': 'nosniff',
+  'Content-Security-Policy': "frame-ancestors 'self'",
+  'Referrer-Policy': 'same-origin',
+};
+
 async function isFile(path: string): Promise<boolean> {
   try {
     return (await stat(path)).isFile();
@@ -63,6 +73,7 @@ export function createStaticHandler(root: string) {
   };
 
   return (req: IncomingMessage, res: ServerResponse): void => {
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.setHeader(name, value);
     handle(req, res).catch((err: NodeJS.ErrnoException) => {
       if (res.headersSent) return void res.destroy();
       res.writeHead(err?.code === 'ENOENT' ? 404 : 500).end();
