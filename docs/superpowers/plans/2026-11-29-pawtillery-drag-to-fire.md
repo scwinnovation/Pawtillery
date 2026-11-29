@@ -180,6 +180,8 @@
   - `power bar release below 2 cancels`.
   - `mouse on the power bar works too`.
   - `readout shown during the drag and cleared after`.
+  - `holding a walk button does not cancel a pull`: one pointer holds `[data-walk]` on the HUD, and a second pointer pulls from the cat on the canvas → `move(-1)`, then `fireAt` once. The HUD pointer never counts as a "second finger".
+  - `the pull follows the cat while it walks`: `getAim()` returns a moved pivot between two moves → the angle is computed from the new pivot.
 - [ ] **Step 2:** Run `npx vitest run client/test/input-touch.test.ts`. Expected: FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Run `npx vitest run`. Expected: PASS.
@@ -206,7 +208,8 @@
   - `left drag elsewhere pans`.
   - `middle drag from my cat pans`.
   - `right press does nothing`.
-  - `arrow keys and Space are ignored during a pull`.
+  - `up/down and Space are ignored during a pull`.
+  - `left/right still walk during a pull`: `move(1)` on ArrowRight during a pull; the pull then fires normally.
   - `window blur mid-pull cancels`.
   - `release in the dead zone cancels`.
 - [ ] **Step 2:** Run `npx vitest run client/test/input-keyboard.test.ts`. Expected: FAIL.
