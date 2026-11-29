@@ -41,18 +41,18 @@ export interface UnitPose {
 
 type Ctx = CanvasRenderingContext2D;
 
-/** One vehicle's drawing, split into layers around the cat. All in rig units. */
+/** One vehicle's drawing, split into layers around the rider. All in rig units. */
 export interface VehicleArt {
-  /** Where the cat rig's origin (its seat floor) sits. */
+  /** Where the rider's origin (its seat floor) sits. */
   seat: { x: number; y: number };
-  /** Behind the cat entirely (antennas, back flaps). */
+  /** Behind the rider entirely (antennas, tendrils, leaves at the back). */
   back?(ctx: Ctx, pose: UnitPose): void;
-  /** The hull, drawn over the cat's tail and torso. */
+  /** The hull, drawn over the rider's lower body. */
   body(ctx: Ctx, pose: UnitPose): void;
   /** Barrel space: origin at the pivot, barrel along +x, muzzle ending at BARREL_LEN. Recoil applied. */
   barrel(ctx: Ctx, pose: UnitPose): void;
   /** Barrel space without recoil: hubs and mounts drawn over the barrel's root. */
   mount?(ctx: Ctx, pose: UnitPose): void;
-  /** Draw the barrel over the cat instead of under it (arms that swing up past the head). */
+  /** Draw the barrel over the rider instead of under it (barrels that swing up past the head). */
   barrelOverUnit?: boolean;
 }

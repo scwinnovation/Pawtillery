@@ -114,6 +114,82 @@ describe('drawUnit', () => {
   });
 });
 
+describe('vehicle geometry', () => {
+  /**
+   * Recorded from the cat-world vehicles (41c30bf) before they were re-skinned: the barrel tip
+   * (where shots leave) at each vehicle's min, mid and max angle, facing right with the feet at 0,0,
+   * and each vehicle's seat. A re-skin changes only the drawing, never these.
+   */
+  const RECORDED: Record<string, { seat: { x: number; y: number }; tips: [number, number, number][] }> = {
+    'crate-tank': { seat: { x: -10, y: 0 }, tips: [[10, 51.39231012048832, -40.94592710667721], [45, 40.2842712474619, -62.2842712474619], [80, 18.945927106677217, -73.39231012048832]] },
+    'pod-launcher': { seat: { x: -10, y: 0 }, tips: [[15, 50.63703305156273, -44.35276180410083], [45, 40.2842712474619, -62.2842712474619], [75, 22.35276180410083, -72.63703305156272]] },
+    'salad-slinger': { seat: { x: -22, y: 0 }, tips: [[30, 46.64101615137755, -54], [59.5, 32.30153451842817, -68.46516641766104], [89, 12.698096257491335, -73.99390780625565]] },
+    'chili-blaster': { seat: { x: -12, y: -1 }, tips: [[0, 52, -34], [30, 46.64101615137755, -54], [60, 32, -68.64101615137754]] },
+    'popcorn-mortar': { seat: { x: -16, y: 2 }, tips: [[25, 48.252311481465995, -50.90473046962798], [55, 34.94305745404184, -66.76608177155967], [85, 15.486229709906326, -73.84778792366981]] },
+    'root-drill': { seat: { x: -12, y: 0 }, tips: [[10, 51.39231012048832, -40.94592710667721], [45, 40.2842712474619, -62.2842712474619], [80, 18.945927106677217, -73.39231012048832]] },
+  };
+
+  test('vehicle geometry is unchanged: pivot, barrel length, seats and barrel tips', async () => {
+    const { VEHICLES, barrelPivot, barrelTip } = await import('@game/shared');
+    const { BARREL_LEN, PIVOT, RIG_SCALE } = await import('../src/art/vehicles/rig');
+    const { VEHICLE_ART } = await import('../src/art/vehicles');
+    expect(RIG_SCALE).toBe(0.8);
+    expect(PIVOT.x).toBeCloseTo(15, 9);
+    expect(PIVOT.y).toBeCloseTo(-42.5, 9);
+    expect(BARREL_LEN).toBeCloseTo(50, 9);
+    expect(barrelPivot({ x: 0, y: 0, facing: 1 })).toEqual({ x: 12, y: -34 });
+    expect(Object.keys(RECORDED).sort()).toEqual([...VEHICLE_IDS].sort());
+    const DEG = Math.PI / 180;
+    for (const vehicle of VEHICLE_IDS) {
+      const rec = RECORDED[vehicle]!;
+      const def = VEHICLES[vehicle];
+      expect(VEHICLE_ART[vehicle].seat, vehicle).toEqual(rec.seat);
+      expect(rec.tips.map(([a]) => a), vehicle).toEqual([def.angleMin, (def.angleMin + def.angleMax) / 2, def.angleMax]);
+      for (const [angle, x, y] of rec.tips) {
+        const tip = barrelTip({ x: 0, y: 0, facing: 1 }, angle);
+        expect(tip.x, `${vehicle} ${angle}°`).toBeCloseTo(x, 9);
+        expect(tip.y, `${vehicle} ${angle}°`).toBeCloseTo(y, 9);
+        // The drawn muzzle (pivot + BARREL_LEN along the barrel, rig units) lands on the shot origin.
+        expect((PIVOT.x + Math.cos(angle * DEG) * BARREL_LEN) * RIG_SCALE).toBeCloseTo(x, 9);
+        expect((PIVOT.y - Math.sin(angle * DEG) * BARREL_LEN) * RIG_SCALE).toBeCloseTo(y, 9);
+      }
+    }
+  });
+
+  test('every vehicle turns its barrel about PIVOT at the aim angle', async () => {
+    const { VEHICLES } = await import('@game/shared');
+    const { PIVOT } = await import('../src/art/vehicles/rig');
+    for (const vehicle of VEHICLE_IDS) {
+      for (const angle of [VEHICLES[vehicle].angleMin, VEHICLES[vehicle].angleMax]) {
+        const { ctx, log } = mockContext();
+        art.drawUnit(ctx, vehicle, { character: 'avocado' }, pose({ angle }));
+        const i = log.findIndex((e) => e.name === 'translate' && e.args[0] === PIVOT.x && e.args[1] === PIVOT.y);
+        expect(i, vehicle).toBeGreaterThan(0);
+        expect(log[i + 1]!.name).toBe('rotate');
+        expect(log[i + 1]!.args[0]).toBeCloseTo((-angle * Math.PI) / 180, 12);
+      }
+    }
+  });
+
+  test('every vehicle draws with every character and pose without throwing', () => {
+    const POSES: Partial<UnitPose>[] = [
+      {}, { blink: true }, { expression: 'focus', charge: 1 }, { expression: 'shout', recoil: 14 },
+      { expression: 'hurt', recoil: -2, t: 0 }, { expression: 'dizzy', facing: -1 }, { angle: 0 }, { angle: 90 },
+      { squashX: 1.15, squashY: 0.82 }, { tint: 1 }, { t: 7.77, facing: -1, angle: 89 },
+    ];
+    for (const vehicle of VEHICLE_IDS) {
+      for (const character of CHARACTERS) {
+        for (const over of POSES) {
+          const { ctx, calls } = mockContext();
+          expect(() => art.drawUnit(ctx, vehicle, { character }, pose(over)), `${vehicle}/${character}`).not.toThrow();
+          expect(paintCount(calls)).toBeGreaterThan(50);
+          expect(balanced(calls)).toBe(true);
+        }
+      }
+    }
+  });
+});
+
 describe('unit pose: expressions, recoil, squash, charge, tint', () => {
   const EXPRESSIONS = ['idle', 'focus', 'shout', 'hurt', 'dizzy'] as const;
   const look = { character: 'corn' } as const;

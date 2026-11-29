@@ -1,7 +1,7 @@
 /**
- * Dev-only gallery for the art kit (client/art.html). Shows every vehicle with every character, the
- * characters close up (every expression, the reference outfit, every vehicle, phone scale and
- * portraits), the projectiles, blast and lettering frames, the three backgrounds and the rank badges.
+ * Dev-only gallery for the art kit (client/art.html). Shows every vehicle with every character (also at
+ * phone scale), the characters close up (every expression, the reference outfit, every vehicle, phone
+ * scale and portraits), the projectiles, blast and lettering frames, the three backgrounds and the rank badges.
  * `?debug` overlays hitboxes, barrel tips and hat fits; `?t=<seconds>` freezes time.
  */
 import {
@@ -135,6 +135,38 @@ addPanels([{
   },
 }]);
 
+/** Phone scale: 0.55 px per world unit, a unit about 65 CSS px tall as in a phone match (the head about 30 px). */
+const PHONE_ZOOM = 0.55;
+const PHONE_GRID_W = 92;
+const PHONE_GRID_H = 84;
+addPanels([{
+  title: 'Vehicles × characters at phone scale',
+  note: 'The same grid at zoom 0.55 (a unit about 65 px tall), rows by vehicle; each vehicle at its min, mid and max angle across the last three columns.',
+  w: PHONE_GRID_W * 7,
+  h: PHONE_GRID_H * VEHICLE_IDS.length,
+  draw(ctx, t) {
+    art.drawBackground(ctx, 'sunny', { x: 600, y: 0, zoom: 1 }, PHONE_GRID_W * 7, PHONE_GRID_H * VEHICLE_IDS.length, t);
+    VEHICLE_IDS.forEach((vehicle, row) => {
+      const gy = row * PHONE_GRID_H + PHONE_GRID_H - 12;
+      ground(ctx, 0, PHONE_GRID_W * 7, gy, 'sunny');
+      const v = VEHICLES[vehicle];
+      const cells: [CharacterId, number][] = [
+        ...CHARACTERS.map((c): [CharacterId, number] => [c, 40]),
+        ['avocado', v.angleMin], ['tomato', (v.angleMin + v.angleMax) / 2], ['corn', v.angleMax],
+      ];
+      cells.forEach(([character, angle], col) => {
+        ctx.save();
+        ctx.translate(col * PHONE_GRID_W + PHONE_GRID_W / 2 - 6, gy);
+        ctx.scale(PHONE_ZOOM, PHONE_ZOOM);
+        const p = pose(0, 0, t, 100 + row * 7 + col, { angle });
+        art.drawUnit(ctx, vehicle, { character }, p);
+        debugUnit(ctx, p);
+        ctx.restore();
+      });
+    });
+  },
+}]);
+
 // ---- Poses ----
 const POSES: { vehicle: (typeof VEHICLE_IDS)[number]; look: Look; over: Partial<UnitPose>; text: string }[] = [
   { vehicle: 'crate-tank', look: { character: 'avocado' }, over: { facing: -1, angle: 20 }, text: 'facing left, 20°' },
@@ -151,8 +183,6 @@ const EXPRESSIONS: { expression: UnitPose['expression']; look: Look }[] = [
   { expression: 'hurt', look: { character: 'mushroom' } },
   { expression: 'dizzy', look: { character: 'tomato' } },
 ];
-/** Phone scale: the head (about 54 world units tall) comes out about 30 px. */
-const PHONE_ZOOM = 0.55;
 addPanels([{
   title: 'Poses',
   note: 'Mirroring, angle extremes, recoil, blink, charge, squash and tint; then the five expressions large and at phone size (face ≈ 30 px).',

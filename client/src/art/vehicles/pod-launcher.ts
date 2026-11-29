@@ -1,70 +1,97 @@
-/** Pod Launcher: a wicker basket on wooden wheels with a pink tube loaded with yarn (art sample). */
-import { C } from '../palette';
-import { circle, line, paint, path, roundRect, withAlpha } from '../draw';
+/**
+ * Pod Launcher: an open pea pod riding on pea wheels, a curly tendril at its tail, and a lumpy
+ * pod-shaped launch tube with a pea loaded in its mouth.
+ */
+import { OUTLINE } from '../palette';
+import { circle, line, paint, path, roundRect } from '../draw';
 import { BARREL_LEN, type VehicleArt } from './rig';
-import { hub, woodWheel } from './parts';
+import { hub } from './parts';
 
-const BASKET = path('M-44 -62 L44 -62 L36 -22 L-36 -22Z');
-const BASKET_SHADE = path('M18 -62 L44 -62 L36 -22 L14 -22Z');
+const POD = { base: '#4fb548', shade: '#2f8a3a', light: '#a3e46c', lining: '#d9f59c', calyx: '#2f7a34' };
+const PEA = { base: '#a8e85e', shade: '#6cb83c', light: '#efffc8', hub: '#3f8f34' };
+const TUBE = { base: '#3c9e44', shade: '#2a7434', inside: '#1f5a2a', light: '#9be36d', ring: '#ffcf3a', ringShade: '#d99a12' };
 
-function weaveD(): string {
-  let d = '';
-  for (let y = -60; y <= -22; y += 8) {
-    d += `M-48 ${y}`;
-    for (let x = -48; x < 48; x += 8) d += ` q2 -2.5 4 0 t4 0`;
-    d += ' ';
-  }
-  return d;
-}
-const WEAVE = path(weaveD());
-const WEAVE_CROSS = path(Array.from({ length: 12 }, (_, i) => `M${-44 + i * 8} -62 v40`).join(' '));
-const YARN_WRAP = path('M-8 -9 q8 6 16 0 M-11 -1 q11 7 22 0 M-8 7 q8 -6 16 0 M-3 -11 q-5 11 0 22');
-const STRAND = path('M10 6 q10 6 4 16 q-3 6 3 10');
+// The hull: a pod split open along its top, lumpy where the peas sit, both tips curling up.
+const HULL = path(
+  'M-58 -78 C-52 -67 -46 -62 -36 -62 L30 -62 C38 -62 44 -64 50 -70 C54 -58 51 -46 41 -36 ' +
+    'Q32 -21 21 -28 Q11 -19 0 -27 Q-11 -19 -21 -28 Q-32 -21 -42 -36 C-52 -46 -58 -60 -58 -78Z',
+);
+const HULL_SHADE = path(
+  'M50 -58 C51 -48 48 -42 41 -36 Q32 -21 21 -28 Q11 -19 0 -27 Q-11 -19 -21 -28 Q-32 -21 -42 -36 ' +
+    'C-46 -40 -48 -43 -50 -46 C-36 -36 -10 -36 14 -38 C30 -40 42 -46 50 -58Z',
+);
+/** The pod's lip: the pale inside seen along the opening. */
+const LIP = path('M-54 -73 C-48 -66 -44 -64.5 -36 -64.5 L30 -64.5 C37 -64.5 42 -66 47 -68.5');
+const SHINE = path('M-48 -58 C-40 -52 -30 -50 -20 -50');
+const PEA_BUMPS = path('M-21 -34 q0 -5 0 -9 M0 -33 q0 -5 0 -9 M21 -34 q0 -5 0 -9');
+const CALYX = path('M-58 -78 L-66 -80 L-60 -74 L-67 -70 L-58 -71 L-60 -64 L-54 -70Z');
+const TENDRIL = path('M-64 -78 C-72 -84 -72 -96 -64 -98 C-57 -100 -55 -92 -61 -91');
+// The launcher: a smaller pod split open along its top, a row of peas inside, its tip open at the muzzle.
+const TUBE_BACK = path('M-8 -2 C-4 -10 4 -12 12 -12 L40 -12 C44 -12 46 -10 46 -6 L46 2 L-8 2Z');
+const TUBE_FRONT = path('M-9 -3 C2 1 26 1 46 -3 L46 8 C46 11 44 12 40 12 Q33 15 27 11 Q20 15 13 11 Q6 15 0 10 C-6 8 -10 4 -9 -3Z');
+const TUBE_SHADE = path('M-7 6 C-2 10 2 13 6 13 Q10 13 13 11 Q20 15 27 11 Q33 15 40 12 C44 12 46 11 46 8 L46 5 C30 9 10 9 -7 6Z');
+const TUBE_LIP = path('M-6 -1.5 C4 1.5 26 1.5 44 -1.5');
+/** The peas waiting in the launcher, behind the loaded one. */
+const ROW = [6, 17, 28] as const;
 
 export const podLauncher: VehicleArt = {
   seat: { x: -10, y: 0 },
 
-  body(ctx) {
-    woodWheel(ctx, -28, -15, 15);
-    woodWheel(ctx, 28, -15, 15);
+  back(ctx) {
+    ctx.lineCap = 'round';
+    line(ctx, TENDRIL(), OUTLINE, 5.5);
+    line(ctx, TENDRIL(), POD.base, 2.5);
+  },
 
-    const basket = BASKET();
-    paint(ctx, basket, C.wicker, 0);
-    ctx.save();
-    ctx.clip(basket);
-    line(ctx, WEAVE_CROSS(), C.wickerCross, 1.5);
-    line(ctx, WEAVE(), C.wickerLine, 1.6);
-    withAlpha(ctx, 0.35, () => paint(ctx, BASKET_SHADE(), '#8b5129', 0));
-    ctx.fillStyle = 'rgba(255,240,200,.45)';
-    ctx.fillRect(-40, -58, 6, 34);
-    ctx.restore();
-    paint(ctx, basket, null, 3);
-    roundRect(ctx, -47, -67, 94, 9, 4.5, C.wood, 3);
-    ctx.fillStyle = C.woodLight;
-    ctx.fillRect(-42, -65, 60, 2);
-    roundRect(ctx, -40, -31, 80, 7, 3.5, C.wood, 3);
+  body(ctx) {
+    for (const x of [-26, 26]) peaWheel(ctx, x, -13, 13);
+
+    const hull = HULL();
+    paint(ctx, hull, POD.base, 0);
+    paint(ctx, HULL_SHADE(), POD.shade, 0);
+    ctx.lineCap = 'round';
+    line(ctx, PEA_BUMPS(), POD.shade, 2);
+    line(ctx, SHINE(), POD.light, 3.5);
+    line(ctx, LIP(), POD.lining, 3);
+    paint(ctx, hull, null, 3);
+    paint(ctx, CALYX(), POD.calyx, 2.5);
   },
 
   barrel(ctx) {
     const L = BARREL_LEN;
-    roundRect(ctx, -4, -10, L - 6, 20, 10, C.pink, 3);
-    roundRect(ctx, 0, 2, L - 14, 6, 3, C.pinkShade, 0);
-    roundRect(ctx, 4, -7, L - 20, 3, 1.5, C.pinkLight, 0);
-    // The loaded yarn ball sits in the muzzle; shots leave from its centre.
-    ctx.save();
-    ctx.translate(L - 4, 0);
+    paint(ctx, TUBE_BACK(), TUBE.inside, 3);
+    for (const x of ROW) peaBall(ctx, x, -4, 6.5);
+    const front = TUBE_FRONT();
+    paint(ctx, front, TUBE.base, 0);
+    paint(ctx, TUBE_SHADE(), TUBE.shade, 0);
     ctx.lineCap = 'round';
-    line(ctx, STRAND(), C.yarn, 2.5);
-    circle(ctx, 0, 0, 12, C.yarn, 3);
-    ctx.beginPath();
-    ctx.arc(0, 0, 10, Math.PI * 0.1, Math.PI * 0.9);
-    line(ctx, null, C.yarnLine, 3);
-    line(ctx, YARN_WRAP(), C.yarnLine, 2);
-    circle(ctx, -4, -6, 2.2, '#d4c4ff');
-    ctx.restore();
+    line(ctx, TUBE_LIP(), TUBE.light, 2.5);
+    paint(ctx, front, null, 3);
+    roundRect(ctx, 38, -14, 8, 28, 3, TUBE.ring, 2.5);
+    ctx.fillStyle = TUBE.ringShade;
+    ctx.fillRect(39, 4, 6, 8);
+    // The loaded pea sits in the muzzle; shots leave from its centre.
+    peaBall(ctx, L - 3, 0, 9);
   },
 
   mount(ctx) {
-    hub(ctx, 9, C.wood);
+    hub(ctx, 9, POD.shade);
   },
 };
+
+/** A round pea: a cel-shaded green ball with a shine. */
+function peaBall(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  circle(ctx, x, y, r, PEA.base);
+  ctx.beginPath();
+  ctx.arc(x, y, r - 1, Math.PI * 0.05, Math.PI * 0.95);
+  ctx.quadraticCurveTo(x, y + r * 0.2, x + (r - 1) * Math.cos(Math.PI * 0.05), y + (r - 1) * Math.sin(Math.PI * 0.05));
+  paint(ctx, null, PEA.shade, 0);
+  circle(ctx, x - r * 0.35, y - r * 0.38, r * 0.24, PEA.light);
+  circle(ctx, x, y, r, null, 3);
+}
+
+/** A pea for a wheel, with an axle cap. */
+function peaWheel(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  peaBall(ctx, x, y, r);
+  circle(ctx, x, y, r * 0.3, PEA.hub, 2);
+}
