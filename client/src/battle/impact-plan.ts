@@ -73,3 +73,20 @@ export function planBends(
   }
   return bends;
 }
+
+/**
+ * The bends still ahead for a viewer joining `elapsedMs` into the shot: freezes before that time
+ * are dropped and a slow window is cut to start there (dropped once it is over), so presentation
+ * starts level with real time instead of replaying lag the viewer never saw.
+ */
+export function bendsAfter(bends: readonly Bend[], elapsedMs: number): Bend[] {
+  const out: Bend[] = [];
+  for (const b of bends) {
+    if (b.kind === 'freeze') {
+      if (b.at >= elapsedMs) out.push(b);
+    } else if (b.to > elapsedMs) {
+      out.push(b.from >= elapsedMs ? b : { ...b, from: elapsedMs });
+    }
+  }
+  return out;
+}

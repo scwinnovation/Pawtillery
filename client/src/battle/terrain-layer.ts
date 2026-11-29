@@ -22,6 +22,11 @@ const HARD_BAND = 10;
 const GRASS_MAX_SLOPE = 1.5;
 /** Ink outline inside each polygon (half the stroke is clipped away). */
 const OUTLINE_W = 6;
+/** Scorch band around a crater: from r − SCORCH_IN to r + SCORCH_OUT, this colour fading out. */
+const SCORCH_IN = 2;
+const SCORCH_OUT = 12;
+const SCORCH = 'rgba(43, 26, 16, 0.55)';
+const SCORCH_CLEAR = 'rgba(43, 26, 16, 0)';
 
 /** The cells a column change empties: x0..x0+w-1, y0..y0+h-1 (as `Terrain.apply` clips them). */
 export function columnRect(c: ColumnChange, width: number, height: number): { x: number; y: number; w: number; h: number } {
@@ -298,6 +303,28 @@ export class TerrainLayer {
       }
     }
     c.restore();
+  }
+
+  /**
+   * Scorches the ground around a crater: a dark band from r − 2 out to r + 12, fading to nothing.
+   * Painted `source-atop` into the terrain bitmaps, so it lands only where terrain is, and it
+   * stays for the rest of the match (the crater carved after it removes the inside).
+   */
+  scorch(x: number, y: number, r: number): void {
+    for (const layer of [this.dirt, this.hard]) {
+      const c = layer?.ctx;
+      if (!c) continue;
+      c.save();
+      c.globalCompositeOperation = 'source-atop';
+      const g = c.createRadialGradient(x, y, Math.max(0, r - SCORCH_IN), x, y, r + SCORCH_OUT);
+      g.addColorStop(0, SCORCH);
+      g.addColorStop(1, SCORCH_CLEAR);
+      c.fillStyle = g;
+      c.beginPath();
+      c.arc(x, y, r + SCORCH_OUT, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+    }
   }
 
   /**

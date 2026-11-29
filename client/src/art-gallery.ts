@@ -1,6 +1,7 @@
 /**
  * Dev-only gallery for the art kit (client/art.html). Shows every vehicle in every coat, the
- * projectiles, effect frames, the three backgrounds, the menu portraits and the rank badges.
+ * projectiles, blast and lettering frames, the three backgrounds, the menu portraits and the rank
+ * badges.
  * `?debug` overlays hitboxes and barrel tips; `?t=<seconds>` freezes time.
  */
 import {
@@ -208,32 +209,78 @@ addPanels([{
 }]);
 
 // ---- Effects ----
+/** Blast ages (ms) across its 900 ms life; while animating, each frame loops through it. */
+const BLAST_AGES = [20, 60, 140, 240, 420, 640, 840];
+const blastAge = (age: number, t: number): number => (FROZEN === null ? (t * 1000 * 0.6 + age) % 900 : age);
 addPanels([{
-  title: 'Effects',
-  note: 'Explosion r40 and r75 at progress 0.2 / 0.5 / 0.8, dust, and the zap strike.',
+  title: 'Blast r40',
+  note: 'drawBlast r = 40 at 20 / 60 / 140 / 240 / 420 / 640 / 840 ms. The dashed circle is the real blast radius: fire core and ring stay inside it.',
   w: 1320,
-  h: 260,
+  h: 230,
   draw(ctx, t) {
     ctx.fillStyle = '#7cc6ff';
-    ctx.fillRect(0, 0, 1320, 260);
-    ground(ctx, 0, 1320, 214, 'sunny');
-    [0.2, 0.5, 0.8].forEach((p, i) => {
-      art.drawExplosion(ctx, 80 + i * 130, 150, 40, p);
-      label(ctx, `r40 · ${p}`, 80 + i * 130, 238);
+    ctx.fillRect(0, 0, 1320, 230);
+    ground(ctx, 0, 1320, 170, 'sunny');
+    BLAST_AGES.forEach((age, i) => {
+      const x = 90 + i * 186;
+      const a = blastAge(age, t);
+      art.drawBlast(ctx, x, 150, 40, a);
+      radiusGuide(ctx, x, 150, 40);
+      label(ctx, `${Math.round(a)} ms`, x, 212);
     });
-    [0.2, 0.5, 0.8].forEach((p, i) => {
-      art.drawExplosion(ctx, 500 + i * 190, 130, 75, p);
-      label(ctx, `r75 · ${p}`, 500 + i * 190, 238);
-    });
-    [0.1, 0.4, 0.7].forEach((p, i) => {
-      art.drawDust(ctx, 1010 + i * 60, 205, p);
-    });
-    label(ctx, 'dust', 1070, 238);
-    const loop = (t * 0.8) % 1;
-    art.drawStrike(ctx, 1240, 0, 206, FROZEN === null ? loop : 0.3);
-    label(ctx, 'strike', 1240, 238);
   },
 }]);
+addPanels([{
+  title: 'Blast r75',
+  note: 'drawBlast r = 75 at 20 / 140 / 240 / 420 / 640 ms; the shockwave line and the smoke reach past r.',
+  w: 1320,
+  h: 320,
+  draw(ctx, t) {
+    ctx.fillStyle = '#7cc6ff';
+    ctx.fillRect(0, 0, 1320, 320);
+    ground(ctx, 0, 1320, 250, 'sunny');
+    [20, 140, 240, 420, 640].forEach((age, i) => {
+      const x = 140 + i * 260;
+      const a = blastAge(age, t);
+      art.drawBlast(ctx, x, 220, 75, a);
+      radiusGuide(ctx, x, 220, 75);
+      label(ctx, `${Math.round(a)} ms`, x, 302);
+    });
+  },
+}]);
+addPanels([{
+  title: 'Strike and lettering',
+  note: 'The zap strike, and comic lettering at 40 / 80 / 120 / 400 ms (pop 0.4 → 1.25 → 1.0, then the fade).',
+  w: 1320,
+  h: 220,
+  draw(ctx, t) {
+    ctx.fillStyle = '#7cc6ff';
+    ctx.fillRect(0, 0, 1320, 220);
+    ground(ctx, 0, 1320, 174, 'sunny');
+    const loop = (t * 0.8) % 1;
+    art.drawStrike(ctx, 90, 0, 174, FROZEN === null ? loop : 0.3);
+    label(ctx, 'strike', 90, 202);
+    const words = ['KRAK!', 'FWUMP!', 'SPLOOSH!', 'GRRIND!'];
+    [40, 80, 120, 400].forEach((age, i) => {
+      const x = 330 + i * 270;
+      const a = FROZEN === null ? (t * 1000 * 0.5 + age) % 620 : age;
+      art.drawLettering(ctx, words[i]!, x, 90, a, 40);
+      label(ctx, `${Math.round(a)} ms`, x, 202);
+    });
+  },
+}]);
+
+/** A dashed circle at the blast radius. */
+function radiusGuide(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  ctx.save();
+  ctx.setLineDash([4, 4]);
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(42, 26, 16, 0.6)';
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
 
 // ---- Backgrounds ----
 const THEMES: MapTheme[] = ['sunny', 'kitchen', 'garden'];

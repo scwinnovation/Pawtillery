@@ -3,7 +3,11 @@ import {
   Match, type MatchConfig, type MatchResult, type MatchShotMessage, type MatchSnapshot, type PlayerProfile, type RankBadge, type RoomState,
   type ShotEvent, type TurnEnd,
 } from '@paw/shared';
+import { art } from '../src/art';
+import { MAX_PARTICLES } from '../src/art/fx/particles';
 import { drawRankBadge } from '../src/art/rank';
+import { BattleFx } from '../src/battle/fx';
+import { findImpacts, planBends } from '../src/battle/impact-plan';
 import type { SoundBoard } from '../src/audio/sfx';
 import type { AppContext, Router } from '../src/router';
 import type { Camera } from '../src/battle/camera';
@@ -830,6 +834,216 @@ describe('BattleScene', () => {
       const mouse = arcs();
       vi.spyOn(window, 'matchMedia').mockImplementation((q: string) => ({ matches: q === '(pointer: coarse)', addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList);
       expect(arcs()).toBeGreaterThan(mouse);
+    });
+  });
+
+  describe('impact presentation', () => {
+    interface UnitLike { cat: { id: string }; x: number; y: number; hp: number }
+    interface Internals {
+      fx: BattleFx;
+      shotMs: number;
+      push: number;
+      shotFrame: { projectiles: { x: number; y: number }[] } | null;
+      units: UnitLike[];
+    }
+    const inner = (scene: BattleScene) => scene as unknown as Internals;
+    const unit = (scene: BattleScene, id: string) => inner(scene).units.find((u) => u.cat.id === id)!;
+    /** p2's poses as drawn (the pose object is reused: copy what matters). */
+    const watchPoses = () => {
+      const poses: { x: number; y: number; expression: string; squashX: number; squashY: number; tint: number }[] = [];
+      const real = art.drawUnit;
+      vi.spyOn(art, 'drawUnit').mockImplementation((ctx, vehicle, look, pose) => {
+        if (look.coat === 'grey') poses.push({ x: pose.x, y: pose.y, expression: pose.expression, squashX: pose.squashX, squashY: pose.squashY, tint: pose.tint });
+        real(ctx, vehicle, look, pose);
+      });
+      return poses;
+    };
+    /** Ticks in `step` ms frames from `from` to `to` (relative to t0). */
+    const run = (scene: BattleScene, t0: number, from: number, to: number, step = 10) => {
+      for (let r = from; r <= to; r += step) scene.tick(t0 + r);
+    };
+    const ssBoom = (x: number, y: number, t = 100): ShotEvent => ({ t, type: 'explosion', x, y, radius: 75, weapon: 'mega-box' });
+    const elapsedAt = (ms: number) => Date.now() - ms / 0.9; // the clock eases 10% toward an older sample
+
+    test('playback holds during a hit-stop', () => {
+      const { scene, fire } = setup();
+      const { msg } = fire(70);
+      const boom = msg.events.find((e) => e.type === 'explosion')!;
+      const freeze = planBends(findImpacts(msg.events), []).find((b) => b.kind === 'freeze' && b.at === boom.t);
+      expect(freeze?.kind).toBe('freeze');
+      const holdMs = freeze!.kind === 'freeze' ? freeze!.ms : 0;
+      const apply = vi.spyOn(TerrainLayer.prototype, 'apply');
+      const t0 = performance.now();
+      scene.tick(t0);
+      scene.onShot(msg);
+      let r = 0;
+      while (inner(scene).shotMs < boom.t) scene.tick(t0 + (r += 2));
+      expect(inner(scene).shotMs).toBe(boom.t);
+      const fired = apply.mock.calls.length;
+      expect(fired).toBeGreaterThan(0); // the crater came with the explosion
+      const flying = JSON.stringify(inner(scene).shotFrame!.projectiles);
+      for (let k = 4; k < holdMs - 4; k += 4) {
+        scene.tick(t0 + r + k);
+        expect(inner(scene).shotMs).toBe(boom.t);
+        expect(apply.mock.calls.length).toBe(fired);
+        expect(JSON.stringify(inner(scene).shotFrame!.projectiles)).toBe(flying);
+      }
+      scene.tick(t0 + msg.durationMs - 150);
+      expect(inner(scene).shotMs).toBe(msg.durationMs - 150);
+    });
+
+    test('extras are not warped', () => {
+      const play = vi.fn();
+      const sound = { play, muted: false, setMuted: vi.fn() } as unknown as SoundBoard;
+      const { scene, fire } = setup(undefined, 'p1', { sound });
+      const { msg } = fire(70);
+      const boom = msg.events.find((e) => e.type === 'explosion')!;
+      const t0 = performance.now();
+      scene.tick(t0);
+      scene.onShot(msg);
+      let r = 0;
+      while (inner(scene).shotMs < boom.t) scene.tick(t0 + (r += 2));
+      // Mid-freeze, an item's events arrive: they play on real time (the extras start at perfNow = t0).
+      scene.onEvents({ events: [{ t: r + 20, type: 'bounce', x: 900, y: 500 }] });
+      scene.tick(t0 + r + 10);
+      expect(play).not.toHaveBeenCalledWith('bounce');
+      scene.tick(t0 + r + 24);
+      expect(play).toHaveBeenCalledWith('bounce');
+      expect(inner(scene).shotMs).toBe(boom.t); // the shot itself is still held
+    });
+
+    test('fastForward clears flash, lettering and push-in', () => {
+      const { scene, fire } = setup();
+      const a = fire(70);
+      const b = fire(65);
+      const t0 = performance.now();
+      scene.tick(t0);
+      scene.onShot({ ...a.msg, events: [ssBoom(1200, 600)], durationMs: 3000 });
+      run(scene, t0, 10, 160);
+      const fx = inner(scene).fx;
+      expect(fx.flashAlpha).toBeGreaterThan(0);
+      expect(fx.lettering).not.toBeNull();
+      run(scene, t0, 170, 400);
+      expect(fx.lettering).not.toBeNull();
+      expect(inner(scene).push).toBeGreaterThan(1);
+      scene.onShot(b.msg); // a new shot: the old one is fast-forwarded
+      expect(fx.flashAlpha).toBe(0);
+      expect(fx.lettering).toBeNull();
+      expect(inner(scene).push).toBe(1);
+    });
+
+    test('late events (elapsed > LATE_SOUND_MS) spawn no particles', () => {
+      const { scene, fire } = setup();
+      const { msg } = fire(70);
+      const boom = msg.events.find((e) => e.type === 'explosion')!;
+      const scorch = vi.spyOn(TerrainLayer.prototype, 'scorch');
+      const apply = vi.spyOn(TerrainLayer.prototype, 'apply');
+      const t0 = performance.now();
+      scene.tick(t0);
+      // Joined 400 ms after the explosion: it comes due late, so it plays silently.
+      scene.onShot({ ...msg, serverNow: elapsedAt(boom.t + 400) });
+      scene.tick(t0 + 16);
+      const fx = inner(scene).fx;
+      expect(apply).toHaveBeenCalled();
+      expect(scorch).toHaveBeenCalled(); // craters and scorch still apply
+      expect(fx.particles.count).toBe(0);
+      expect(fx.lettering).toBeNull();
+      expect(fx.flashAlpha).toBe(0);
+      expect(fx.trauma.value).toBe(0);
+    });
+
+    test('huge dt (5 s) after an impact: no NaN unit positions, particles ≤ 300', () => {
+      const { scene, fire } = setup();
+      const { msg } = fire(70);
+      const p2 = unit(scene, 'p2');
+      const poses = watchPoses();
+      const t0 = performance.now();
+      scene.tick(t0);
+      scene.onShot({
+        ...msg,
+        events: [
+          ssBoom(p2.x, p2.y - 25),
+          { t: 100, type: 'damage', catId: 'p2', amount: 50, hpAfter: p2.hp - 50, direct: true },
+        ],
+        durationMs: 9000,
+      });
+      run(scene, t0, 10, 300);
+      const fx = inner(scene).fx;
+      expect(fx.particles.count).toBeGreaterThan(0);
+      poses.length = 0;
+      scene.tick(t0 + 5300); // the tab was hidden for 5 s
+      expect(fx.particles.count).toBeLessThanOrEqual(MAX_PARTICLES);
+      expect(fx.lettering).toBeNull();
+      for (const u of inner(scene).units) expect(Number.isFinite(u.x) && Number.isFinite(u.y)).toBe(true);
+      expect(poses.length).toBeGreaterThan(0);
+      for (const p of poses) expect(Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.squashX)).toBe(true);
+      run(scene, t0, 5310, 5400);
+      expect(fx.particles.count).toBeLessThanOrEqual(MAX_PARTICLES);
+    });
+
+    test('joining mid-shot (elapsed 1500 ms) starts the warp at the right presentation time', () => {
+      const { scene, fire } = setup();
+      const { msg } = fire(70);
+      expect(msg.durationMs).toBeGreaterThan(1700);
+      const apply = vi.spyOn(TerrainLayer.prototype, 'apply');
+      const t0 = performance.now();
+      scene.tick(t0);
+      scene.onShot({ ...msg, serverNow: elapsedAt(1500) });
+      scene.tick(t0);
+      // Bends behind the join point are not replayed: presentation starts at real time.
+      expect(inner(scene).shotMs).toBeCloseTo(1500, 3);
+      expect(apply).toHaveBeenCalledTimes(msg.events.filter((e) => e.type === 'terrain' && e.t <= 1500).length);
+      scene.tick(t0 + msg.durationMs - 1500 - 150);
+      expect(inner(scene).shotMs).toBeCloseTo(msg.durationMs - 150, 3);
+    });
+
+    test('additive blending only while frames take at most 20 ms', () => {
+      const { scene } = setup();
+      const draw = vi.spyOn(BattleFx.prototype, 'drawWorld');
+      const t0 = performance.now();
+      scene.tick(t0);
+      scene.tick(t0 + 16);
+      expect(draw.mock.calls.at(-1)![2]).toBe(true);
+      scene.tick(t0 + 56);
+      expect(draw.mock.calls.at(-1)![2]).toBe(false);
+    });
+
+    test('direct hit sets the target dizzy and squashed, and returns to idle after 900 ms', () => {
+      const { scene, fire } = setup();
+      const { msg } = fire(70);
+      const p2 = unit(scene, 'p2');
+      const x0 = p2.x;
+      const poses = watchPoses();
+      const t0 = performance.now();
+      scene.tick(t0);
+      scene.onShot({
+        ...msg,
+        events: [
+          { t: 100, type: 'explosion', x: p2.x, y: p2.y - 25, radius: 40, weapon: 'cannonball' },
+          { t: 100, type: 'damage', catId: 'p2', amount: 50, hpAfter: p2.hp - 50, direct: true },
+        ],
+        durationMs: 3000,
+      });
+      run(scene, t0, 10, 90);
+      expect(poses.at(-1)!.expression).toBe('idle');
+      scene.tick(t0 + 110);
+      const hit = poses.at(-1)!;
+      expect(hit.expression).toBe('dizzy');
+      expect(hit.squashX).toBeCloseTo(1.15, 5);
+      expect(hit.squashY).toBeCloseTo(0.82, 5);
+      expect(hit.tint).toBeCloseTo(0.8, 5); // inside the blast: a white flash
+      run(scene, t0, 120, 400);
+      expect(poses.some((p) => p.x !== x0)).toBe(true); // knocked back (visual only)
+      expect(unit(scene, 'p2').x).toBe(x0);
+      expect(poses.at(-1)!.tint).toBe(0); // the flash lasts 2 frames
+      run(scene, t0, 410, 900, 50);
+      expect(poses.at(-1)!.expression).toBe('dizzy');
+      run(scene, t0, 950, 1500, 50);
+      const after = poses.at(-1)!;
+      expect(after.expression).toBe('idle');
+      expect(after.squashX).toBe(1);
+      expect(after.squashY).toBe(1);
+      expect(after.x).toBe(x0);
     });
   });
 });

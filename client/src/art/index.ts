@@ -3,11 +3,13 @@
  * through `art`, so the look can later be swapped for sprite sheets without touching game logic.
  */
 import type { CatLook, MapTheme, RankBadge, VehicleId, WeaponId } from '@paw/shared';
+import { BASE_BLAST, drawBlast, type BlastStyle } from './fx/blast';
+import { drawLettering } from './fx/lettering';
 import { COAT_COLORS, SCARF_COLORS } from './palette';
 import { drawCatPortrait } from './cat';
 import { drawUnit, type UnitPose } from './vehicles';
 import { drawProjectile } from './projectiles';
-import { drawDust, drawExplosion, drawStrike } from './effects';
+import { drawStrike } from './effects';
 import { drawBackground, terrainStyle, type Cam, type TerrainStyle } from './background';
 import { drawRankBadge } from './rank';
 
@@ -33,15 +35,13 @@ export interface ArtKit {
   /** `t` is seconds since launch (spin, flicker); `vx, vy` orient the shot and its speed lines. */
   drawProjectile(ctx: Ctx, weapon: WeaponId, x: number, y: number, vx: number, vy: number, t: number): void;
   /**
-   * Cel-shaded blast at (x, y) sized by `radius` (world units, e.g. the weapon's blastRadius).
-   * `progress` runs 0 → 1 over the effect's life; at ≥ 1 nothing is drawn.
+   * The layered blast at (x, y) for blast radius `radius` (world units), `ageMs` into its 900 ms
+   * life (nothing after). The fire core and ring stay within `radius`; the shockwave line and the
+   * smoke reach past it. `style` defaults to the base fire colours.
    */
-  drawExplosion(ctx: Ctx, x: number, y: number, radius: number, progress: number): void;
-  /**
-   * Dust puffs and pebbles at (x, y), about 60 world units across at full spread, for terrain breaking.
-   * `progress` runs 0 → 1 over the effect's life; at ≥ 1 nothing is drawn.
-   */
-  drawDust(ctx: Ctx, x: number, y: number, progress: number): void;
+  drawBlast(ctx: Ctx, x: number, y: number, radius: number, ageMs: number, style?: BlastStyle): void;
+  /** Comic lettering on a starburst centred on (x, y) (screen px), `ageMs` into its life, `px` tall. */
+  drawLettering(ctx: Ctx, text: string, x: number, y: number, ageMs: number, px: number): void;
   /** The zap beam from the sky at column `x`. */
   drawStrike(ctx: Ctx, x: number, fromY: number, toY: number, progress: number): void;
   /**
@@ -64,8 +64,8 @@ export interface ArtKit {
 export const art: ArtKit = {
   drawUnit,
   drawProjectile,
-  drawExplosion,
-  drawDust,
+  drawBlast: (ctx, x, y, radius, ageMs, style = BASE_BLAST) => drawBlast(ctx, x, y, radius, ageMs, style),
+  drawLettering,
   drawStrike,
   drawBackground,
   terrainStyle,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_PARTICLES, Particles, type ParticleSpec } from '../src/art/fx/particles';
-import { particleSprite, setSpriteFactory } from '../src/art/fx/sprites';
+import { SPRITE_SCALE, clearOf, particleSprite, setSpriteFactory } from '../src/art/fx/sprites';
 import { easeOutBack, easeOutElastic, easeOutExpo, easeOutQuad } from '../src/art/fx/ease';
 import { mockContext } from './mock-canvas';
 
@@ -103,5 +103,21 @@ describe('sprites', () => {
   it('returns the same object for the same key', () => {
     expect(particleSprite('spark', '#ff0', 12)).toBe(particleSprite('spark', '#ff0', 12));
     expect(particleSprite('spark', '#ff0', 12)).not.toBe(particleSprite('spark', '#f00', 12));
+  });
+
+  it('are oversampled 3x and drawn back at their world size', () => {
+    expect(SPRITE_SCALE).toBe(3);
+    const img = particleSprite('chunk', '#abcdef', 10) as HTMLCanvasElement;
+    expect(img.width).toBe((10 + 6) * 3);
+    const p = new Particles();
+    p.spawn(spec({ kind: 'chunk', color: '#abcdef', size: 10 }));
+    const { ctx, drawImages } = mockContext();
+    p.draw(ctx, false);
+    expect(drawImages[0]!.slice(1)).toEqual([-8, -8, 16, 16]);
+  });
+
+  it('fades end in the same colour at alpha 0 (no dark fringe)', () => {
+    expect(clearOf('#ff7a2e')).toBe('rgba(255,122,46,0)');
+    expect(clearOf('#fff')).toBe('rgba(255,255,255,0)');
   });
 });

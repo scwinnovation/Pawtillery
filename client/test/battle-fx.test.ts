@@ -1,0 +1,158 @@
+import { describe, expect, it, vi } from 'vitest';
+import { setSpriteFactory } from '../src/art/fx/sprites';
+import { MAX_PARTICLES } from '../src/art/fx/particles';
+import { BattleFx, numberStyle } from '../src/battle/fx';
+import type { Impact } from '../src/battle/impact-plan';
+import { MOTION, type MotionLevel } from '../src/battle/motion';
+import { mockContext } from './mock-canvas';
+
+function fakeCanvas(w: number, h: number): HTMLCanvasElement {
+  return { width: w, height: h, getContext: () => mockContext().ctx } as unknown as HTMLCanvasElement;
+}
+setSpriteFactory(fakeCanvas);
+
+const imp = (o: Partial<Impact> = {}): Impact => ({
+  t: 0, kind: 'explosion', x: 500, y: 400, radius: 40, weapon: 'cannonball', vehicle: 'box-tank', slot: 's1', direct: false, index: 0,
+  ...o,
+});
+const ss = (o: Partial<Impact> = {}): Impact => imp({ weapon: 'mega-box', slot: 'ss', radius: 75, ...o });
+
+function make(level: MotionLevel = 'full', phone = false) {
+  const fx = new BattleFx({ motion: () => MOTION[level], phone: () => phone, terrainColors: ['#b88a5a', '#8a5f38', '#6fbf4a'], rand: () => 0 });
+  return fx;
+}
+
+describe('BattleFx', () => {
+  it('ss impact adds 0.8 trauma, screen flash and lettering', () => {
+    const fx = make();
+    fx.impact(ss(), 0);
+    expect(fx.trauma.value).toBeCloseTo(0.8, 5);
+    expect(fx.flashAlpha).toBeCloseTo(0.35, 5);
+    expect(fx.lettering).toBe('KRAK!');
+    expect(fx.particles.count).toBeGreaterThan(0);
+  });
+
+  it('s1 non-direct has no lettering or screen flash', () => {
+    const fx = make();
+    fx.impact(imp(), 0);
+    expect(fx.trauma.value).toBeCloseTo(0.3, 5);
+    expect(fx.flashAlpha).toBe(0);
+    expect(fx.lettering).toBeNull();
+  });
+
+  it('direct s1 adds 0.55 trauma and lettering', () => {
+    const fx = make();
+    fx.impact(imp({ direct: true }), 0);
+    expect(fx.trauma.value).toBeCloseTo(0.55, 5);
+    expect(fx.lettering).toBe('KRAK!');
+    expect(fx.flashAlpha).toBeGreaterThan(0);
+  });
+
+  it('second lettering replaces the first', () => {
+    const fx = make();
+    fx.impact(imp({ direct: true }), 0);
+    fx.update(50, 50, () => null);
+    fx.impact(imp({ direct: true, weapon: 'yarn-ball', vehicle: 'yarn-launcher', x: 900 }), 50);
+    expect(fx.lettering).toBe('FWUMP!');
+  });
+
+  it('lettering is gone once it has held and faded', () => {
+    const fx = make();
+    fx.impact(ss(), 0);
+    fx.update(400, 400, () => null);
+    expect(fx.lettering).toBe('KRAK!');
+    fx.update(700, 300, () => null);
+    expect(fx.lettering).toBeNull();
+  });
+
+  it('trauma caps at 1 over 8 impacts', () => {
+    const fx = make();
+    for (let i = 0; i < 8; i++) fx.impact(imp({ index: i, x: 300 + i * 40 }), i * 20);
+    expect(fx.trauma.value).toBe(1);
+  });
+
+  it('particles never exceed 300 over a hairball-storm impact list', () => {
+    const fx = make();
+    const rand = vi.fn(Math.random);
+    const storm = new BattleFx({ motion: () => MOTION.full, phone: () => false, terrainColors: ['#b88a5a'], rand });
+    for (const f of [fx, storm]) {
+      for (let i = 0; i < 8; i++) {
+        f.impact(imp({ weapon: 'hairball-storm', vehicle: 'hairball-mortar', slot: 'ss', radius: 34, index: i, x: 200 + i * 30, t: i * 40 }), i * 40);
+        f.update(i * 40 + 20, 20, () => 420);
+        expect(f.particles.count).toBeLessThanOrEqual(MAX_PARTICLES);
+      }
+      expect(f.particles.poolSize).toBeLessThanOrEqual(MAX_PARTICLES);
+    }
+  });
+
+  it('motion off zeroes the screen flash', () => {
+    const fx = make('off');
+    fx.impact(ss(), 0);
+    expect(fx.flashAlpha).toBe(0);
+    const { ctx, compositeOps } = mockContext();
+    fx.drawScreen(ctx, 800, 600, { x: 500, y: 400, zoom: 1 }, 0);
+    expect(compositeOps).not.toContain('lighter');
+    const reduced = make('reduced');
+    reduced.impact(ss(), 0);
+    expect(reduced.flashAlpha).toBeCloseTo(0.35 * MOTION.reduced.flash, 5);
+  });
+
+  it('impact calls onScorch with the crater radius', () => {
+    const fx = make();
+    const scorch = vi.fn();
+    fx.onScorch = scorch;
+    fx.impact(imp({ x: 321, y: 456 }), 0);
+    expect(scorch).toHaveBeenCalledWith(321, 456, 36); // cannonball: crater 36, blast 40
+    scorch.mockClear();
+    fx.impact(imp({ kind: 'strike', weapon: 'zap', vehicle: 'laser-pointer', slot: 'ss', radius: 0 }), 0);
+    expect(scorch).not.toHaveBeenCalled(); // a strike digs a column, not a crater
+  });
+
+  it('a silent impact only scorches: no particles, lettering, flash or trauma', () => {
+    const fx = make();
+    const scorch = vi.fn();
+    fx.onScorch = scorch;
+    fx.impact(ss({ direct: true }), 0, true);
+    expect(scorch).toHaveBeenCalledTimes(1);
+    expect(fx.particles.count).toBe(0);
+    expect(fx.lettering).toBeNull();
+    expect(fx.flashAlpha).toBe(0);
+    expect(fx.trauma.value).toBe(0);
+  });
+
+  it('number sizes', () => {
+    expect(numberStyle(120, 'damage')).toEqual({ px: 38, tag: null, color: '#ff5a64' });
+    expect(numberStyle(299, 'direct')).toEqual({ px: 38, tag: null, color: '#ffcf3a' });
+    expect(numberStyle(300, 'direct')).toEqual({ px: 48, tag: 'DIRECT!', color: '#ffcf3a' });
+    expect(numberStyle(300, 'damage').px).toBe(38);
+    expect(numberStyle(50, 'heal')).toEqual({ px: 38, tag: null, color: '#6ee36e' });
+  });
+
+  it('clearTransient drops the screen flash and the lettering; world particles may finish', () => {
+    const fx = make();
+    fx.impact(ss(), 0);
+    const live = fx.particles.count;
+    fx.clearTransient();
+    expect(fx.flashAlpha).toBe(0);
+    expect(fx.lettering).toBeNull();
+    expect(fx.particles.count).toBe(live);
+  });
+
+  it('draws the world and the screen layers with balanced canvas state', () => {
+    const fx = make();
+    fx.impact(ss({ direct: true }), 0);
+    fx.dust(400, 420, 0);
+    fx.strike(600, 100, 300, 0);
+    fx.number(500, 400, 320, 'direct', 0);
+    fx.update(30, 30, () => 420);
+    const world = mockContext();
+    fx.drawWorld(world.ctx, { left: 0, top: 0, right: 1000, bottom: 800 }, true);
+    expect(world.drawImages.length).toBeGreaterThan(0);
+    const screen = mockContext();
+    fx.drawScreen(screen.ctx, 800, 600, { x: 500, y: 400, zoom: 1 }, 30);
+    for (const { calls } of [world, screen]) {
+      expect(calls.filter((c) => c === 'save').length).toBe(calls.filter((c) => c === 'restore').length);
+    }
+    expect(screen.calls).toContain('fillText');
+  });
+});

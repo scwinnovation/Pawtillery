@@ -88,6 +88,21 @@ describe('TerrainLayer', () => {
     expect(calls).toContain('fillRect');
   });
 
+  test('scorch paints only where terrain is solid', () => {
+    const { ctx, calls, compositeOps } = mockContext();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as never);
+    const layer = new TerrainLayer(MAPS['garden-fence'], art);
+    calls.length = 0;
+    compositeOps.length = 0;
+    layer.scorch(500, 600, 36);
+    // source-atop keeps the paint on existing (solid) pixels only; nothing is drawn over sky.
+    expect(compositeOps.length).toBeGreaterThan(0);
+    expect(compositeOps.every((op) => op === 'source-atop')).toBe(true);
+    expect(calls).toContain('createRadialGradient');
+    expect(calls).toContain('fill');
+    expect(calls.filter((c) => c === 'save').length).toBe(calls.filter((c) => c === 'restore').length);
+  });
+
   test('draws only the visible part of the world', () => {
     const { ctx } = mockContext();
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as never);

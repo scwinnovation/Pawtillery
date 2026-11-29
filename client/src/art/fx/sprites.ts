@@ -1,9 +1,17 @@
-/** Small pre-rendered particle sprites, cached by kind, colour and size (LRU, 128 entries). */
+/**
+ * Small pre-rendered particle sprites, cached by kind, colour and size (LRU, 128 entries).
+ * Callers should spawn from a small fixed palette and a few sizes so the cache stays warm.
+ */
 import { OUTLINE } from '../palette';
 import { TAU } from '../draw';
 import type { ParticleKind } from './particles';
 
 const MAX_SPRITES = 128;
+/**
+ * Sprites are rendered at this many canvas px per world unit and drawn scaled down by it, so
+ * they stay crisp up to zoom × DPR = 3.
+ */
+export const SPRITE_SCALE = 3;
 const cache = new Map<string, HTMLCanvasElement>();
 
 let factory: (w: number, h: number) => HTMLCanvasElement = (w, h) => {
@@ -19,7 +27,10 @@ export function setSpriteFactory(f: (w: number, h: number) => HTMLCanvasElement)
   cache.clear();
 }
 
-/** A sprite of about `size` world units across; draw it centred, scaled by 1. */
+/**
+ * A sprite of about `size` world units across. Its bitmap is SPRITE_SCALE times that: draw it
+ * centred at `width / SPRITE_SCALE` by `height / SPRITE_SCALE` world units.
+ */
 export function particleSprite(kind: ParticleKind, color: string, size: number): CanvasImageSource {
   const s = Math.max(2, Math.round(size));
   const key = `${kind}|${color}|${s}`;
@@ -29,16 +40,29 @@ export function particleSprite(kind: ParticleKind, color: string, size: number):
     cache.set(key, hit);
     return hit;
   }
-  const side = s + 6;
+  const side = (s + 6) * SPRITE_SCALE;
   const canvas = factory(side, side);
   const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.translate(side / 2, side / 2);
+    ctx.scale(SPRITE_SCALE, SPRITE_SCALE);
     render(ctx, kind, color, s / 2);
   }
   cache.set(key, canvas);
   if (cache.size > MAX_SPRITES) cache.delete(cache.keys().next().value as string);
   return canvas;
+}
+
+/**
+ * `color` at alpha 0, for the end of a fade: fading to transparent black would leave a dark
+ * fringe, as canvas gradients interpolate unpremultiplied colour.
+ */
+export function clearOf(color: string): string {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color);
+  if (!m) return 'rgba(255,255,255,0)';
+  const hex = m[1]!.length === 3 ? m[1]!.replace(/./g, '$&$&') : m[1]!;
+  const n = parseInt(hex, 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},0)`;
 }
 
 function ink(ctx: CanvasRenderingContext2D, lw: number): void {
@@ -56,7 +80,7 @@ function render(ctx: CanvasRenderingContext2D, kind: ParticleKind, color: string
       const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
       g.addColorStop(0, color);
       g.addColorStop(0.55, color);
-      g.addColorStop(1, 'rgba(0,0,0,0)');
+      g.addColorStop(1, clearOf(color));
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, TAU);
@@ -134,7 +158,7 @@ function render(ctx: CanvasRenderingContext2D, kind: ParticleKind, color: string
       const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
       g.addColorStop(0, '#fffbe8');
       g.addColorStop(0.4, color);
-      g.addColorStop(1, 'rgba(0,0,0,0)');
+      g.addColorStop(1, clearOf(color));
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, TAU);

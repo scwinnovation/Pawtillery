@@ -1,5 +1,5 @@
 /** Pooled particle system: capped, allocation-free per frame, drawn from cached sprites. */
-import { particleSprite } from './sprites';
+import { SPRITE_SCALE, particleSprite } from './sprites';
 
 export type ParticleKind = 'puff' | 'spark' | 'chunk' | 'fibre' | 'droplet' | 'tuft' | 'ember' | 'bubble' | 'shard';
 
@@ -20,6 +20,7 @@ export interface ParticleSpec {
   additive?: boolean;
   grow?: number; // extra scale reached at end of life (0.5 = 1.5x)
   fadeFrom?: number; // life fraction at which alpha starts falling (default 0.5)
+  pulseHz?: number; // alpha flickers between 0.45 and 1 at this rate (embers)
 }
 
 export const MAX_PARTICLES = 300;
@@ -46,6 +47,7 @@ interface Slot {
   additive: boolean;
   grow: number;
   fadeFrom: number;
+  pulseHz: number;
   color: string;
   scale: number;
   sprite: CanvasImageSource | null;
@@ -54,7 +56,7 @@ interface Slot {
 function newSlot(): Slot {
   return {
     live: false, seq: 0, kind: 'puff', x: 0, y: 0, vx: 0, vy: 0, age: 0, life: 1, gravity: 0, rot: 0, spin: 0,
-    drag: 0, bounce: 0, bounced: false, rested: false, additive: false, grow: 0, fadeFrom: 0.5, color: '',
+    drag: 0, bounce: 0, bounced: false, rested: false, additive: false, grow: 0, fadeFrom: 0.5, pulseHz: 0, color: '',
     scale: 1, sprite: null,
   };
 }
@@ -95,6 +97,7 @@ export class Particles {
     slot.additive = s.additive ?? false;
     slot.grow = s.grow ?? 0;
     slot.fadeFrom = s.fadeFrom ?? 0.5;
+    slot.pulseHz = s.pulseHz ?? 0;
     slot.color = s.color;
     slot.sprite = particleSprite(s.kind, s.color, s.size);
   }
@@ -113,7 +116,11 @@ export class Particles {
     return oldest;
   }
 
-  update(dtMs: number, groundY?: (x: number) => number | null): void {
+  /**
+   * Advances every live particle by `dtMs` (at most 200 ms per call). `groundY(x, y)` is the
+   * surface at x below height y (null for none), for particles that bounce.
+   */
+  update(dtMs: number, groundY?: (x: number, y: number) => number | null): void {
     if (!(dtMs > 0)) return;
     let left = Math.min(dtMs, MAX_STEP_MS * MAX_STEPS);
     while (left > 0) {
@@ -123,7 +130,7 @@ export class Particles {
     }
   }
 
-  private step(ms: number, groundY?: (x: number) => number | null): void {
+  private step(ms: number, groundY?: (x: number, y: number) => number | null): void {
     const dt = ms / 1000;
     for (const p of this.slots) {
       if (!p.live) continue;
@@ -140,11 +147,12 @@ export class Particles {
         p.vx *= k;
         p.vy *= k;
       }
+      const fromY = p.y;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.rot += p.spin * dt;
       if (groundY && p.bounce > 0 && p.vy > 0) {
-        const g = groundY(p.x);
+        const g = groundY(p.x, fromY);
         if (g !== null && p.y >= g) {
           p.y = g;
           if (p.bounced) {
@@ -174,7 +182,8 @@ export class Particles {
         ctx.globalCompositeOperation = add ? 'lighter' : prevOp;
         lighter = add;
       }
-      ctx.globalAlpha = prevAlpha * Math.max(0, Math.min(1, fade));
+      const pulse = p.pulseHz > 0 ? 0.725 + 0.275 * Math.sin((p.age / 1000) * p.pulseHz * Math.PI * 2) : 1;
+      ctx.globalAlpha = prevAlpha * pulse * Math.max(0, Math.min(1, fade));
       const scale = 1 + p.grow * t;
       const rot = p.kind === 'spark' && p.spin === 0 && !p.rested ? Math.atan2(p.vy, p.vx) : p.rot;
       ctx.save();
@@ -182,7 +191,9 @@ export class Particles {
       ctx.rotate(rot);
       ctx.scale(scale, scale);
       const img = p.sprite as HTMLCanvasElement;
-      ctx.drawImage(img, -img.width / 2, -img.height / 2);
+      const w = img.width / SPRITE_SCALE;
+      const h = img.height / SPRITE_SCALE;
+      ctx.drawImage(img, -w / 2, -h / 2, w, h);
       ctx.restore();
     }
     ctx.globalCompositeOperation = prevOp;
@@ -197,6 +208,10 @@ export class Particles {
   /** @internal test helpers */
   colors(): string[] {
     return this.slots.filter((p) => p.live).map((p) => p.color);
+  }
+  /** @internal */
+  kinds(): ParticleKind[] {
+    return this.slots.filter((p) => p.live).map((p) => p.kind);
   }
   /** @internal */
   velocity(i: number): { vx: number; vy: number } {

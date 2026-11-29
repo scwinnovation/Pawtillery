@@ -1,0 +1,390 @@
+/**
+ * The battle's effects: blasts, flashes, particles, strikes, damage numbers, comic lettering and
+ * the trauma behind the screen shake. The scene feeds it impacts and draws it in two passes:
+ * `drawWorld` (camera transform applied) and `drawScreen` (CSS px).
+ *
+ * Two clocks:
+ * - The world clock (`now` in `impact`, `dust`, `strike`, `update`) is the scene's
+ *   presentation-paced time: it stands still during a hit-stop, so blasts and particles hold too.
+ * - A real clock, kept here from `update`'s `dtMs`, runs the screen flash, the lettering, the
+ *   damage numbers and the trauma decay.
+ *
+ * Everything is pooled: nothing is allocated per frame.
+ */
+import { WEAPONS } from '@paw/shared';
+import { art, OUTLINE } from '../art';
+import { BLAST_MS, drawBlast, drawFlashDisc, drawScreenFlash, screenFlashAlpha, type BlastStyle } from '../art/fx/blast';
+import { easeOutElastic, easeOutQuad } from '../art/fx/ease';
+import { FAMILY_FX } from '../art/fx/families';
+import { LETTER_MS, LETTER_PEAK, WORDS, drawLettering, letterHalfH, letterHalfW } from '../art/fx/lettering';
+import { Particles } from '../art/fx/particles';
+import type { Camera } from './camera';
+import type { Impact } from './impact-plan';
+import type { MotionLook } from './motion';
+import { DIRECT_TRAUMA, TRAUMA, Trauma } from './shake';
+
+type Ctx = CanvasRenderingContext2D;
+
+const FONT = 'ui-rounded, "Nunito", "Segoe UI Rounded", system-ui, sans-serif';
+const FLASH_DISC_MS = 50;
+const STRIKE_MS = 500;
+const NUMBER_MS = 1000;
+const NUMBER_POP_MS = 180;
+const NUMBER_PX = 38;
+const BIG_NUMBER_PX = 48;
+/** A direct hit at least this big gets the big number and its tag. */
+const BIG_DIRECT = 300;
+const TAG_PX = 18;
+const LETTER_PX = 46;
+const PHONE_LETTER_PX = 34;
+/** Gap between the lettering and a damage number, and to the view's edge (px). */
+const LETTER_GAP = 8;
+const EMBER_COLOR = '#ff7a2e';
+const EMBER_HZ = 6;
+const EMBER_MS = 1500;
+const WISP_COLOR = '#c9c2d4';
+const DUST_COLOR = '#f0dcbc';
+const PEBBLE_COLOR = '#7a5230';
+const MAX_BLASTS = 16;
+const MAX_STRIKES = 4;
+const MAX_NUMBERS = 16;
+
+export type NumberKind = 'damage' | 'direct' | 'heal';
+
+const NUMBER_COLOR: Record<NumberKind, string> = { damage: '#ff5a64', direct: '#ffcf3a', heal: '#6ee36e' };
+
+/** How a damage or heal number looks: 38 px; a direct hit of 300+ is 48 px with a "DIRECT!" tag. */
+export function numberStyle(amount: number, kind: NumberKind): { px: number; tag: string | null; color: string } {
+  const big = kind === 'direct' && amount >= BIG_DIRECT;
+  return { px: big ? BIG_NUMBER_PX : NUMBER_PX, tag: big ? 'DIRECT!' : null, color: NUMBER_COLOR[kind] };
+}
+
+/** The numbers' pop: 0.4 → 1.25 → 1.0 over 180 ms (the peak at two thirds). */
+function numberPop(ageMs: number): number {
+  const peakAt = (NUMBER_POP_MS * 2) / 3;
+  if (ageMs < peakAt) return 0.4 + 0.85 * easeOutQuad(Math.max(0, ageMs) / peakAt);
+  if (ageMs < NUMBER_POP_MS) {
+    const q = (ageMs - peakAt) / (NUMBER_POP_MS - peakAt);
+    return 1.25 - 0.25 * q * q;
+  }
+  return 1;
+}
+
+const SQUASH_X = 1.15;
+const SQUASH_Y = 0.82;
+const SQUASH_HOLD_MS = 70;
+const SQUASH_RETURN_MS = 300;
+const KNOCK_UNITS = 6;
+const KNOCK_OUT_MS = 200;
+const KNOCK_BACK_MS = 250;
+
+export interface HitReaction { squashX: number; squashY: number; knock: number }
+
+/**
+ * A direct hit's body reaction `ageMs` (world clock) after it, written into `out`: squashed to
+ * 1.15 / 0.82 for 70 ms, then an elastic return over 300 ms; knocked back 6 units over 200 ms,
+ * then easing home. Visual only. Ages outside the reaction (never hit) give 1, 1, 0.
+ */
+export function hitReaction(ageMs: number, out: HitReaction): HitReaction {
+  out.squashX = 1;
+  out.squashY = 1;
+  out.knock = 0;
+  if (!(ageMs >= 0)) return out;
+  if (ageMs < SQUASH_HOLD_MS) {
+    out.squashX = SQUASH_X;
+    out.squashY = SQUASH_Y;
+  } else if (ageMs < SQUASH_HOLD_MS + SQUASH_RETURN_MS) {
+    const k = easeOutElastic((ageMs - SQUASH_HOLD_MS) / SQUASH_RETURN_MS);
+    out.squashX = SQUASH_X + (1 - SQUASH_X) * k;
+    out.squashY = SQUASH_Y + (1 - SQUASH_Y) * k;
+  }
+  if (ageMs < KNOCK_OUT_MS) out.knock = KNOCK_UNITS * easeOutQuad(ageMs / KNOCK_OUT_MS);
+  else if (ageMs < KNOCK_OUT_MS + KNOCK_BACK_MS) {
+    const q = (ageMs - KNOCK_OUT_MS) / KNOCK_BACK_MS;
+    out.knock = KNOCK_UNITS * (1 - q * q * (3 - 2 * q));
+  }
+  return out;
+}
+
+interface BlastFx { live: boolean; x: number; y: number; r: number; start: number; style: BlastStyle }
+interface StrikeFx { live: boolean; x: number; fromY: number; toY: number; start: number }
+interface NumberFx {
+  live: boolean; x: number; y: number; text: string; color: string; px: number; font: string; tag: string | null; start: number;
+}
+
+export interface BattleFxOptions {
+  motion: () => MotionLook;
+  phone: () => boolean;
+  /** The map's terrain colours, for debris. */
+  terrainColors: readonly string[];
+  rand?: () => number;
+}
+
+export class BattleFx {
+  readonly particles = new Particles();
+  readonly trauma = new Trauma();
+  readonly rand: () => number;
+  readonly terrainColors: readonly string[];
+  /** Asked to scorch the terrain around a crater (x, y, crater radius). */
+  onScorch: (x: number, y: number, r: number) => void = () => {};
+
+  private readonly motion: () => MotionLook;
+  private readonly phone: () => boolean;
+  /** The world clock as of the last `update` (NaN before the first). */
+  private world = Number.NaN;
+  /** The real clock: the sum of `update`'s `dtMs`. */
+  private real = 0;
+  private flashAt = -Infinity;
+  private readonly blasts: BlastFx[] = [];
+  private readonly strikes: StrikeFx[] = [];
+  private readonly numbers: NumberFx[] = [];
+  private readonly letter = { live: false, text: '', x: 0, y: 0, start: 0 };
+
+  constructor(opts: BattleFxOptions) {
+    this.motion = opts.motion;
+    this.phone = opts.phone;
+    this.terrainColors = opts.terrainColors;
+    this.rand = opts.rand ?? Math.random;
+  }
+
+  /** The live lettering's word, or null. */
+  get lettering(): string | null {
+    return this.letter.live ? this.letter.text : null;
+  }
+
+  /** The screen flash's alpha right now (0 when none, or when the motion setting is off). */
+  get flashAlpha(): number {
+    return screenFlashAlpha(this.real - this.flashAt, this.motion().flash);
+  }
+
+  /**
+   * An explosion or strike lands. A `silent` impact (fast-forwarded, or come due late) only
+   * scorches the terrain: no particles, lettering, flash or trauma.
+   */
+  impact(imp: Impact, now: number, silent = false): void {
+    const crater = WEAPONS[imp.weapon].craterRadius;
+    if (imp.kind === 'explosion' && crater > 0) this.onScorch(imp.x, imp.y, crater);
+    if (silent) return;
+    const family = FAMILY_FX[imp.vehicle];
+    if (imp.kind === 'explosion' && imp.radius > 0) {
+      this.addBlast(imp.x, imp.y, imp.radius, now, family.blast);
+      this.embers(imp.x, imp.y, crater > 0 ? crater : imp.radius * 0.8, imp.radius);
+    }
+    if (imp.slot === 'ss' || imp.direct) {
+      this.flashAt = this.real;
+      const words = WORDS[imp.vehicle];
+      const l = this.letter;
+      l.live = true;
+      l.text = words[Math.floor(this.rand() * words.length)] ?? words[0]!;
+      l.x = imp.x;
+      l.y = imp.y - imp.radius;
+      l.start = this.real;
+    }
+    this.trauma.add(TRAUMA[imp.slot] + (imp.direct ? DIRECT_TRAUMA : 0));
+    family.onImpact(this, imp, now);
+  }
+
+  /** Dust kicked up where a shot bounces or the ground is dug. */
+  dust(x: number, y: number, _now: number): void {
+    const rand = this.rand;
+    for (let i = 0; i < 5; i++) {
+      this.particles.spawn({
+        kind: 'puff', x: x + (rand() * 2 - 1) * 10, y, vx: (rand() * 2 - 1) * 60, vy: -30 - rand() * 40,
+        lifeMs: 600, size: 14, color: DUST_COLOR, drag: 2, grow: 0.6, fadeFrom: 0.4,
+      });
+    }
+    for (let i = 0; i < 4; i++) {
+      this.particles.spawn({
+        kind: 'chunk', x, y: y - 2, vx: (rand() * 2 - 1) * 80, vy: -150 - rand() * 100,
+        lifeMs: 700, size: 4, color: PEBBLE_COLOR, gravity: 1400, spin: (rand() * 2 - 1) * 8, bounce: 0.35, fadeFrom: 0.7,
+      });
+    }
+  }
+
+  /** The zap beam down column `x`. */
+  strike(x: number, fromY: number, toY: number, now: number): void {
+    const s = acquire(this.strikes, MAX_STRIKES, () => ({ live: false, x: 0, fromY: 0, toY: 0, start: 0 }));
+    s.live = true;
+    s.x = x;
+    s.fromY = fromY;
+    s.toY = toY;
+    s.start = now;
+  }
+
+  /** A damage or heal number rising from (x, y), the top of the unit (world units). */
+  number(x: number, y: number, amount: number, kind: NumberKind, _now: number): void {
+    const style = numberStyle(amount, kind);
+    const n = acquire(this.numbers, MAX_NUMBERS, () => ({
+      live: false, x: 0, y: 0, text: '', color: '', px: 0, font: '', tag: null as string | null, start: 0,
+    }));
+    n.live = true;
+    n.x = x;
+    n.y = y;
+    n.text = kind === 'heal' ? `+${amount}` : `-${amount}`;
+    n.color = style.color;
+    n.px = style.px;
+    n.font = `900 ${style.px}px ${FONT}`;
+    n.tag = style.tag;
+    n.start = this.real;
+  }
+
+  /**
+   * Advances to world time `now`, `dtMs` of real time after the last frame. `groundY(x, y)` is
+   * the surface at x below height y (null over a gap), for debris bounces.
+   */
+  update(now: number, dtMs: number, groundY: (x: number, y: number) => number | null): void {
+    const worldDt = now - this.world;
+    this.world = now;
+    const realDt = dtMs > 0 ? dtMs : 0;
+    this.real += realDt;
+    this.particles.update(worldDt, groundY);
+    this.trauma.update(realDt / 1000);
+    for (const b of this.blasts) if (b.live && !(now - b.start < BLAST_MS)) b.live = false;
+    for (const s of this.strikes) if (s.live && !(now - s.start < STRIKE_MS)) s.live = false;
+    for (const n of this.numbers) if (n.live && this.real - n.start >= NUMBER_MS) n.live = false;
+    if (this.letter.live && this.real - this.letter.start >= LETTER_MS) this.letter.live = false;
+  }
+
+  /** World pass: blasts, strike beams, particles, then frame-0 flash discs. Culled to `view`. */
+  drawWorld(ctx: Ctx, view: { left: number; top: number; right: number; bottom: number }, allowAdditive: boolean): void {
+    const now = this.world;
+    for (const b of this.blasts) {
+      if (!b.live || outside(view, b.x, b.y, b.r * 2)) continue;
+      drawBlast(ctx, b.x, b.y, b.r, now - b.start, b.style);
+    }
+    for (const s of this.strikes) {
+      if (!s.live || s.x + 40 < view.left || s.x - 40 > view.right) continue;
+      art.drawStrike(ctx, s.x, s.fromY, s.toY, (now - s.start) / STRIKE_MS);
+    }
+    this.particles.draw(ctx, allowAdditive);
+    for (const b of this.blasts) {
+      if (!b.live || now - b.start >= FLASH_DISC_MS || outside(view, b.x, b.y, b.r * 1.2)) continue;
+      drawFlashDisc(ctx, b.x, b.y, b.r, now - b.start);
+    }
+  }
+
+  /**
+   * Screen pass (CSS px, `cam` as rendered): damage numbers, the lettering above them, the screen
+   * flash. These run on the real clock kept by `update`, so `_now` (the world clock) is not read.
+   */
+  drawScreen(ctx: Ctx, w: number, h: number, cam: Camera, _now: number): void {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    for (const n of this.numbers) {
+      if (!n.live) continue;
+      const age = this.real - n.start;
+      const p = Math.min(1, age / NUMBER_MS);
+      const sx = (n.x - cam.x) * cam.zoom + w / 2;
+      const sy = numberY(n, age, cam, h);
+      const pop = numberPop(age);
+      ctx.globalAlpha = p > 0.7 ? (1 - p) / 0.3 : 1;
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.scale(pop, pop);
+      ctx.font = n.font;
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = OUTLINE;
+      ctx.strokeText(n.text, 0, 0);
+      ctx.fillStyle = n.color;
+      ctx.fillText(n.text, 0, 0);
+      if (n.tag) {
+        ctx.font = TAG_FONT;
+        ctx.lineWidth = 4;
+        ctx.strokeText(n.tag, 0, -n.px * 0.75);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(n.tag, 0, -n.px * 0.75);
+      }
+      ctx.restore();
+    }
+    ctx.restore();
+    this.drawLetter(ctx, w, h, cam);
+    drawScreenFlash(ctx, w, h, this.real - this.flashAt, this.motion().flash);
+  }
+
+  /** Drops what must not outlive a skipped shot: the screen flash and the lettering. World particles may finish. */
+  clearTransient(): void {
+    this.flashAt = -Infinity;
+    this.letter.live = false;
+  }
+
+  private addBlast(x: number, y: number, r: number, now: number, style: BlastStyle): void {
+    const b = acquire(this.blasts, MAX_BLASTS, () => ({ live: false, x: 0, y: 0, r: 0, start: 0, style }));
+    b.live = true;
+    b.x = x;
+    b.y = y;
+    b.r = r;
+    b.start = now;
+    b.style = style;
+  }
+
+  /** 3–6 embers glowing on the crater rim, and a smoke wisp. */
+  private embers(x: number, y: number, rim: number, r: number): void {
+    const rand = this.rand;
+    const n = 3 + Math.min(3, Math.floor(rand() * 4));
+    for (let i = 0; i < n; i++) {
+      const a = Math.PI * (0.1 + 0.8 * rand());
+      this.particles.spawn({
+        kind: 'ember', x: x + Math.cos(a) * rim, y: y + Math.sin(a) * rim, vx: 0, vy: 0, lifeMs: EMBER_MS,
+        size: 6, color: EMBER_COLOR, additive: true, pulseHz: EMBER_HZ, fadeFrom: 0.6,
+      });
+    }
+    this.particles.spawn({
+      kind: 'puff', x, y: y - r * 0.3, vx: 0, vy: -40, lifeMs: 1400, size: Math.max(16, Math.round(r / 8) * 8),
+      color: WISP_COLOR, drag: 0.5, grow: 0.8, fadeFrom: 0.2,
+    });
+  }
+
+  /** The lettering, above any damage number near it (never over one) and inside the view. */
+  private drawLetter(ctx: Ctx, w: number, h: number, cam: Camera): void {
+    const l = this.letter;
+    if (!l.live) return;
+    const px = this.phone() ? PHONE_LETTER_PX : LETTER_PX;
+    const hw = letterHalfW(l.text, px) * LETTER_PEAK;
+    const hh = letterHalfH(px) * LETTER_PEAK;
+    const sx = (l.x - cam.x) * cam.zoom + w / 2;
+    const lx = hw * 2 + LETTER_GAP * 2 > w ? w / 2 : Math.min(w - LETTER_GAP - hw, Math.max(LETTER_GAP + hw, sx));
+    let ly = (l.y - cam.y) * cam.zoom + h / 2 - hh;
+    let below = -Infinity;
+    for (const n of this.numbers) {
+      if (!n.live) continue;
+      const nx = (n.x - cam.x) * cam.zoom + w / 2;
+      const nhw = (n.text.length * n.px * 0.66) / 2 * 1.25;
+      if (Math.abs(nx - lx) > hw + nhw) continue;
+      const ny = numberY(n, this.real - n.start, cam, h);
+      const top = ny - n.px * 0.65 * 1.25 - (n.tag ? n.px * 0.75 : 0);
+      ly = Math.min(ly, top - LETTER_GAP - hh);
+      below = Math.max(below, ny + n.px * 0.65 * 1.25);
+    }
+    // No room above: sit below the numbers instead, still inside the view.
+    if (ly - hh < LETTER_GAP && below > -Infinity) ly = below + LETTER_GAP + hh;
+    ly = Math.min(h - LETTER_GAP - hh, Math.max(LETTER_GAP + hh, ly));
+    drawLettering(ctx, l.text, lx, ly, this.real - l.start, px);
+  }
+}
+
+const TAG_FONT = `900 ${TAG_PX}px ${FONT}`;
+
+/** A number's screen y: it rises 50 px over its life from 40 px above its anchor. */
+function numberY(n: NumberFx, age: number, cam: Camera, h: number): number {
+  const p = Math.min(1, Math.max(0, age / NUMBER_MS));
+  return (n.y - cam.y) * cam.zoom + h / 2 - 40 - 50 * easeOutQuad(p);
+}
+
+function outside(view: { left: number; top: number; right: number; bottom: number }, x: number, y: number, m: number): boolean {
+  return x + m < view.left || x - m > view.right || y + m < view.top || y - m > view.bottom;
+}
+
+/** A free pooled entry, a new one under `max`, or the oldest (by start) to reuse. */
+function acquire<T extends { live: boolean; start: number }>(pool: T[], max: number, make: () => T): T {
+  for (const e of pool) if (!e.live) return e;
+  if (pool.length < max) {
+    const e = make();
+    pool.push(e);
+    return e;
+  }
+  let oldest = pool[0]!;
+  for (const e of pool) if (e.start < oldest.start) oldest = e;
+  return oldest;
+}

@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import { weaponInfo, type ShotEvent, type WeaponId } from '@paw/shared';
 import {
-  DIRECT_STOP_MS, HIT_STOP_MS, SLOW_FACTOR, SLOW_LEAD_MS, findImpacts, planBends, type Impact,
+  DIRECT_STOP_MS, HIT_STOP_MS, SLOW_FACTOR, SLOW_LEAD_MS, bendsAfter, findImpacts, planBends, type Impact,
 } from '../src/battle/impact-plan';
+import type { Bend } from '../src/battle/time-warp';
 
 const boom = (t: number, weapon: WeaponId, x = 100, y = 50): ShotEvent =>
   ({ t, type: 'explosion', x, y, radius: 30, weapon });
@@ -78,5 +79,22 @@ describe('planBends', () => {
     const span = 7 * 120;
     expect(freezes(b).length).toBeLessThanOrEqual(Math.ceil(span / 150) + 1);
     expect(slows(b).length).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('bendsAfter', () => {
+  test('drops freezes behind the join point and cuts a slow window to start there', () => {
+    const bends: Bend[] = [
+      { kind: 'freeze', at: 400, ms: 60 },
+      { kind: 'slow', from: 1250, to: 1500, factor: 0.6 },
+      { kind: 'freeze', at: 1500, ms: 140 },
+    ];
+    expect(bendsAfter(bends, 0)).toEqual(bends);
+    expect(bendsAfter(bends, 1300)).toEqual([
+      { kind: 'slow', from: 1300, to: 1500, factor: 0.6 },
+      { kind: 'freeze', at: 1500, ms: 140 },
+    ]);
+    expect(bendsAfter(bends, 1500)).toEqual([{ kind: 'freeze', at: 1500, ms: 140 }]);
+    expect(bendsAfter(bends, 1600)).toEqual([]);
   });
 });

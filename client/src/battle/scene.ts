@@ -15,13 +15,14 @@
  * hands the result to `onResult` (the battle screen shows the results).
  */
 import {
-  MAPS, MOVE_GAUGE, VEHICLES, WEAPONS, barrelPivot, barrelTip, clamp,
+  CAT_HEIGHT, MAPS, MOVE_GAUGE, VEHICLES, WEAPONS, barrelPivot, barrelTip, clamp,
   type CatState, type ChatMessage, type MapDef, type MatchAngleMessage, type MatchEventsMessage, type MatchItemMessage,
   type MatchResult, type MatchSelectShotMessage, type MatchShotMessage, type MatchSnapshot, type MatchTurnMessage,
   type MatchWalkMessage, type RankBadge, type RoomState, type ShotEvent, type ShotSlot, type TeamId, type TurnInfo, type Vec2,
   type WeaponId,
 } from '@paw/shared';
 import { art, isBlinking, OUTLINE, rankBadgeCanvas, UNIT_VISUAL_TOP, type Cam, type UnitPose } from '../art';
+import { FAMILY_FX } from '../art/fx/families';
 import { muteButton } from '../audio/mute-button';
 import { h, toast } from '../dom';
 import { errorText, request } from '../net';
@@ -33,13 +34,18 @@ import { clampCamera, fitWorldZoom, follow, MAX_ZOOM, MIN_ZOOM, screenToWorld, w
 import { ServerClock, secondsLeft } from './clock';
 import { BattleControls, type AimState } from './controls';
 import { DirectDrag, type AimScreen, type DragFeedback, type DragReadout } from './drag';
+import { BattleFx, hitReaction, type HitReaction } from './fx';
 import { Hud, type HudState } from './hud';
+import { bendsAfter, findImpacts, planBends, type Impact } from './impact-plan';
 import { installKeyboard } from './input-keyboard';
 import { installTouch } from './input-touch';
 import { createMatchChat, type MatchChat } from './match-chat';
 import { MatchMirror } from './mirror';
+import { MOTION, isPhoneView, loadMotion, type MotionLevel } from './motion';
 import { Playback, type PlaybackFrame } from './playback';
+import { PHONE_SHAKE } from './shake';
 import { TerrainLayer } from './terrain-layer';
+import { TimeWarp, type Bend } from './time-warp';
 import { SNAP_UNITS, WalkPredictor } from './walk-predict';
 
 
@@ -53,7 +59,6 @@ const HURT_MS = 700;
 const RECOIL_MS = 260;
 /** Barrel kick at the moment of firing, world units. */
 const RECOIL_KICK = 8;
-const NUMBER_MS = 1000;
 const HUD_EVERY_MS = 100;
 /** Extra time to let item and forfeit events (all at t = 0) finish animating. */
 const EVENTS_TAIL_MS = 900;
@@ -69,6 +74,22 @@ const PLATE_BADGE_GAP = 4;
 const BOOM_RADIUS = 75;
 /** Events that come due later than this (frames stopped: a hidden tab) play silently. */
 const LATE_SOUND_MS = 250;
+/** A frame gap longer than this (a hidden tab back) drops the effects in flight instead of resuming them. */
+const HUGE_GAP_MS = 1000;
+/** Additive blending only while frames take at most this long. */
+const ADDITIVE_MAX_MS = 20;
+/** A direct hit's dizzy face (world ms). */
+const DIZZY_MS = 900;
+/** Units inside a blast flash white this much, for this many frames. */
+const BLAST_TINT = 0.8;
+const BLAST_TINT_FRAMES = 2;
+/** Camera: push-in while holding on the last impact, a gentler zoom and a warm tint in a slow window. */
+const PUSH_IN = 1.08;
+const SLOW_ZOOM = 1.04;
+const WARM_TINT = '#ff9d2e';
+const WARM_ALPHA = 0.06;
+/** Units are drawn while within this many world units of the view sideways (squash and knockback overhang). */
+const UNIT_CULL_X = 100;
 
 export interface SceneOptions {
   /** The match is over and everything has played out. Called once. */
@@ -105,6 +126,12 @@ interface UnitView {
   deathAt: number;
   hurtUntil: number;
   recoilAt: number;
+  /** A direct hit (world ms) and which way it knocked the unit (visual only). */
+  hitAt: number;
+  knockDir: 1 | -1;
+  dizzyUntil: number;
+  /** Frames left of the white blast flash. */
+  tintFrames: number;
   /** Plate width; 0 until measured, and again when the badge changes. */
   plateW: number;
   /** Name widths, measured once: the plain name and the "away" one. */
@@ -115,13 +142,19 @@ interface UnitView {
   badgeKey: string;
 }
 
-type Effect =
-  | { kind: 'boom'; x: number; y: number; r: number; start: number; dur: number }
-  | { kind: 'dust'; x: number; y: number; start: number; dur: number }
-  | { kind: 'strike'; x: number; fromY: number; toY: number; start: number; dur: number }
-  | { kind: 'number'; x: number; y: number; text: string; color: string; size: number; start: number; dur: number };
-
 interface Running { pb: Playback; start: number }
+
+/** The playing shot: its playback runs on presentation time (`warp.at(real ms since start)`). */
+interface ShotRun extends Running {
+  warp: TimeWarp;
+  impacts: Impact[];
+  /** The slow-motion window (presentation ms), if any. */
+  slow: Extract<Bend, { kind: 'slow' }> | null;
+  /** Presentation ms as of the last frame (null before the first). */
+  lastMs: number | null;
+  /** Something has landed: the camera may push in once nothing is flying. */
+  landed: boolean;
+}
 
 const hashSeed = (s: string): number => {
   let x = 7;
@@ -181,7 +214,13 @@ export class BattleScene implements DragFeedback {
   private readonly meId: string | null;
   private readonly units: UnitView[];
   private readonly byId = new Map<string, UnitView>();
-  private readonly effects: Effect[] = [];
+  private readonly fx: BattleFx;
+  /**
+   * The world clock (perfNow-based ms) for unit tweens and effects: paced by the playing shot's
+   * presentation time, so it stands still during a hit-stop.
+   */
+  private fxNow: number;
+  private motion: MotionLevel = loadMotion();
   /** Name plate outlines: the stylesheet's team colours. */
   private readonly teamColor: Record<TeamId, string> = teamColors();
   private readonly controls: BattleControls;
@@ -198,7 +237,11 @@ export class BattleScene implements DragFeedback {
   private freeLook = false;
   /** The player's zoom, kept across turns and resizes until Recenter; null = the default zoom. */
   private userZoom: number | null = null;
-  private shake = 0;
+  /** Render-only zoom factor (impact push-in, slow-motion look) and the warm tint's strength (0–1). */
+  private push = 1;
+  private warm = 0;
+  /** The last frame's real duration (ms), for the additive-blending budget. */
+  private lastFrameMs = 0;
   /** A coarse pointer (touch screen): the aim handle and the touch buttons show. */
   private touch = false;
   /** My turn's number while I may act in it (see `myTurn`), as of the last frame. */
@@ -208,7 +251,7 @@ export class BattleScene implements DragFeedback {
   /** E2E mode (`?e2e`, the room form's test): the canvas tells the drag tests where my cat is. */
   private readonly e2e = new URLSearchParams(location.search).has('e2e');
 
-  private shot: Running | null = null;
+  private shot: ShotRun | null = null;
   private shotFrame: PlaybackFrame | null = null;
   private shotMs = 0;
   private shooterId: string | null = null;
@@ -234,6 +277,11 @@ export class BattleScene implements DragFeedback {
     squashX: 1, squashY: 1, charge: 0, tint: 0,
   };
   private readonly renderCam: Camera = { x: 0, y: 0, zoom: 1 };
+  private readonly shakeOut = { x: 0, y: 0, rot: 0 };
+  private readonly react: HitReaction = { squashX: 1, squashY: 1, knock: 0 };
+  private readonly view = { left: 0, top: 0, right: 0, bottom: 0 };
+  /** The surface at x below height y, for debris bounces. */
+  private readonly groundY = (x: number, y: number): number | null => this.mirror.terrain.surfaceBelow(x, y);
   private readonly bgCam: Cam = { x: 0, y: 0, zoom: 1 };
   private readonly target = { x: 0, y: 0 };
 
@@ -257,13 +305,22 @@ export class BattleScene implements DragFeedback {
 
     this.terrain = new TerrainLayer(this.map, art);
     for (const change of snapshot.terrainChanges) this.terrain.apply(change);
+    const ground = art.terrainStyle(this.map.theme);
+    this.fxNow = this.perfNow();
+    this.fx = new BattleFx({
+      motion: () => MOTION[this.motion],
+      phone: () => isPhoneView(this.viewW, this.viewH),
+      terrainColors: [ground.dirt, ground.dirtShade, ground.grass],
+    });
+    this.fx.onScorch = (x, y, r) => this.terrain.scorch(x, y, r);
 
     this.units = this.mirror.cats.map((cat) => {
       const u: UnitView = {
         cat, seed: hashSeed(cat.id), x: cat.x, y: cat.y, hp: cat.hp, alive: cat.alive,
         angle: cat.angle, angleTarget: cat.angle, facing: cat.facing,
         fromX: cat.x, fromY: cat.y, toX: cat.x, toY: cat.y, moveStart: 0, moveDur: 0, easeIn: false,
-        deathAt: cat.alive ? -1 : -Infinity, hurtUntil: 0, recoilAt: -Infinity, plateW: 0, nameW: -1, awayW: -1, badge: null, badgeKey: '',
+        deathAt: cat.alive ? -1 : -Infinity, hurtUntil: 0, recoilAt: -Infinity, hitAt: -Infinity, knockDir: 1, dizzyUntil: 0,
+        tintFrames: 0, plateW: 0, nameW: -1, awayW: -1, badge: null, badgeKey: '',
       };
       this.byId.set(cat.id, u);
       return u;
@@ -335,25 +392,36 @@ export class BattleScene implements DragFeedback {
     this.clock.sync(msg.serverNow);
     const { serverNow: _, ...turn } = msg;
     // The turn has already started: whatever is still animating is old news.
-    if (turn.startsAt <= this.clock.now()) this.fastForward(this.perfNow());
+    if (turn.startsAt <= this.clock.now()) this.fastForward();
     this.mirror.onTurn(turn);
   }
 
   onShot(msg: MatchShotMessage): void {
     this.clock.sync(msg.serverNow);
     const now = this.perfNow();
-    this.fastForward(now);
+    this.fastForward();
     const fired = this.mirror.turn;
+    // The time bends come from the events and where the shooter's enemies stood as it fired.
+    const team = this.mirror.cat(msg.catId)?.team;
+    const enemies = this.mirror.cats.filter((c) => c.alive && c.team !== team);
+    const impacts = findImpacts(msg.events);
+    const bends = planBends(impacts, enemies);
     this.mirror.onShot(msg);
     if (msg.catId === this.meId) this.lastPower = msg.power;
     const u = this.byId.get(msg.catId);
     if (u) {
       u.angle = u.angleTarget = msg.angle;
-      u.recoilAt = now;
+      u.recoilAt = this.fxNow;
     }
-    // Synced to the server clock, so every window shows the same moment of the shot.
+    // Synced to the server clock, so every window shows the same moment of the shot. A late
+    // joiner starts level with real time: the bends behind it are not replayed.
     const elapsed = Math.max(0, this.clock.now() - msg.serverNow);
-    this.shot = { pb: new Playback(msg.events, msg.durationMs), start: now - elapsed };
+    const ahead = bendsAfter(bends, elapsed);
+    this.shot = {
+      pb: new Playback(msg.events, msg.durationMs), start: now - elapsed, warp: new TimeWarp(ahead, msg.durationMs), impacts,
+      slow: ahead.find((b): b is Extract<Bend, { kind: 'slow' }> => b.kind === 'slow') ?? null, lastMs: null, landed: false,
+    };
+    for (const vehicle of new Set(impacts.map((i) => i.vehicle))) FAMILY_FX[vehicle].onShotStart?.(this.fx, impacts, this.fxNow);
     this.shooterId = msg.catId;
     this.shotFrame = null;
     this.shotTurn = fired ? { turn: fired, secondsLeft: secondsLeft(fired, msg.serverNow) } : null;
@@ -373,7 +441,7 @@ export class BattleScene implements DragFeedback {
       return;
     }
     // Server updates come every ~100 ms: glide between them.
-    this.moveTo(u, msg.x, msg.y, WALK_LERP_MS, false, this.perfNow());
+    this.moveTo(u, msg.x, msg.y, WALK_LERP_MS, false);
     u.facing = msg.facing;
   }
 
@@ -435,9 +503,16 @@ export class BattleScene implements DragFeedback {
 
   /** Advances the playback, camera and effects to `now` (`perfNow` ms: performance.now() unless injected) and draws a frame. */
   tick(now: number): void {
-    const dt = this.lastNow ? Math.min(0.1, Math.max(0, now - this.lastNow) / 1000) : 0;
+    const gapMs = this.lastNow ? Math.max(0, now - this.lastNow) : 0;
+    const dt = Math.min(0.1, gapMs / 1000);
     this.lastNow = now;
-    this.advance(now);
+    this.lastFrameMs = gapMs;
+    if (gapMs > HUGE_GAP_MS) {
+      // Back from a hidden tab: drop what was in flight rather than resume it stale.
+      this.fx.particles.clear();
+      this.fx.clearTransient();
+    }
+    this.advance(now, gapMs);
     this.controls.tick();
     this.syncTurn();
     this.updateUnits(now, dt);
@@ -479,50 +554,71 @@ export class BattleScene implements DragFeedback {
     this.extras.push({ pb: new Playback(events, end), start: this.perfNow() });
   }
 
-  private advance(now: number): void {
-    if (this.shot) {
-      const ms = now - this.shot.start;
-      const f = this.shot.pb.at(ms);
-      for (const e of f.newlyFired) this.play(e, now, ms - e.t <= LATE_SOUND_MS);
+  /**
+   * Moves the clocks on (`gapMs` of real time since the last frame), then fires what came due.
+   * The shot plays on presentation time; the world clock follows it (standing still in a
+   * hit-stop); item and forfeit events (extras) play on real time, never warped.
+   */
+  private advance(now: number, gapMs: number): void {
+    const shot = this.shot;
+    let ms = 0;
+    if (shot) {
+      ms = shot.warp.at(now - shot.start);
+      this.fxNow += shot.lastMs === null ? gapMs : Math.max(0, ms - shot.lastMs);
+      shot.lastMs = ms;
+    } else {
+      this.fxNow += gapMs;
+    }
+    this.fx.update(this.fxNow, gapMs, this.groundY);
+    if (shot) {
+      const f = shot.pb.at(ms);
+      for (const e of f.newlyFired) this.play(e, ms - e.t <= LATE_SOUND_MS);
       this.shotFrame = f;
       this.shotMs = ms;
-      if (this.shot.pb.done(ms)) this.endShot(now);
+      if (shot.pb.done(ms)) this.endShot();
     }
     for (let i = this.extras.length - 1; i >= 0; i--) {
       const r = this.extras[i]!;
-      const ms = now - r.start;
-      for (const e of r.pb.at(ms).newlyFired) this.play(e, now, ms - e.t <= LATE_SOUND_MS);
-      if (r.pb.done(ms)) this.extras.splice(i, 1);
+      const rms = now - r.start;
+      for (const e of r.pb.at(rms).newlyFired) this.play(e, rms - e.t <= LATE_SOUND_MS);
+      if (r.pb.done(rms)) this.extras.splice(i, 1);
     }
   }
 
-  /** Fires every event still pending (silently) and snaps to the mirror (a newer shot or turn is here). */
-  private fastForward(now: number): void {
+  /**
+   * Fires every event still pending (silently: no sound, particles, lettering, flash or shake)
+   * and snaps to the mirror (a newer shot or turn is here). No flash, lettering or push-in is
+   * left over; particles already flying may finish.
+   */
+  private fastForward(): void {
     if (this.shot) {
-      for (const e of this.shot.pb.at(Infinity).newlyFired) this.play(e, now, false);
-      this.endShot(now);
+      for (const e of this.shot.pb.at(Infinity).newlyFired) this.play(e, false);
+      this.endShot();
     }
-    for (const r of this.extras) for (const e of r.pb.at(Infinity).newlyFired) this.play(e, now, false);
+    for (const r of this.extras) for (const e of r.pb.at(Infinity).newlyFired) this.play(e, false);
     this.extras.length = 0;
+    this.fx.clearTransient();
+    this.push = 1;
+    this.warm = 0;
   }
 
-  private endShot(now: number): void {
+  private endShot(): void {
     this.shot = null;
     this.shotFrame = null;
     this.shooterId = null;
     this.shotTurn = null;
-    this.snap(now);
+    this.snap();
   }
 
   /** The views take the mirror's values (anything the events didn't say is settled here). */
-  private snap(now: number): void {
+  private snap(): void {
     for (const u of this.units) {
       const c = u.cat;
       u.hp = c.hp;
       u.facing = c.facing;
       u.angleTarget = c.angle;
       if (!c.alive) {
-        if (u.alive) this.kill(u, now, false);
+        if (u.alive) this.kill(u, false);
         continue;
       }
       if (u.moveDur > 0) {
@@ -535,64 +631,96 @@ export class BattleScene implements DragFeedback {
     }
   }
 
-  /** One event, as it happens on screen (and, unless skipped over, as it sounds). */
-  private play(e: ShotEvent, now: number, audible: boolean): void {
-    if (audible) this.sound(e);
+  /**
+   * One event, as it happens on screen (world clock `fxNow`). A `live` event also sounds and
+   * gets the flashy effects; a skipped (fast-forwarded) or late one is silent: no particles,
+   * lettering, flash or shake, though craters and scorch still apply.
+   */
+  private play(e: ShotEvent, live: boolean): void {
+    const now = this.fxNow;
+    if (live) this.sound(e);
     switch (e.type) {
       case 'projectile':
         break;
       case 'explosion':
-        this.effects.push({ kind: 'boom', x: e.x, y: e.y, r: e.radius, start: now, dur: 700 });
-        this.shake = Math.max(this.shake, 3 + e.radius / 7);
+        this.fx.impact(this.impactFor(e), now, !live);
+        if (live) this.blastTint(e.x, e.y, e.radius);
+        if (this.shot) this.shot.landed = true;
         break;
       case 'terrain':
         this.terrain.apply(e.change);
-        if (e.change.kind === 'column') this.effects.push({ kind: 'dust', x: e.change.x, y: e.change.fromY, start: now, dur: 600 });
+        if (live && e.change.kind === 'column') this.fx.dust(e.change.x, e.change.fromY, now);
         break;
       case 'damage': {
         const u = this.byId.get(e.catId);
         if (!u) break;
         u.hp = e.hpAfter;
         u.hurtUntil = now + HURT_MS;
-        this.number(u, `-${e.amount}`, e.direct ? '#ffcf3a' : '#ff5a64', e.direct ? 30 : 24, now);
+        this.fx.number(u.x, u.y + UNIT_VISUAL_TOP, e.amount, e.direct ? 'direct' : 'damage', now);
+        if (e.direct) this.directHit(u, e.t);
         break;
       }
       case 'heal': {
         const u = this.byId.get(e.catId);
         if (!u) break;
         u.hp = e.hpAfter;
-        this.number(u, `+${e.amount}`, '#6ee36e', 24, now);
+        this.fx.number(u.x, u.y + UNIT_VISUAL_TOP, e.amount, 'heal', now);
         break;
       }
       case 'fall': {
         const u = this.byId.get(e.catId);
         if (!u) break;
-        if (e.toY === null) this.moveTo(u, u.x, this.map.height + 320, VOID_FALL_MS, true, now);
-        else this.moveTo(u, u.x, e.toY, FALL_MS, true, now);
+        if (e.toY === null) this.moveTo(u, u.x, this.map.height + 320, VOID_FALL_MS, true);
+        else this.moveTo(u, u.x, e.toY, FALL_MS, true);
         break;
       }
       case 'death': {
         const u = this.byId.get(e.catId);
-        if (u) this.kill(u, now, e.cause === 'void');
+        if (u) this.kill(u, e.cause === 'void');
         break;
       }
       case 'teleport': {
         const u = this.byId.get(e.catId);
         if (!u) break;
-        this.effects.push({ kind: 'dust', x: u.x, y: u.y, start: now, dur: 600 });
+        if (live) this.fx.dust(u.x, u.y, now);
         u.moveDur = 0;
         u.x = e.x;
         u.y = e.y;
-        this.effects.push({ kind: 'dust', x: e.x, y: e.y, start: now, dur: 600 });
+        if (live) this.fx.dust(e.x, e.y, now);
         break;
       }
       case 'bounce':
-        this.effects.push({ kind: 'dust', x: e.x, y: e.y, start: now, dur: 600 });
+        if (live) this.fx.dust(e.x, e.y, now);
         break;
       case 'strike':
-        this.effects.push({ kind: 'strike', x: e.x, fromY: e.fromY, toY: e.toY, start: now, dur: 500 });
-        this.shake = Math.max(this.shake, 6);
+        if (live) this.fx.strike(e.x, e.fromY, e.toY, now);
+        this.fx.impact(this.impactFor(e), now, !live);
+        if (this.shot) this.shot.landed = true;
         break;
+    }
+  }
+
+  /** The planned impact for an explosion or strike event (matched by t, x and y). */
+  private impactFor(e: Extract<ShotEvent, { type: 'explosion' | 'strike' }>): Impact {
+    const y = e.type === 'explosion' ? e.y : e.fromY;
+    const planned = this.shot?.impacts.find((i) => i.t === e.t && i.x === e.x && i.y === y);
+    return planned ?? findImpacts([e])[0]!;
+  }
+
+  /** A direct hit's reaction: dizzy, squashed and knocked away from the impact (visual only). */
+  private directHit(u: UnitView, t: number): void {
+    const imp = this.shot?.impacts.find((i) => i.t === t && i.direct);
+    const away = imp ? Math.sign(u.x - imp.x) : 0;
+    u.knockDir = away > 0 ? 1 : away < 0 ? -1 : u.facing === 1 ? -1 : 1;
+    u.hitAt = this.fxNow;
+    u.dizzyUntil = this.fxNow + DIZZY_MS;
+  }
+
+  /** Every unit inside the blast flashes white for a couple of frames (unless motion is off). */
+  private blastTint(x: number, y: number, r: number): void {
+    if (MOTION[this.motion].flash <= 0) return;
+    for (const u of this.units) {
+      if (u.alive && Math.hypot(u.x - x, u.y - CAT_HEIGHT / 2 - y) < r) u.tintFrames = BLAST_TINT_FRAMES;
     }
   }
 
@@ -617,26 +745,23 @@ export class BattleScene implements DragFeedback {
     }
   }
 
-  private kill(u: UnitView, now: number, voidFall: boolean): void {
+  private kill(u: UnitView, voidFall: boolean): void {
     u.alive = false;
-    u.deathAt = now;
-    u.hurtUntil = now + DEATH_FADE_MS;
+    u.deathAt = this.fxNow;
+    u.hurtUntil = this.fxNow + DEATH_FADE_MS;
     const falling = u.moveDur > 0 && u.toY > this.map.height;
-    if (voidFall && !falling) this.moveTo(u, u.x, this.map.height + 320, VOID_FALL_MS, true, now);
+    if (voidFall && !falling) this.moveTo(u, u.x, this.map.height + 320, VOID_FALL_MS, true);
   }
 
-  private moveTo(u: UnitView, x: number, y: number, dur: number, easeIn: boolean, now: number): void {
+  /** Tweens the unit to (x, y) over `dur` world ms. */
+  private moveTo(u: UnitView, x: number, y: number, dur: number, easeIn: boolean): void {
     u.fromX = u.x;
     u.fromY = u.y;
     u.toX = x;
     u.toY = y;
-    u.moveStart = now;
+    u.moveStart = this.fxNow;
     u.moveDur = dur;
     u.easeIn = easeIn;
-  }
-
-  private number(u: UnitView, text: string, color: string, size: number, now: number): void {
-    this.effects.push({ kind: 'number', x: u.x, y: u.y + UNIT_VISUAL_TOP, text, color, size, start: now, dur: NUMBER_MS });
   }
 
   // ---- my turn: input feedback, camera control ---------------------------------------------------
@@ -682,7 +807,10 @@ export class BattleScene implements DragFeedback {
     this.drag.cancel();
   }
 
-  /** My unit follows the prediction; once a walk has stopped it eases onto the server's word. */
+  /**
+   * My unit follows the prediction; once a walk has stopped it eases onto the server's word.
+   * `now` is the predictor's clock (perfNow).
+   */
   private updatePrediction(now: number, dt: number): void {
     const p = this.predictor;
     const u = this.mine();
@@ -693,7 +821,7 @@ export class BattleScene implements DragFeedback {
       const off = Math.hypot(server.x - p.cat.x, server.y - p.cat.y);
       p.syncTo({ x: server.x, y: server.y, moveLeft: this.mirror.moveLeft });
       if (off > SNAP_UNITS) u.moveDur = 0;
-      else if (off > 0) this.moveTo(u, server.x, server.y, WALK_LERP_MS, false, now);
+      else if (off > 0) this.moveTo(u, server.x, server.y, WALK_LERP_MS, false);
     }
     u.facing = p.cat.facing;
     if (p.walking || u.moveDur === 0) {
@@ -825,12 +953,13 @@ export class BattleScene implements DragFeedback {
 
   // ---- per frame ------------------------------------------------------------------------------
 
+  /** `now` is real (perfNow) time; the tweens run on the world clock. */
   private updateUnits(now: number, dt: number): void {
     this.updatePrediction(now, dt);
     const k = 1 - Math.exp(-14 * dt);
     for (const u of this.units) {
       if (u.moveDur > 0) {
-        const p = clamp01((now - u.moveStart) / u.moveDur);
+        const p = clamp01((this.fxNow - u.moveStart) / u.moveDur);
         const e = u.easeIn ? p * p : p;
         u.x = u.fromX + (u.toX - u.fromX) * e;
         u.y = u.fromY + (u.toY - u.fromY) * e;
@@ -838,11 +967,6 @@ export class BattleScene implements DragFeedback {
       }
       u.angle += (u.angleTarget - u.angle) * k;
     }
-    for (let i = this.effects.length - 1; i >= 0; i--) {
-      const fx = this.effects[i]!;
-      if (now - fx.start >= fx.dur) this.effects.splice(i, 1);
-    }
-    this.shake = this.shake > 0.25 ? this.shake * Math.exp(-7 * dt) : 0;
   }
 
   private updateCamera(dt: number): void {
@@ -876,8 +1000,40 @@ export class BattleScene implements DragFeedback {
     const zoom = cam.zoom + (this.zoomGoal() - cam.zoom) * (1 - Math.exp(-3 * dt));
     cam = clampCamera({ x: cam.x, y: cam.y, zoom }, this.viewW, this.viewH, this.map.width, this.map.height);
     this.cam = cam;
+    this.updateLook(dt);
   }
 
+  /**
+   * The render-only look of the shot: once something has landed and nothing flies, the camera
+   * holds on it pushing in to ×1.08; in the slow-motion window it eases ×1.04 and warms the world.
+   * Both ease back once the shot ends (fastForward drops them at once).
+   */
+  private updateLook(dt: number): void {
+    const look = MOTION[this.motion];
+    const shot = this.shot;
+    let push = 1;
+    let warm = 0;
+    if (shot && look.pushIn && shot.landed && !this.shotFrame?.projectiles.length) {
+      push = PUSH_IN;
+    } else if (shot?.slow && look.slowLook && this.shotMs >= shot.slow.from && this.shotMs < shot.slow.to) {
+      push = SLOW_ZOOM;
+      warm = 1;
+    }
+    this.push += (push - this.push) * (1 - Math.exp(-5 * dt));
+    this.warm += (warm - this.warm) * (1 - Math.exp(-8 * dt));
+  }
+
+  /** Clears to the device-pixel transform, rolled about the view's centre by `rollDeg`. */
+  private screenTransform(g: CanvasRenderingContext2D, rollDeg: number): void {
+    const dpr = this.dpr;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (!rollDeg) return;
+    g.translate(this.viewW / 2, this.viewH / 2);
+    g.rotate((rollDeg * Math.PI) / 180);
+    g.translate(-this.viewW / 2, -this.viewH / 2);
+  }
+
+  /** Draws a frame: `now` is real (perfNow) time; the world (units, effects) is drawn at `fxNow`. */
   private draw(now: number): void {
     const g = this.g;
     if (!g) return;
@@ -885,14 +1041,17 @@ export class BattleScene implements DragFeedback {
     const hgt = this.viewH;
     const dpr = this.dpr;
     const t = now / 1000;
-    const z = this.cam.zoom;
+    const wt = this.fxNow / 1000;
+    const z = this.cam.zoom * this.push;
 
-    // Screen shake, in screen px.
-    const amp = this.shake;
+    // Trauma shake (real time), in screen px, scaled by the motion setting (less on phones).
+    const look = MOTION[this.motion];
+    const so = this.shakeOut;
+    this.fx.trauma.offset(t, look.shake * (isPhoneView(w, hgt) ? PHONE_SHAKE : 1), look.roll, so);
     const rc = this.renderCam;
     rc.zoom = z;
-    rc.x = this.cam.x + (amp ? Math.sin(now * 0.09) * amp : 0) / z;
-    rc.y = this.cam.y + (amp ? Math.cos(now * 0.113) * amp : 0) / z;
+    rc.x = this.cam.x + so.x / z;
+    rc.y = this.cam.y + so.y / z;
 
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     const bg = this.bgCam;
@@ -900,28 +1059,39 @@ export class BattleScene implements DragFeedback {
     bg.y = rc.y - hgt / 2 / z;
     bg.zoom = z;
     art.drawBackground(g, this.map.theme, bg, w, hgt, t);
+    // The roll turns the terrain and the world; the far background stays put.
+    this.screenTransform(g, so.rot);
     this.terrain.draw(g, rc, w, hgt);
 
     // World space.
-    g.setTransform(dpr * z, 0, 0, dpr * z, dpr * (w / 2 - rc.x * z), dpr * (hgt / 2 - rc.y * z));
-    const left = bg.x;
-    const top = bg.y;
-    const right = left + w / z;
-    const bottom = top + hgt / z;
+    g.transform(z, 0, 0, z, w / 2 - rc.x * z, hgt / 2 - rc.y * z);
+    const view = this.view;
+    const left = (view.left = bg.x);
+    const top = (view.top = bg.y);
+    const right = (view.right = left + w / z);
+    const bottom = (view.bottom = top + hgt / z);
 
     const pose = this.pose;
+    const react = this.react;
+    const wnow = this.fxNow;
     for (const u of this.units) {
-      const alpha = this.unitAlpha(u, now);
+      const tint = u.tintFrames > 0 ? BLAST_TINT : 0;
+      if (u.tintFrames > 0) u.tintFrames--;
+      const alpha = this.unitAlpha(u, wnow);
       if (alpha <= 0) continue;
-      if (u.x + 70 < left || u.x - 70 > right || u.y + 10 < top || u.y + UNIT_VISUAL_TOP > bottom) continue;
-      pose.x = u.x;
+      if (u.x + UNIT_CULL_X < left || u.x - UNIT_CULL_X > right || u.y + 10 < top || u.y + UNIT_VISUAL_TOP * 1.2 > bottom) continue;
+      hitReaction(wnow - u.hitAt, react);
+      pose.x = u.x + react.knock * u.knockDir;
       pose.y = u.y;
       pose.facing = u.facing;
       pose.angle = u.angle;
-      pose.recoil = RECOIL_KICK * clamp01(1 - (now - u.recoilAt) / RECOIL_MS);
-      pose.t = t + u.seed;
-      pose.blink = isBlinking(t, u.seed);
-      pose.expression = now < u.hurtUntil ? 'hurt' : 'idle';
+      pose.recoil = RECOIL_KICK * clamp01(1 - (wnow - u.recoilAt) / RECOIL_MS);
+      pose.t = wt + u.seed;
+      pose.blink = isBlinking(wt, u.seed);
+      pose.expression = wnow < u.dizzyUntil ? 'dizzy' : wnow < u.hurtUntil ? 'hurt' : 'idle';
+      pose.squashX = react.squashX;
+      pose.squashY = react.squashY;
+      pose.tint = tint;
       g.globalAlpha = alpha;
       art.drawUnit(g, u.cat.vehicle, u.cat.look, pose);
     }
@@ -935,26 +1105,19 @@ export class BattleScene implements DragFeedback {
         art.drawProjectile(g, p.weapon, p.x, p.y, p.vx, p.vy, st);
       }
     }
+    this.fx.drawWorld(g, view, this.lastFrameMs <= ADDITIVE_MAX_MS);
 
-    for (const fx of this.effects) {
-      const p = (now - fx.start) / fx.dur;
-      if (fx.kind === 'boom') {
-        if (fx.x + fx.r * 2 < left || fx.x - fx.r * 2 > right || fx.y + fx.r * 2 < top || fx.y - fx.r * 2 > bottom) continue;
-        art.drawExplosion(g, fx.x, fx.y, fx.r, p);
-      } else if (fx.kind === 'dust') {
-        if (fx.x + 60 < left || fx.x - 60 > right) continue;
-        art.drawDust(g, fx.x, fx.y, p);
-      } else if (fx.kind === 'strike') {
-        if (fx.x + 40 < left || fx.x - 40 > right) continue;
-        art.drawStrike(g, fx.x, fx.fromY, fx.toY, p);
-      }
-    }
-
-    // Screen space: name plates, numbers, markers (a fixed size at any zoom).
+    // Screen space: the slow-motion warmth, name plates, numbers, lettering, flash, markers.
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (this.warm > 0.001) {
+      g.globalAlpha = WARM_ALPHA * this.warm;
+      g.fillStyle = WARM_TINT;
+      g.fillRect(0, 0, w, hgt);
+      g.globalAlpha = 1;
+    }
     this.drawAim(g, rc);
-    this.drawPlates(g, now, rc);
-    this.drawNumbers(g, now, rc);
+    this.drawPlates(g, wnow, rc);
+    this.fx.drawScreen(g, w, hgt, rc, wnow);
     if (f) this.drawOffscreenShots(g, f, rc);
   }
 
@@ -1034,27 +1197,6 @@ export class BattleScene implements DragFeedback {
         g.strokeStyle = OUTLINE;
         g.stroke();
       }
-    }
-    g.globalAlpha = 1;
-  }
-
-  private drawNumbers(g: CanvasRenderingContext2D, now: number, cam: Camera): void {
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.lineJoin = 'round';
-    for (const fx of this.effects) {
-      if (fx.kind !== 'number') continue;
-      const p = clamp01((now - fx.start) / fx.dur);
-      const s = worldToScreen(cam, this.viewW, this.viewH, fx);
-      const y = s.y - 40 - 50 * (1 - (1 - p) * (1 - p));
-      const pop = p < 0.12 ? 0.6 + (p / 0.12) * 0.4 : 1;
-      g.globalAlpha = p > 0.7 ? (1 - p) / 0.3 : 1;
-      g.font = `900 ${Math.round(fx.size * pop)}px ${FONT}`;
-      g.lineWidth = 5;
-      g.strokeStyle = OUTLINE;
-      g.strokeText(fx.text, s.x, y);
-      g.fillStyle = fx.color;
-      g.fillText(fx.text, s.x, y);
     }
     g.globalAlpha = 1;
   }
