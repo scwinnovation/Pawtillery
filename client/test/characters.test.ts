@@ -86,10 +86,41 @@ describe('characters', () => {
     expect(c.decorationTop).toBeLessThanOrEqual(c.bodyTop + 20);
   });
 
-  test('UNIT_VISUAL_TOP covers the tallest decoration', async () => {
+  test('UNIT_VISUAL_TOP covers the tallest decoration on every seat at the top of the bob', async () => {
     const { UNIT_VISUAL_TOP } = await import('../src/art');
-    const tallest = Math.max(...CHARACTERS.map((id) => chars.CHARACTER_ART[id].decorationTop));
-    expect(UNIT_VISUAL_TOP).toBeLessThanOrEqual(-tallest);
+    const { HEAD_BOB, VEHICLE_ART, unitVisualTop } = await import('../src/art/vehicles');
+    const { RIG_SCALE } = await import('../src/art/vehicles/rig');
+    const seats = Object.values(VEHICLE_ART).map((v) => v.seat.y);
+    expect(seats.length).toBeGreaterThan(0);
+    for (const id of CHARACTERS) {
+      const top = chars.CHARACTER_ART[id].decorationTop;
+      for (const seatY of seats) {
+        // World y (feet = 0) of this character's highest point, on this seat, at the top of the bob.
+        const reach = (seatY - HEAD_BOB) * RIG_SCALE - top;
+        // The characters alone (no cat), and the constant the game uses.
+        expect(unitVisualTop(top), `${id} seat ${seatY}`).toBeLessThanOrEqual(reach);
+        expect(UNIT_VISUAL_TOP).toBeLessThanOrEqual(reach);
+      }
+    }
+  });
+
+  test('pathBounds measures a path from its points, absolute and relative', async () => {
+    const { pathBounds } = await import('../src/art/draw');
+    expect(pathBounds('M0 0 C10 -20 20 -20 30 0 l5 5 Q40 8 30 10 L-4 2Z')).toEqual({ x0: -4, y0: -20, x1: 40, y1: 10 });
+    expect(pathBounds('M1 1 h4 v-6 c1 1 2 2 3 -1 q1 0 1 1 m-20 0 l1 1')).toEqual({ x0: -11, y0: -6, x1: 9, y1: 1 });
+  });
+
+  test.each(CHARACTERS)('%s extents are its drawn paths, not typed-in numbers', async (id) => {
+    const { RIG_SCALE } = await import('../src/art/vehicles/rig');
+    const c = chars.CHARACTER_ART[id];
+    const m = chars.CHARACTER_PARTS[id];
+    const top = (parts: typeof m.body) => Math.max(...parts.map((p) => -(p.bounds.y0 + p.at.y) + p.ink / 2));
+    const wide = (parts: typeof m.body) =>
+      Math.max(...parts.map((p) => Math.max(-(p.bounds.x0 + p.at.x), p.bounds.x1 + p.at.x) + p.ink / 2));
+    expect(m.body.length).toBeGreaterThan(0);
+    expect(c.bodyTop).toBeCloseTo(top(m.body) * RIG_SCALE, 6);
+    expect(c.decorationTop).toBeCloseTo(Math.max(top(m.body), m.decorations.length ? top(m.decorations) : 0) * RIG_SCALE, 6);
+    expect(c.halfWidth).toBeCloseTo(wide([...m.body, ...m.decorations]) * RIG_SCALE, 6);
   });
 
   test.each(CHARACTERS)('the reference hat never covers %s keep-visible zones', (id) => {
@@ -105,6 +136,17 @@ describe('characters', () => {
     const eyes = f.keepVisible[0]!;
     const low = { ...f, hatAnchor: { x: eyes.x + eyes.w / 2, y: eyes.y + eyes.h / 2 } };
     expect(polygonHitsRect(fit.hatOutline(low), eyes)).toBe(true);
+  });
+
+  test('the overlap check catches a zone the hat crosses with no corner inside either', () => {
+    const f = { ...fit.FIT.avocado, hatTilt: 0 };
+    const s = f.hatScale;
+    // A thin bar right across the band, between its top (14) and bottom (26) edges: no hat vertex is
+    // in the bar and no bar corner is in the hat, only the band's side edges cross it.
+    const bar = { x: f.hatAnchor.x - 100, y: f.hatAnchor.y + 19 * s, w: 200, h: 2 * s };
+    const outline = fit.hatOutline(f);
+    expect(outline.some((p) => p.x >= bar.x && p.x <= bar.x + bar.w && p.y >= bar.y && p.y <= bar.y + bar.h)).toBe(false);
+    expect(polygonHitsRect(outline, bar)).toBe(true);
   });
 
   test.each(CHARACTERS)('%s portrait draws for every expression', (id) => {

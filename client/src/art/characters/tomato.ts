@@ -1,7 +1,7 @@
 /** Tomato: a round, glossy tomato with creases at the shoulders and a leafy calyx on top. */
 import { C } from '../palette';
 import { ellipse, line, paint, path } from '../draw';
-import { cel, type CharacterDesign } from './rig';
+import { cel, part, type CharacterDesign } from './rig';
 
 const TOM = { base: '#ff5a3c', shade: '#d6322e', light: '#ff9c7e', crease: '#e5413a', leaf: '#4fbf3c', leafShade: '#2f8a2a' };
 const DEG = Math.PI / 180;
@@ -16,6 +16,8 @@ const CALYX = path(
   'M0 0 Q-9.2 -4.6 -21.2 4.6 Q-11 2.8 -6.4 1.8 Q-11 -6.4 -14.7 -10.1 Q-4.6 -6.4 -0.9 -1.8 ' +
   'Q3.7 -8.3 12 -11 Q7.4 -5.5 5.5 -0.9 Q14.7 -2.8 23 4.6 Q11 3.7 5.5 2.8 Q3.7 8.3 0 11 Q-2.8 6.4 0 0Z',
 );
+/** Where the calyx and stem sit, on the top dimple. */
+const TOPPER_AT = { x: 0, y: -124.5 };
 const STEM = path('M-1.8 -1.8 C-2.8 -7.4 -0.9 -12 2.8 -14.7 L5.5 -12 C2.8 -10.1 1.8 -6.4 2.8 -1.8Z');
 
 export const tomato: CharacterDesign = {
@@ -31,7 +33,7 @@ export const tomato: CharacterDesign = {
     paint(ctx, p, null, 3);
   },
   topper: {
-    at: { x: 0, y: -124.5 },
+    at: TOPPER_AT,
     draw(ctx) {
       paint(ctx, STEM(), TOM.leafShade, 2.5);
       paint(ctx, CALYX(), TOM.leaf, 2.5);
@@ -39,5 +41,5 @@ export const tomato: CharacterDesign = {
   },
   face: { eyeL: { x: -10.9, y: -92.3 }, eyeR: { x: 12.9, y: -92.3 }, eyeRadius: 10, mouth: { x: 1.9, y: -76.5 }, iris: '#29b8a3', blush: '#ff9fb0' },
   hands: { fill: TOM.base, light: TOM.light },
-  extents: { top: 130, decorationTop: 139.2, halfWidth: 43.2 },
+  parts: { body: [part(BODY)], decorations: [part(STEM, TOPPER_AT), part(CALYX, TOPPER_AT)] },
 };

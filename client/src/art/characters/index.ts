@@ -5,14 +5,14 @@
  */
 import type { CharacterId } from '@game/shared';
 import { RIG_SCALE } from '../vehicles/rig';
-import type { Expression } from './face';
-import { drawFigure, drawTopper, makeCharacter, type CharacterArt, type CharacterDesign } from './rig';
+import { drawFace, type Expression } from './face';
+import { drawTopper, makeCharacter, type CharacterArt, type CharacterDesign, type CharacterParts } from './rig';
 import { avocado } from './avocado';
 import { tomato } from './tomato';
 import { corn } from './corn';
 import { mushroom } from './mushroom';
 
-export type { CharacterArt, Topper } from './rig';
+export type { CharacterArt, CharacterParts, Part, Topper } from './rig';
 export { drawFace, isBlinking, type Expression, type Face, type FaceLayout } from './face';
 
 type Ctx = CanvasRenderingContext2D;
@@ -24,6 +24,14 @@ export const CHARACTER_ART: Record<CharacterId, CharacterArt> = {
   tomato: makeCharacter(tomato),
   corn: makeCharacter(corn),
   mushroom: makeCharacter(mushroom),
+};
+
+/** The outlines each character's extents are measured from. */
+export const CHARACTER_PARTS: Record<CharacterId, CharacterParts> = {
+  avocado: avocado.parts,
+  tomato: tomato.parts,
+  corn: corn.parts,
+  mushroom: mushroom.parts,
 };
 
 /** Portrait framing margin above the topper, rig units. */
@@ -47,7 +55,8 @@ export function drawCharacterPortrait(ctx: Ctx, id: CharacterId, size: number, e
   ctx.translate(box / 2, top);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
-  drawFigure(ctx, d, { blink: false, expression, t: 0 });
+  d.figure(ctx);
+  drawFace(ctx, d.face, { blink: false, expression, t: 0 });
   if (d.topper) drawTopper(ctx, d.topper);
   ctx.restore();
 }

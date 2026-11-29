@@ -18,7 +18,7 @@ import { rootDrill } from './root-drill';
 
 export type { UnitPose } from './rig';
 
-const VEHICLE_ART: Record<VehicleId, VehicleArt> = {
+export const VEHICLE_ART: Record<VehicleId, VehicleArt> = {
   'crate-tank': crateTank,
   'pod-launcher': podLauncher,
   'salad-slinger': saladSlinger,
@@ -31,7 +31,7 @@ type Ctx = CanvasRenderingContext2D;
 
 const DEG = Math.PI / 180;
 /** Idle head bob amplitude, rig units. */
-const HEAD_BOB = 0.9;
+export const HEAD_BOB = 0.9;
 
 /**
  * What rides a vehicle, in seat space (rig units, the origin on the seat floor, facing +x), as three
@@ -47,14 +47,23 @@ export interface Rider {
 /** World units above the seat floor of the highest point any rider draws: ear tips or decorations. */
 const RIDER_TOP = Math.max(-EAR_TIP_Y * RIG_SCALE, ...CHARACTERS.map((id) => CHARACTER_ART[id].decorationTop));
 
+/** Rig y of the highest seat (y is down). */
+const HIGHEST_SEAT_Y = Math.min(...Object.values(VEHICLE_ART).map((v) => v.seat.y));
+
+/**
+ * World y, relative to the feet, of the top of a rider reaching `riderTop` world units above its
+ * seat floor, on the highest seat at the top of the idle bob (rounded up the screen).
+ */
+export function unitVisualTop(riderTop: number): number {
+  return Math.floor((HIGHEST_SEAT_Y - HEAD_BOB) * RIG_SCALE - riderTop);
+}
+
 /**
  * The highest drawn point of any unit (the tallest rider decoration, at the top of the idle bob on
  * the highest seat), in world units relative to the feet: negative, since y is down (about −120).
  * Put name plates above it.
  */
-export const UNIT_VISUAL_TOP = Math.floor(
-  (Math.min(...Object.values(VEHICLE_ART).map((v) => v.seat.y)) - HEAD_BOB) * RIG_SCALE - RIDER_TOP,
-);
+export const UNIT_VISUAL_TOP = unitVisualTop(RIDER_TOP);
 
 /**
  * Charge: barrel vibration amplitude (rig units at charge 1) and frequency. 27 Hz, not 30: 30 Hz is

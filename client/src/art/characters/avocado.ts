@@ -1,6 +1,6 @@
 /** Avocado: a halved avocado, flesh forward, with the pit as its belly. */
 import { ellipse, line, paint, path, TAU } from '../draw';
-import { cel, type CharacterDesign } from './rig';
+import { cel, part, type CharacterDesign } from './rig';
 
 const AVO = {
   skin: '#3d6a28', skinLight: '#5d8f3a', band: '#a9cf55', flesh: '#d8eb8e', fleshShade: '#b9d468',
@@ -41,5 +41,5 @@ export const avocado: CharacterDesign = {
   face: { eyeL: { x: -9.7, y: -104 }, eyeR: { x: 11.7, y: -104 }, eyeRadius: 9, mouth: { x: 1.5, y: -91 }, iris: '#ff9a2a', blush: '#ff8fb4' },
   /** Spread wide so the pit shows between them. */
   hands: { fill: AVO.hand, light: AVO.flesh, x: 21 },
-  extents: { top: 133.2, decorationTop: 133.2, halfWidth: 38.9 },
+  parts: { body: [part(BODY)], decorations: [] },
 };

@@ -8,11 +8,7 @@ import type { CharacterId, Vec2 } from '@game/shared';
 import { C, OUTLINE } from '../palette';
 import { circle, ellipse, line, paint, path, withAlpha } from '../draw';
 import type { FaceLayout } from './face';
-import type { CharacterDesign } from './rig';
-import { avocado } from './avocado';
-import { tomato } from './tomato';
-import { corn } from './corn';
-import { mushroom } from './mushroom';
+import { CHARACTER_ART } from './index';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -40,37 +36,35 @@ function eyeZone(f: FaceLayout): Rect {
   return { x: x0, y, w: x1 - x0, h: 31 * s };
 }
 
-const DESIGNS: Record<CharacterId, CharacterDesign> = { avocado, tomato, corn, mushroom };
-
 export const FIT: Record<CharacterId, FitSpec> = {
   avocado: {
     hatAnchor: { x: 0, y: -141 },
     hatScale: 0.7,
     hatTilt: 0,
-    keepVisible: [eyeZone(avocado.face), /* the pit */ { x: -13, y: -86, w: 26, h: 22.5 }],
+    keepVisible: [eyeZone(CHARACTER_ART.avocado.face), /* the pit */ { x: -13, y: -86, w: 26, h: 22.5 }],
     topperOverHat: false,
   },
   tomato: {
     hatAnchor: { x: 0, y: -136 },
     hatScale: 0.9,
     hatTilt: 0,
-    keepVisible: [eyeZone(tomato.face)],
+    keepVisible: [eyeZone(CHARACTER_ART.tomato.face)],
     topperOverHat: true,
   },
   corn: {
     hatAnchor: { x: 0, y: -136 },
     hatScale: 0.66,
     hatTilt: 0,
-    keepVisible: [eyeZone(corn.face)],
+    keepVisible: [eyeZone(CHARACTER_ART.corn.face)],
     topperOverHat: true,
   },
   mushroom: {
-    hatAnchor: { x: 3, y: -138 },
-    hatScale: 0.45,
+    hatAnchor: { x: 3, y: -136 },
+    hatScale: 0.42,
     hatTilt: 0.18,
     keepVisible: [
-      eyeZone(mushroom.face),
-      /* the ring of cap spots below the hat */ { x: -37, y: -119, w: 74, h: 15 },
+      eyeZone(CHARACTER_ART.mushroom.face),
+      /* the ring of cap spots below the hat */ { x: -30, y: -117, w: 60, h: 15 },
     ],
     topperOverHat: false,
   },
@@ -179,18 +173,18 @@ function drawReferenceShades(ctx: Ctx, face: FaceLayout): void {
  * beanie, then (when the fit says so) the topper again, poking out of the top of the hat.
  */
 export function drawReferenceOutfit(ctx: Ctx, id: CharacterId, hat: HatColour): void {
-  const d = DESIGNS[id];
+  const c = CHARACTER_ART[id];
   const fit = FIT[id];
-  drawReferenceShades(ctx, d.face);
+  drawReferenceShades(ctx, c.face);
   drawReferenceBeanie(ctx, fit, hat);
-  if (fit.topperOverHat && d.topper) {
+  if (fit.topperOverHat && c.topper) {
     ctx.save();
     ctx.translate(fit.hatAnchor.x, fit.hatAnchor.y);
     ctx.rotate(fit.hatTilt);
     ctx.translate(HAT_CROWN.x * fit.hatScale, HAT_CROWN.y * fit.hatScale);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    d.topper.draw(ctx);
+    c.topper.draw(ctx);
     ctx.restore();
   }
 }

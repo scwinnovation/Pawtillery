@@ -109,18 +109,14 @@ export function drawFace(ctx: Ctx, layout: FaceLayout, face: Face): void {
   }
   ctx.restore();
 
-  if (face.expression === 'hurt') drawSweat(ctx, layout);
-}
-
-/** The hurt sweat drop beside the right eye (drawn by `drawFace`; again by anything drawn over it). */
-export function drawSweat(ctx: Ctx, layout: FaceLayout): void {
-  const s = layout.eyeRadius / EYE_R;
-  ctx.save();
-  ctx.translate(layout.eyeR.x, layout.eyeR.y);
-  ctx.scale(s, s);
-  ctx.lineJoin = 'round';
-  paint(ctx, SWEAT(), C.lens, 1.5);
-  ctx.restore();
+  if (face.expression === 'hurt') {
+    ctx.save();
+    ctx.translate(layout.eyeR.x, layout.eyeR.y);
+    ctx.scale(s, s);
+    ctx.lineJoin = 'round';
+    paint(ctx, SWEAT(), C.lens, 1.5);
+    ctx.restore();
+  }
 }
 
 /** The eyes and brows alone (the cat draws its own muzzle and mouth). */

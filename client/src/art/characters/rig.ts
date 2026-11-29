@@ -10,8 +10,8 @@
  */
 import type { Vec2 } from '@game/shared';
 import { RIG_SCALE } from '../vehicles/rig';
-import { ellipse } from '../draw';
-import { drawFace, drawSweat, type Face, type FaceLayout } from './face';
+import { ellipse, pathBounds, type Bounds, type PathRef } from '../draw';
+import { drawFace, type Face, type FaceLayout } from './face';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -30,18 +30,42 @@ export interface Topper {
   draw(ctx: Ctx): void;
 }
 
+/**
+ * One measured outline of a character: its path's bounds placed at `at` (seat space). `ink` is the
+ * stroke width that counts toward the size: 0 for filled shapes, whose outline ink is not counted
+ * (the cat's 107 was measured the same way), and the full stroke for stroke-only parts such as the
+ * corn's silk, whose stroke is the shape.
+ */
+export interface Part { bounds: Bounds; at: Vec2; ink: number }
+
+const ORIGIN: Vec2 = { x: 0, y: 0 };
+
+/** Measures `p` placed at `at`, counting `ink` (see `Part`). */
+export function part(p: PathRef, at: Vec2 = ORIGIN, ink = 0): Part {
+  return { bounds: pathBounds(p.d), at, ink };
+}
+
+/** The outlines a character's size is measured from. */
+export interface CharacterParts {
+  /** The main body's outlines. */
+  body: readonly Part[];
+  /** Thin decorations that may rise up to 20 world units above the body (silk, calyx). */
+  decorations: readonly Part[];
+}
+
 /** One character's drawing, in seat space (rig units). */
 export interface CharacterDesign {
   /** The whole body without its face or topper. */
   figure(ctx: Ctx): void;
   face: FaceLayout;
-  /** Parts drawn over the face, still clipped to above the rim (the mushroom's cap). */
-  overFace?(ctx: Ctx): void;
   topper?: Topper;
   /** The hands on the rim; `x` is their distance from the centre (default 15). */
   hands: { fill: string; light: string; x?: number };
-  /** Rig units above the seat floor and from its centre, measured from the paths' control points. */
-  extents: { top: number; decorationTop: number; halfWidth: number };
+  /**
+   * The outlines that set the size: the paths `figure` and `topper` draw (inner details, face and
+   * hands sit inside them). The extents come from these, so a path that grows grows the extents.
+   */
+  parts: CharacterParts;
 }
 
 export interface CharacterArt {
@@ -51,11 +75,15 @@ export interface CharacterArt {
   body(ctx: Ctx, face: Face): void;
   /** The hands resting on the tub rim. */
   front(ctx: Ctx): void;
-  /** World units above the seat floor (the feet) of the main body's top (≤ 107). */
+  /**
+   * Sizes in world units, measured from the parts' paths (control points included, so they bound
+   * the curves; see `Part` for ink) about the seat floor and seat centre.
+   * `bodyTop`: the main body's top above the seat floor (≤ 107).
+   */
   readonly bodyTop: number;
-  /** World units from the seat centre to the widest drawn point, decorations included (≤ 35). */
+  /** From the seat centre to the widest outline, decorations included (≤ 35). */
   readonly halfWidth: number;
-  /** World units above the seat floor of the tallest thin decoration (≤ bodyTop + 20). */
+  /** The tallest point above the seat floor, decorations included (≤ bodyTop + 20). */
   readonly decorationTop: number;
   /** Where the face sits, seat space: outfits place glasses by it. */
   readonly face: FaceLayout;
@@ -63,7 +91,16 @@ export interface CharacterArt {
   readonly topper?: Topper;
 }
 
+/** Rig units above the seat floor of the highest of `parts`. */
+const topOf = (parts: readonly Part[]): number =>
+  Math.max(...parts.map((p) => -(p.bounds.y0 + p.at.y) + p.ink / 2));
+/** Rig units from the seat centre to the furthest side of any of `parts`. */
+const halfWidthOf = (parts: readonly Part[]): number =>
+  Math.max(...parts.map((p) => Math.max(-(p.bounds.x0 + p.at.x), p.bounds.x1 + p.at.x) + p.ink / 2));
+
 export function makeCharacter(d: CharacterDesign): CharacterArt {
+  const { body, decorations } = d.parts;
+  const bodyTop = topOf(body);
   return {
     back(ctx) {
       ctx.save();
@@ -80,34 +117,29 @@ export function makeCharacter(d: CharacterDesign): CharacterArt {
       ctx.beginPath();
       ctx.rect(-200, -400, 400, 400 + RIM_Y);
       ctx.clip();
-      drawFigure(ctx, d, face);
+      d.figure(ctx);
+      drawFace(ctx, d.face, face);
       ctx.restore();
       if (d.topper) drawTopper(ctx, d.topper);
       ctx.restore();
     },
     front(ctx) {
       const hx = d.hands.x ?? HANDS_X;
-      for (const x of [-hx, hx]) {
-        ellipse(ctx, x, HANDS_Y, 8.5, 6.5, d.hands.fill, 2.5);
-        ellipse(ctx, x - 2.5, HANDS_Y - 2, 3, 1.6, d.hands.light);
-      }
+      hand(ctx, -hx, d.hands);
+      hand(ctx, hx, d.hands);
     },
-    bodyTop: d.extents.top * RIG_SCALE,
-    halfWidth: d.extents.halfWidth * RIG_SCALE,
-    decorationTop: d.extents.decorationTop * RIG_SCALE,
+    bodyTop: bodyTop * RIG_SCALE,
+    halfWidth: halfWidthOf([...body, ...decorations]) * RIG_SCALE,
+    decorationTop: (decorations.length ? Math.max(bodyTop, topOf(decorations)) : bodyTop) * RIG_SCALE,
     face: d.face,
     topper: d.topper,
   };
 }
 
-/** The figure, its face and anything drawn over the face (the hurt sweat drop stays on top). */
-export function drawFigure(ctx: Ctx, d: CharacterDesign, face: Face): void {
-  d.figure(ctx);
-  drawFace(ctx, d.face, face);
-  if (d.overFace) {
-    d.overFace(ctx);
-    if (face.expression === 'hurt') drawSweat(ctx, d.face);
-  }
+/** One stubby hand resting on the rim at `x`. */
+function hand(ctx: Ctx, x: number, h: CharacterDesign['hands']): void {
+  ellipse(ctx, x, HANDS_Y, 8.5, 6.5, h.fill, 2.5);
+  ellipse(ctx, x - 2.5, HANDS_Y - 2, 3, 1.6, h.light);
 }
 
 export function drawTopper(ctx: Ctx, topper: Topper): void {
