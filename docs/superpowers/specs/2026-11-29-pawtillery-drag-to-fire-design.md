@@ -22,7 +22,7 @@ A drag sets power exactly, so a player can repeat a perfect shot. The owner acce
 
 **Starting a pull**
 - The drag starts with a press within **60 CSS px of my unit's body centre** on the screen, on my turn only (`BattleControls.active()` not null).
-- On touch, the existing aim handle (within 70 px of the handle) wins where the two areas overlap.
+- On touch, the existing aim handle grabs within 70 px of its knob. Where the two areas overlap (zoomed out, as at the phone default zoom, the handle sits on the cat), a press goes to the nearer centre: nearer the knob aims, nearer the body centre pulls.
 - A press anywhere else behaves exactly as today: a mouse drag pans, and on touch one finger pans and two pinch.
 
 **Measuring the pull**
@@ -59,7 +59,7 @@ A drag sets power exactly, so a player can repeat a perfect shot. The owner acce
 **Aiming and releasing**
 - The angle is untouched, and ↑↓ still aim during the drag with a mouse.
 - Release fires, using the same 60 ms lift-off sampling.
-- **Releasing with power below 2 cancels.** The readout chip sits above the bar.
+- **Releasing with power below 2 cancels.** The readout chip sits above the HUD's centre column (the item bar over the power bar), following the pointer's x, so no item button covers it. It shows the live angle.
 
 ### 3. Controls API
 

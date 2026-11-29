@@ -1,8 +1,9 @@
 /**
  * Touch controls, "drag to aim" (spec 5.10) and "drag to fire": on the battlefield a touch within
- * 70 px of the yellow aim handle drags the aim (a second finger turns that into a pinch); else, on
- * my turn, a touch within 60 px of my cat starts a slingshot pull (release fires; a second finger
- * cancels it and pinches); anywhere else one finger pans and two fingers pinch-zoom.
+ * 70 px of the yellow aim handle drags the aim (a second finger turns that into a pinch); on my
+ * turn a touch within 60 px of my cat's body centre starts a slingshot pull (release fires; a
+ * second finger cancels it and pinches). A touch in both ranges goes to the nearer centre: the
+ * handle's knob aims, the body pulls. Anywhere else one finger pans and two fingers pinch-zoom.
  * HUD: ◀ ▶ walk while held, FIRE charges while held and fires on release, dragging the power bar
  * sets the power and fires on release, S1/S2/SS and the item bar are taps (all of these work with
  * a mouse too).
@@ -75,20 +76,26 @@ export function installTouch(
       pullId = null;
     } else if (fingers.size === 0) {
       const aim = getAim();
-      if (aim && dist(p, aim.handle) <= HANDLE_GRAB_PX) {
+      const toHandle = aim ? dist(p, aim.handle) : Infinity;
+      const toBody = aim ? dist(p, aim.body) : Infinity;
+      const pull = () => {
+        if (!drag.startPull(p)) return false;
+        // Pulled back from my cat; the aim and power follow once the finger moves.
+        pullId = e.pointerId;
+        pullAt = p;
+        capture(canvas, e.pointerId);
+        return true;
+      };
+      // On both the handle and my cat (zoomed out, the handle sits on the cat): the nearer centre.
+      if (toBody < toHandle && pull()) return;
+      if (toHandle <= HANDLE_GRAB_PX) {
         // Grabbed; the aim follows once the finger moves.
         aimId = e.pointerId;
         aimAt = p;
         capture(canvas, e.pointerId);
         return;
       }
-      if (drag.startPull(p)) {
-        // Pulled back from my cat; the aim and power follow once the finger moves.
-        pullId = e.pointerId;
-        pullAt = p;
-        capture(canvas, e.pointerId);
-        return;
-      }
+      if (pull()) return;
     }
     if (fingers.size >= 2) return;
     fingers.set(e.pointerId, p);
@@ -167,8 +174,9 @@ export function installTouch(
       : null;
     if (!el || holds.has(e.pointerId)) return;
     if (el.dataset.powerBar !== undefined) {
-      // My turn only, and not during a pull; the power follows once the pointer moves.
-      if (!drag.start('bar')) return;
+      // My turn only, and not during a pull. The press shows its power; a move is needed to fire.
+      const r = el.getBoundingClientRect();
+      if (!drag.startBar(r.width > 0 ? barPower(e.clientX, r.left, r.width) : 0, at(e))) return;
       e.preventDefault();
       capture(el, e.pointerId);
       holds.set(e.pointerId, { kind: 'bar', el });

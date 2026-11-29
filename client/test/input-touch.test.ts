@@ -291,7 +291,7 @@ describe('installTouch: the slingshot pull', () => {
     expect(sink.holdCancel).not.toHaveBeenCalled();
   });
 
-  test('handle wins over the body where both are in range', () => {
+  test('in both ranges the nearer centre wins: nearer the handle aims', () => {
     on(canvas, 'pointerdown', 225, 275); // 14 px from the handle, 35 px from the body
     on(canvas, 'pointermove', 260, 200);
     const want = angleFromDrag(PIVOT, { x: 260, y: 200 }, 1, 10, 80);
@@ -300,6 +300,59 @@ describe('installTouch: the slingshot pull', () => {
     expect(sink.powerHold).not.toHaveBeenCalled();
     expect(sink.fireAt).not.toHaveBeenCalled();
     expect(feedback.show).not.toHaveBeenCalled();
+  });
+
+  test('in both ranges the nearer centre wins: nearer the body pulls', () => {
+    on(canvas, 'pointerdown', 210, 290); // 35 px from the handle, 14 px from the body
+    at(0, () => on(canvas, 'pointermove', 100, 400));
+    at(100, () => on(canvas, 'pointerup', 100, 400));
+    expect(sink.fireAt.mock.calls).toEqual([[shotAt(100, 400).power]]);
+  });
+
+  describe('at the phone zoom (the handle 35 px from the body centre)', () => {
+    // defaultZoom(844, 390) = 0.54: the handle, 70 world units out, lands inside the cat.
+    const body = { x: 300, y: 200 };
+    const pivot = { x: 300, y: 195 };
+    const knob = { x: 325, y: 175 };
+    beforeEach(() => {
+      aimScreen = { pivot, handle: knob, body };
+      expect(Math.hypot(knob.x - body.x, knob.y - body.y)).toBeCloseTo(35, 0);
+    });
+
+    test('a press at the body centre starts a pull, and a valid release fires', () => {
+      on(canvas, 'pointerdown', body.x, body.y);
+      at(0, () => on(canvas, 'pointermove', 200, 300));
+      at(100, () => on(canvas, 'pointerup', 200, 300));
+      const want = pullToShot(pivot, { x: 200, y: 300 }, 1, 10, 80)!;
+      expect(sink.setAngle).toHaveBeenLastCalledWith(want.angle);
+      expect(sink.fireAt.mock.calls).toEqual([[want.power]]);
+      expect(sink.face).not.toHaveBeenCalled();
+    });
+
+    test('a press on the knob aims', () => {
+      on(canvas, 'pointerdown', knob.x, knob.y);
+      on(canvas, 'pointermove', 360, 150);
+      expect(sink.setAngle).toHaveBeenLastCalledWith(angleFromDrag(pivot, { x: 360, y: 150 }, 1, 10, 80).angle);
+      on(canvas, 'pointerup', 360, 150);
+      expect(sink.powerHold).not.toHaveBeenCalled();
+      expect(sink.fireAt).not.toHaveBeenCalled();
+    });
+
+    test('a press in the overlap nearer the knob aims', () => {
+      on(canvas, 'pointerdown', 318, 182); // 10.6 px from the knob, 25.5 px from the body
+      on(canvas, 'pointermove', 360, 150);
+      expect(sink.setAngle).toHaveBeenLastCalledWith(angleFromDrag(pivot, { x: 360, y: 150 }, 1, 10, 80).angle);
+      on(canvas, 'pointerup', 360, 150);
+      expect(sink.powerHold).not.toHaveBeenCalled();
+      expect(sink.fireAt).not.toHaveBeenCalled();
+    });
+
+    test('a press in the handle zone but outside the cat aims, as before', () => {
+      on(canvas, 'pointerdown', 375, 150); // 56 px from the knob, 90 px from the body
+      on(canvas, 'pointermove', 380, 140);
+      expect(sink.setAngle).toHaveBeenCalled();
+      expect(sink.powerHold).not.toHaveBeenCalled();
+    });
   });
 
   test('second finger cancels the pull and pinches', () => {
@@ -474,7 +527,7 @@ describe('installTouch: the power bar', () => {
 
   test('power bar drag keeps the angle and fires', () => {
     dragBar('touch');
-    expect(sink.powerHold.mock.calls).toEqual([[25], [50], [80]]);
+    expect(sink.powerHold.mock.calls).toEqual([[25], [25], [50], [80]]); // the press, then each move
     expect(sink.fireAt.mock.calls).toEqual([[50]]);
     expect(sink.setAngle).not.toHaveBeenCalled();
     expect(sink.face).not.toHaveBeenCalled();
@@ -504,11 +557,14 @@ describe('installTouch: the power bar', () => {
     expect(feedback.show).toHaveBeenLastCalledWith(null);
   });
 
-  test('a tap on the power bar does not fire', () => {
+  test('a press on the bar shows its power at once; a tap without a move does not fire', () => {
     on(bar, 'pointerdown', 250, 505, 5);
+    expect(sink.powerHold.mock.calls).toEqual([[75]]);
+    expect(feedback.show).toHaveBeenLastCalledWith({ kind: 'bar', pointer: { x: 250, y: 505 }, angle: 45, power: 75 });
     at(100, () => on(bar, 'pointerup', 250, 505, 5));
     expect(sink.fireAt).not.toHaveBeenCalled();
     expect(sink.holdCancel).toHaveBeenCalledTimes(1);
+    expect(feedback.show).toHaveBeenLastCalledWith(null);
   });
 
   test('pointercancel and lost capture cancel the bar drag', () => {
@@ -539,7 +595,7 @@ describe('installTouch: the power bar', () => {
     sink.myTurn.mockReturnValue(false);
     at(100, () => on(bar, 'pointermove', 260, 505, 5));
     at(200, () => on(bar, 'pointerup', 260, 505, 5));
-    expect(sink.powerHold).toHaveBeenCalledTimes(1);
+    expect(sink.powerHold).toHaveBeenCalledTimes(2); // the press and the first move only
     expect(sink.fireAt).not.toHaveBeenCalled();
     expect(sink.holdCancel).toHaveBeenCalledTimes(1);
     expect(feedback.show).toHaveBeenLastCalledWith(null);

@@ -269,6 +269,8 @@ SS and the item bar. Drag the battlefield to pan and pinch to zoom.
 
 **Slingshot (mouse or touch):** on your turn, press on your cat and pull back: the shot flies the
 opposite way and a longer pull is more power. Let go to fire, or let go close to the cat to cancel.
+On a phone, where the aim handle overlaps your cat, a press nearer the handle's knob aims and a
+press nearer the middle of your cat pulls.
 
 **Power bar (mouse or touch):** drag along the power bar to set the power and let go to fire at
 the current angle; letting go at the empty end cancels.

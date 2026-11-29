@@ -84,6 +84,17 @@ export class DirectDrag {
     return true;
   }
 
+  /**
+   * A press on the power bar at `power`, the pointer at `p` (screen px): starts a bar drag and
+   * shows that power at once. Nothing is sampled until the pointer moves, so a tap never fires.
+   * False if it didn't start.
+   */
+  startBar(power: number, p: Vec2): boolean {
+    if (!this.start('bar')) return false;
+    this.holdBar(power, p);
+    return true;
+  }
+
   /** The bar is at `power`, the pointer at `p` (screen px). False if the drag ended instead. */
   barTo(power: number, p: Vec2): boolean {
     if (this.current !== 'bar') return false;
@@ -91,11 +102,7 @@ export class DirectDrag {
       this.cancel();
       return false;
     }
-    const aim = this.sink.aim();
-    const angle = aim?.angle ?? 0;
-    this.sink.powerHold(power);
-    this.samples.push(this.now(), { angle, facing: aim?.facing ?? 1, power });
-    this.feedback.show({ kind: 'bar', pointer: p, angle, power });
+    this.samples.push(this.now(), this.holdBar(power, p));
     return true;
   }
 
@@ -118,6 +125,15 @@ export class DirectDrag {
     if (this.current === null) return;
     this.end();
     this.sink.holdCancel();
+  }
+
+  /** Holds `power` on the bar and shows it; the shot it would be, at the current aim. */
+  private holdBar(power: number, p: Vec2): ShotAim {
+    const aim = this.sink.aim();
+    const angle = aim?.angle ?? 0;
+    this.sink.powerHold(power);
+    this.feedback.show({ kind: 'bar', pointer: p, angle, power });
+    return { angle, facing: aim?.facing ?? 1, power };
   }
 
   /** Turns my cat to `facing` if needed; false if it doesn't face that way after (walking, no cat). */
