@@ -58,10 +58,10 @@ checks on sign-in and on the socket compare against the `https://` origin in `PU
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `PORT` | `3000` | The HTTP and Socket.IO port. |
-| `PUBLIC_URL` | unset | The public origin, e.g. `https://paw.example`. Must be `https://` in production. Google sign-in needs it: it builds the redirect URI. |
+| `PUBLIC_URL` | unset | The public origin, e.g. `https://paw.example`. Should be `https://` in production. Google sign-in needs it: it builds the redirect URI. |
 | `GOOGLE_CLIENT_ID` | unset | Google OAuth client id. Google sign-in is on only when both Google variables are set. |
 | `GOOGLE_CLIENT_SECRET` | unset | Google OAuth client secret. Keep it out of the repo. |
-| `SESSION_SECRET` | random per process | Signs the short-lived sign-in state cookie. **Required in production**: a long random string (e.g. `openssl rand -base64 48`). Without it the server warns, and sign-ins in progress fail across a restart. |
+| `SESSION_SECRET` | random per process | Signs the short-lived sign-in state cookie. **Strongly recommended in production** (the server warns if unset; without it, in-flight sign-ins break on restart): a long random string (e.g. `openssl rand -base64 48`). |
 | `DATA_DIR` | `./data` | Holds the SQLite database, `pawtillery.db` (plus its `-wal` and `-shm` files). Created if missing. `/app/data` in the Docker image. |
 | `TRUST_PROXY` | off | `1` behind a reverse proxy you control: see below. |
 | `PAW_DEV_AUTH` | off | `1` turns on the dev sign-in provider, which signs anyone in as anyone. **Local development only**: the server refuses to start with it when `NODE_ENV=production`. |

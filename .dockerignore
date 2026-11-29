@@ -6,3 +6,5 @@ e2e/test-results
 playwright-report
 **/*.log
 data/
+.env
+.env.*
