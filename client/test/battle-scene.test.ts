@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
-  Match, type MatchConfig, type MatchResult, type MatchShotMessage, type MatchSnapshot, type PlayerProfile, type RankBadge, type RoomState,
+  Match, SS_INTRO_MS, type MatchConfig, type MatchResult, type MatchShotMessage, type MatchSnapshot, type PlayerProfile, type RankBadge, type RoomState,
   type ShotEvent, type TurnEnd,
 } from '@paw/shared';
 import { art } from '../src/art';
@@ -1053,6 +1053,160 @@ describe('BattleScene', () => {
       expect(after.squashX).toBe(1);
       expect(after.squashY).toBe(1);
       expect(after.x).toBe(x0);
+    });
+  });
+
+  describe('firing animation', () => {
+    interface Internals {
+      fx: BattleFx;
+      shotMs: number;
+      push: number;
+      renderCam: Camera;
+      shot: { landed: boolean } | null;
+      controls: { powerHold(power: number): void; holdCancel(): void };
+    }
+    const inner = (scene: BattleScene) => scene as unknown as Internals;
+    const coatOf = (id: string) => config.players.find((p) => p.playerId === id)!.look.coat;
+    type Seen = { coat: string; x: number; charge: number; expression: string; recoil: number; squashX: number; squashY: number };
+    /** Every unit's pose as drawn (the pose object is reused: copy what matters). */
+    const watchPoses = () => {
+      const poses: Seen[] = [];
+      const real = art.drawUnit;
+      vi.spyOn(art, 'drawUnit').mockImplementation((ctx, vehicle, look, pose) => {
+        poses.push({
+          coat: look.coat, x: pose.x, charge: pose.charge, expression: pose.expression, recoil: pose.recoil,
+          squashX: pose.squashX, squashY: pose.squashY,
+        });
+        real(ctx, vehicle, look, pose);
+      });
+      return poses;
+    };
+    /** The same shot as a Special Shot: everything 500 ms later, behind the cut-in. */
+    const asSs = (m: MatchShotMessage): MatchShotMessage => ({
+      ...m, slot: 'ss', events: m.events.map((e) => ({ ...e, t: e.t + SS_INTRO_MS })), durationMs: m.durationMs + SS_INTRO_MS,
+    });
+
+    test("charging sets my unit's charge and focus face", () => {
+      const t = setup(undefined, 'current');
+      const meId = t.match.snapshot().turn!.catId;
+      vi.setSystemTime(t.match.snapshot().turn!.startsAt + 1);
+      const poses = watchPoses();
+      const last = (coat: string) => poses.filter((p) => p.coat === coat).at(-1)!;
+      const mine = coatOf(meId);
+      const theirs = coatOf(meId === 'p1' ? 'p2' : 'p1');
+      const t0 = performance.now();
+      t.scene.tick(t0);
+      expect(last(mine)).toMatchObject({ charge: 0, expression: 'idle' });
+      // A slingshot pull holds an exact power: the barrel glows and the cat focuses.
+      inner(t.scene).controls.powerHold(55);
+      t.scene.tick(t0 + 16);
+      expect(last(mine)).toMatchObject({ charge: 0.55, expression: 'focus' });
+      expect(last(theirs)).toMatchObject({ charge: 0, expression: 'idle' });
+      inner(t.scene).controls.holdCancel();
+      t.scene.tick(t0 + 32);
+      expect(last(mine)).toMatchObject({ charge: 0, expression: 'idle' });
+      // A Space charge focuses from its first frame, at power 0.
+      key('keydown', 'Space');
+      t.scene.tick(t0 + 48);
+      expect(last(mine)).toMatchObject({ charge: 0, expression: 'focus' });
+      expect(last(theirs)).toMatchObject({ charge: 0, expression: 'idle' });
+    });
+
+    test('release applies recoil and shout on every client, at the launch time (SS: 500 ms after shot start)', () => {
+      const poses = watchPoses();
+      const muzzle = vi.spyOn(BattleFx.prototype, 'muzzle');
+      for (const as of ['current', 'other'] as const) {
+        for (const ss of [false, true]) {
+          const label = `${as} ${ss ? 'ss' : 's1'}`;
+          const { scene, fire } = setup(undefined, as);
+          const shot = fire(70).msg;
+          const msg = ss ? asSs(shot) : shot;
+          const launch = ss ? SS_INTRO_MS : 0;
+          const coat = coatOf(msg.catId);
+          muzzle.mockClear();
+          const t0 = performance.now();
+          scene.tick(t0);
+          scene.onShot(msg);
+          const seen: (Seen & { ms: number; muzzles: number; push: number; landed: boolean })[] = [];
+          for (let r = 10; r <= launch + 600; r += 10) {
+            poses.length = 0;
+            scene.tick(t0 + r);
+            const p = poses.find((q) => q.coat === coat)!;
+            const s = inner(scene);
+            seen.push({ ...p, ms: s.shotMs, muzzles: muzzle.mock.calls.length, push: s.push, landed: !!s.shot?.landed });
+          }
+          const before = seen.filter((f) => f.ms < launch);
+          if (ss) expect(before.length, label).toBeGreaterThan(40);
+          for (const f of before) {
+            expect(f, label).toMatchObject({ muzzles: 0, recoil: 0, squashX: 1, squashY: 1 });
+            expect(f.expression, label).not.toBe('shout');
+          }
+          const after = seen.filter((f) => f.ms >= launch);
+          // The release, on the frame the first projectile launches.
+          expect(after[0], label).toMatchObject({ muzzles: 1, expression: 'shout', squashX: 1.08, squashY: 0.92 });
+          expect(muzzle.mock.calls[0]![5], label).toBe(ss);
+          // The unit slides back up to 3 units and is home again by the end.
+          const home = seen.at(-1)!.x;
+          const slid = after.filter((q) => q.ms - launch <= 340).map((q) => Math.abs(q.x - home));
+          expect(Math.max(...slid), label).toBeGreaterThan(1);
+          expect(Math.max(...slid), label).toBeLessThanOrEqual(3 + 1e-9);
+          for (const f of after.filter((q) => q.ms - launch < 250)) expect(f.expression, label).toBe('shout');
+          expect(Math.max(...after.filter((q) => q.ms - launch <= 360).map((q) => q.recoil)), label).toBeGreaterThan(10);
+          for (const f of after.filter((q) => q.ms - launch >= 400)) {
+            expect(f.expression, label).not.toBe('shout');
+            expect(f, label).toMatchObject({ recoil: 0, squashX: 1, squashY: 1 });
+          }
+          expect(muzzle, label).toHaveBeenCalledTimes(1);
+          // The camera eases out to 0.9× while the shot flies.
+          const flying = seen.filter((f) => f.ms - launch >= 400 && !f.landed);
+          if (flying.length) expect(flying.at(-1)!.push, label).toBeLessThan(0.95);
+        }
+      }
+    });
+
+    test('joining a shot after its launch skips the release', () => {
+      const muzzle = vi.spyOn(BattleFx.prototype, 'muzzle');
+      const poses = watchPoses();
+      const { scene, fire } = setup();
+      const { msg } = fire(70);
+      const t0 = performance.now();
+      scene.tick(t0);
+      // Joined 400 ms into the shot (the clock eases 10% toward an older sample).
+      scene.onShot({ ...msg, serverNow: Date.now() - 400 / 0.9 });
+      poses.length = 0;
+      scene.tick(t0 + 10);
+      expect(muzzle).not.toHaveBeenCalled();
+      const shooter = poses.find((p) => p.coat === coatOf(msg.catId))!;
+      expect(shooter).toMatchObject({ recoil: 0, squashX: 1, squashY: 1 });
+      expect(shooter.expression).not.toBe('shout');
+    });
+
+    test('motion off: no camera kick', () => {
+      const kickPx = (level: 'full' | 'off') => {
+        localStorage.setItem('pawtillery.motion', level);
+        try {
+          const { scene, fire } = setup();
+          const { msg } = fire(70);
+          const t0 = performance.now();
+          scene.tick(t0);
+          scene.onShot(msg);
+          scene.tick(t0 + 10); // the release: no impact yet, so no trauma either
+          const s = inner(scene);
+          const c = cam(scene);
+          const px = Math.hypot(s.renderCam.x - c.x, s.renderCam.y - c.y) * s.renderCam.zoom;
+          for (let r = 20; r <= 300; r += 10) scene.tick(t0 + r);
+          return { px, push: s.push, trauma: s.fx.trauma.value };
+        } finally {
+          localStorage.removeItem('pawtillery.motion');
+        }
+      };
+      const full = kickPx('full');
+      expect(full.trauma).toBe(0);
+      expect(full.px).toBeCloseTo(6, 5);
+      expect(full.push).toBeLessThan(1);
+      const off = kickPx('off');
+      expect(off.px).toBe(0);
+      expect(off.push).toBe(1); // no zoom-out either
     });
   });
 });

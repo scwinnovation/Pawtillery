@@ -23,6 +23,7 @@ import {
 } from '@paw/shared';
 import { art, isBlinking, OUTLINE, rankBadgeCanvas, UNIT_VISUAL_TOP, type Cam, type UnitPose } from '../art';
 import { FAMILY_FX } from '../art/fx/families';
+import { BARREL_W, SHOUT_MS, hullSquashAt, recoilAt, slideAt } from '../art/fx/muzzle';
 import { muteButton } from '../audio/mute-button';
 import { h, toast } from '../dom';
 import { errorText, request } from '../net';
@@ -56,9 +57,6 @@ const FALL_MS = 300;
 const VOID_FALL_MS = 900;
 const DEATH_FADE_MS = 900;
 const HURT_MS = 700;
-const RECOIL_MS = 260;
-/** Barrel kick at the moment of firing, world units. */
-const RECOIL_KICK = 8;
 const HUD_EVERY_MS = 100;
 /** Extra time to let item and forfeit events (all at t = 0) finish animating. */
 const EVENTS_TAIL_MS = 900;
@@ -86,6 +84,9 @@ const BLAST_TINT_FRAMES = 2;
 /** Camera: push-in while holding on the last impact, a gentler zoom and a warm tint in a slow window. */
 const PUSH_IN = 1.08;
 const SLOW_ZOOM = 1.04;
+/** Firing: the camera eases out to 0.9× of its zoom (most of the way in 400 ms) while the shot flies. */
+const FIRE_ZOOM = 0.9;
+const FIRE_ZOOM_RATE = 7.5;
 const WARM_TINT = '#ff9d2e';
 const WARM_ALPHA = 0.06;
 /** Units are drawn while within this many world units of the view sideways (squash and knockback overhang). */
@@ -125,7 +126,8 @@ interface UnitView {
   easeIn: boolean;
   deathAt: number;
   hurtUntil: number;
-  recoilAt: number;
+  /** The release of its last shot (world ms): recoil, squash, slide and shout run from here. */
+  firedAt: number;
   /** A direct hit (world ms) and which way it knocked the unit (visual only). */
   hitAt: number;
   knockDir: 1 | -1;
@@ -154,6 +156,10 @@ interface ShotRun extends Running {
   lastMs: number | null;
   /** Something has landed: the camera may push in once nothing is flying. */
   landed: boolean;
+  /** A Special Shot (its release flash is doubled). */
+  ss: boolean;
+  /** The first projectile has launched (the release played, or was skipped as late). */
+  released: boolean;
 }
 
 const hashSeed = (s: string): number => {
@@ -279,6 +285,7 @@ export class BattleScene implements DragFeedback {
   private readonly renderCam: Camera = { x: 0, y: 0, zoom: 1 };
   private readonly shakeOut = { x: 0, y: 0, rot: 0 };
   private readonly react: HitReaction = { squashX: 1, squashY: 1, knock: 0 };
+  private readonly squash: [number, number] = [1, 1];
   private readonly view = { left: 0, top: 0, right: 0, bottom: 0 };
   /** The surface at x below height y, for debris bounces. */
   private readonly groundY = (x: number, y: number): number | null => this.mirror.terrain.surfaceBelow(x, y);
@@ -319,7 +326,7 @@ export class BattleScene implements DragFeedback {
         cat, seed: hashSeed(cat.id), x: cat.x, y: cat.y, hp: cat.hp, alive: cat.alive,
         angle: cat.angle, angleTarget: cat.angle, facing: cat.facing,
         fromX: cat.x, fromY: cat.y, toX: cat.x, toY: cat.y, moveStart: 0, moveDur: 0, easeIn: false,
-        deathAt: cat.alive ? -1 : -Infinity, hurtUntil: 0, recoilAt: -Infinity, hitAt: -Infinity, knockDir: 1, dizzyUntil: 0,
+        deathAt: cat.alive ? -1 : -Infinity, hurtUntil: 0, firedAt: -Infinity, hitAt: -Infinity, knockDir: 1, dizzyUntil: 0,
         tintFrames: 0, plateW: 0, nameW: -1, awayW: -1, badge: null, badgeKey: '',
       };
       this.byId.set(cat.id, u);
@@ -409,10 +416,7 @@ export class BattleScene implements DragFeedback {
     this.mirror.onShot(msg);
     if (msg.catId === this.meId) this.lastPower = msg.power;
     const u = this.byId.get(msg.catId);
-    if (u) {
-      u.angle = u.angleTarget = msg.angle;
-      u.recoilAt = this.fxNow;
-    }
+    if (u) u.angle = u.angleTarget = msg.angle;
     // Synced to the server clock, so every window shows the same moment of the shot. A late
     // joiner starts level with real time: the bends behind it are not replayed.
     const elapsed = Math.max(0, this.clock.now() - msg.serverNow);
@@ -420,6 +424,7 @@ export class BattleScene implements DragFeedback {
     this.shot = {
       pb: new Playback(msg.events, msg.durationMs), start: now - elapsed, warp: new TimeWarp(ahead, msg.durationMs), impacts,
       slow: ahead.find((b): b is Extract<Bend, { kind: 'slow' }> => b.kind === 'slow') ?? null, lastMs: null, landed: false,
+      ss: msg.slot === 'ss', released: false,
     };
     for (const vehicle of new Set(impacts.map((i) => i.vehicle))) FAMILY_FX[vehicle].onShotStart?.(this.fx, impacts, this.fxNow);
     this.shooterId = msg.catId;
@@ -572,7 +577,15 @@ export class BattleScene implements DragFeedback {
     this.fx.update(this.fxNow, gapMs, this.groundY);
     if (shot) {
       const f = shot.pb.at(ms);
-      for (const e of f.newlyFired) this.play(e, ms - e.t <= LATE_SOUND_MS);
+      for (const e of f.newlyFired) {
+        const live = ms - e.t <= LATE_SOUND_MS;
+        // The release is the first launch, on every client (an SS's comes after its cut-in).
+        if (e.type === 'projectile' && !shot.released) {
+          shot.released = true;
+          if (live) this.release(shot, ms - e.t);
+        }
+        this.play(e, live);
+      }
       this.shotFrame = f;
       this.shotMs = ms;
       if (shot.pb.done(ms)) this.endShot();
@@ -698,6 +711,19 @@ export class BattleScene implements DragFeedback {
         if (this.shot) this.shot.landed = true;
         break;
     }
+  }
+
+  /**
+   * The shooter fires, `lateMs` of presentation time ago: the muzzle flash at the barrel tip, and
+   * the unit's recoil, squash, slide and shout (from `firedAt`, see the pose in `draw`).
+   */
+  private release(shot: ShotRun, lateMs: number): void {
+    const u = this.shooterId ? this.byId.get(this.shooterId) : undefined;
+    if (!u) return;
+    u.firedAt = this.fxNow - lateMs;
+    const tip = barrelTip(u, u.angle);
+    const a = (u.angle * Math.PI) / 180;
+    this.fx.muzzle(tip.x, tip.y, Math.atan2(-Math.sin(a), Math.cos(a) * u.facing), BARREL_W, u.firedAt, shot.ss);
   }
 
   /** The planned impact for an explosion or strike event (matched by t, x and y). */
@@ -1004,9 +1030,10 @@ export class BattleScene implements DragFeedback {
   }
 
   /**
-   * The render-only look of the shot: once something has landed and nothing flies, the camera
-   * holds on it pushing in to ×1.08; in the slow-motion window it eases ×1.04 and warms the world.
-   * Both ease back once the shot ends (fastForward drops them at once).
+   * The render-only look of the shot: once fired it eases out to ×0.9; once something has landed
+   * and nothing flies, the camera holds on it pushing in to ×1.08; in the slow-motion window it
+   * eases ×1.04 and warms the world. All ease back once the shot ends (fastForward drops them at
+   * once). The motion setting's `pushIn` switches the zoom-out and the push-in.
    */
   private updateLook(dt: number): void {
     const look = MOTION[this.motion];
@@ -1018,8 +1045,10 @@ export class BattleScene implements DragFeedback {
     } else if (shot?.slow && look.slowLook && this.shotMs >= shot.slow.from && this.shotMs < shot.slow.to) {
       push = SLOW_ZOOM;
       warm = 1;
+    } else if (shot?.released && look.pushIn) {
+      push = FIRE_ZOOM;
     }
-    this.push += (push - this.push) * (1 - Math.exp(-5 * dt));
+    this.push += (push - this.push) * (1 - Math.exp(-(push === FIRE_ZOOM ? FIRE_ZOOM_RATE : 5) * dt));
     this.warm += (warm - this.warm) * (1 - Math.exp(-8 * dt));
   }
 
@@ -1048,6 +1077,7 @@ export class BattleScene implements DragFeedback {
     const look = MOTION[this.motion];
     const so = this.shakeOut;
     this.fx.trauma.offset(t, look.shake * (isPhoneView(w, hgt) ? PHONE_SHAKE : 1), look.roll, so);
+    this.fx.addKick(so);
     const rc = this.renderCam;
     rc.zoom = z;
     rc.x = this.cam.x + so.x / z;
@@ -1073,7 +1103,11 @@ export class BattleScene implements DragFeedback {
 
     const pose = this.pose;
     const react = this.react;
+    const squash = this.squash;
     const wnow = this.fxNow;
+    const me = this.mine();
+    const charging = this.controls.charging;
+    const charge = charging ? clamp01(this.controls.power / 100) : 0;
     for (const u of this.units) {
       const tint = u.tintFrames > 0 ? BLAST_TINT : 0;
       if (u.tintFrames > 0) u.tintFrames--;
@@ -1081,16 +1115,22 @@ export class BattleScene implements DragFeedback {
       if (alpha <= 0) continue;
       if (u.x + UNIT_CULL_X < left || u.x - UNIT_CULL_X > right || u.y + 10 < top || u.y + UNIT_VISUAL_TOP * 1.2 > bottom) continue;
       hitReaction(wnow - u.hitAt, react);
-      pose.x = u.x + react.knock * u.knockDir;
+      const fired = wnow - u.firedAt;
+      hullSquashAt(fired, squash);
+      // Charging is mine alone (the others see only the release).
+      const focus = charging && u === me;
+      pose.x = u.x + react.knock * u.knockDir - slideAt(fired) * u.facing;
       pose.y = u.y;
       pose.facing = u.facing;
       pose.angle = u.angle;
-      pose.recoil = RECOIL_KICK * clamp01(1 - (wnow - u.recoilAt) / RECOIL_MS);
+      pose.recoil = recoilAt(fired);
       pose.t = wt + u.seed;
       pose.blink = isBlinking(wt, u.seed);
-      pose.expression = wnow < u.dizzyUntil ? 'dizzy' : wnow < u.hurtUntil ? 'hurt' : 'idle';
-      pose.squashX = react.squashX;
-      pose.squashY = react.squashY;
+      pose.expression = wnow < u.dizzyUntil ? 'dizzy' : wnow < u.hurtUntil ? 'hurt'
+        : fired >= 0 && fired < SHOUT_MS ? 'shout' : focus ? 'focus' : 'idle';
+      pose.squashX = react.squashX * squash[0];
+      pose.squashY = react.squashY * squash[1];
+      pose.charge = focus ? charge : 0;
       pose.tint = tint;
       g.globalAlpha = alpha;
       art.drawUnit(g, u.cat.vehicle, u.cat.look, pose);

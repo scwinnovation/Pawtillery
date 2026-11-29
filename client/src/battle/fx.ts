@@ -1,13 +1,13 @@
 /**
- * The battle's effects: blasts, flashes, particles, strikes, damage numbers, comic lettering and
- * the trauma behind the screen shake. The scene feeds it impacts and draws it in two passes:
- * `drawWorld` (camera transform applied) and `drawScreen` (CSS px).
+ * The battle's effects: blasts, flashes, particles, strikes, damage numbers, comic lettering, muzzle
+ * flashes, and the trauma and firing kick behind the screen shake. The scene feeds it impacts and
+ * draws it in two passes: `drawWorld` (camera transform applied) and `drawScreen` (CSS px).
  *
  * Two clocks:
- * - The world clock (`now` in `impact`, `dust`, `strike`, `update`) is the scene's
+ * - The world clock (`now` in `impact`, `dust`, `strike`, `muzzle`, `update`) is the scene's
  *   presentation-paced time: it stands still during a hit-stop, so blasts and particles hold too.
  * - A real clock, kept here from `update`'s `dtMs`, runs the screen flash, the lettering, the
- *   damage numbers and the trauma decay.
+ *   damage numbers, the trauma decay and the firing camera kick.
  *
  * Everything is pooled: nothing is allocated per frame.
  */
@@ -17,6 +17,7 @@ import { BLAST_MS, drawBlast, drawFlashDisc, drawScreenFlash, screenFlashAlpha, 
 import { easeOutElastic, easeOutQuad } from '../art/fx/ease';
 import { FAMILY_FX } from '../art/fx/families';
 import { LETTER_MS, LETTER_PEAK, WORDS, drawLettering, letterHalfH, letterHalfW } from '../art/fx/lettering';
+import { CAM_KICK_PX, MUZZLE_MS, camKickAt, drawMuzzleFlash } from '../art/fx/muzzle';
 import { Particles } from '../art/fx/particles';
 import type { Camera } from './camera';
 import type { Impact } from './impact-plan';
@@ -48,6 +49,12 @@ const PEBBLE_COLOR = '#7a5230';
 const MAX_BLASTS = 16;
 const MAX_STRIKES = 4;
 const MAX_NUMBERS = 16;
+const MAX_MUZZLES = 4;
+/** Muzzle smoke: 3–5 puffs living 450 ms, drifting out along the barrel. */
+const MUZZLE_SMOKE_MS = 450;
+const MUZZLE_SMOKE_SPEED = 90;
+/** A Special Shot's muzzle flash is this much bigger. */
+const SS_FLASH = 2;
 
 export type NumberKind = 'damage' | 'direct' | 'heal';
 
@@ -108,6 +115,7 @@ export function hitReaction(ageMs: number, out: HitReaction): HitReaction {
 
 interface BlastFx { live: boolean; x: number; y: number; r: number; start: number; style: BlastStyle }
 interface StrikeFx { live: boolean; x: number; fromY: number; toY: number; start: number }
+interface MuzzleFx { live: boolean; x: number; y: number; dir: number; w: number; scale: number; start: number }
 interface NumberFx {
   live: boolean; x: number; y: number; text: string; color: string; px: number; font: string; tag: string | null; start: number;
 }
@@ -137,6 +145,11 @@ export class BattleFx {
   private flashAt = -Infinity;
   private readonly blasts: BlastFx[] = [];
   private readonly strikes: StrikeFx[] = [];
+  private readonly muzzles: MuzzleFx[] = [];
+  /** The firing camera kick: when (real clock) and its direction (unit vector, world/screen axes). */
+  private kickAt = -Infinity;
+  private kickX = 0;
+  private kickY = 0;
   private readonly numbers: NumberFx[] = [];
   private readonly letter = { live: false, text: '', x: 0, y: 0, start: 0 };
 
@@ -211,6 +224,51 @@ export class BattleFx {
     s.start = now;
   }
 
+  /**
+   * A shot leaves the barrel tip (x, y) along `dirRad` (world, y down) at world time `now`: the
+   * muzzle flash star and shock ring (2× for a Special Shot), 3–5 smoke puffs over 450 ms, and a
+   * 6 px camera kick (none when the motion setting turns shake off). `barrelW` sizes the flash.
+   */
+  muzzle(x: number, y: number, dirRad: number, barrelW: number, now: number, ss: boolean): void {
+    const m = acquire(this.muzzles, MAX_MUZZLES, () => ({ live: false, x: 0, y: 0, dir: 0, w: 0, scale: 1, start: 0 }));
+    m.live = true;
+    m.x = x;
+    m.y = y;
+    m.dir = dirRad;
+    m.w = barrelW;
+    m.scale = ss ? SS_FLASH : 1;
+    m.start = now;
+    const rand = this.rand;
+    const cos = Math.cos(dirRad);
+    const sin = Math.sin(dirRad);
+    const n = 3 + Math.min(2, Math.floor(rand() * 3));
+    for (let i = 0; i < n; i++) {
+      const v = MUZZLE_SMOKE_SPEED * (0.4 + 0.6 * rand());
+      const side = (rand() * 2 - 1) * 30;
+      this.particles.spawn({
+        kind: 'puff', x: x + cos * barrelW * 0.3, y: y + sin * barrelW * 0.3,
+        vx: cos * v - sin * side, vy: sin * v + cos * side - 20, lifeMs: MUZZLE_SMOKE_MS,
+        size: 12, color: WISP_COLOR, drag: 3, grow: 0.9, fadeFrom: 0.3,
+      });
+    }
+    if (this.motion().shake > 0) {
+      this.kickAt = this.real;
+      this.kickX = cos;
+      this.kickY = sin;
+    }
+  }
+
+  /**
+   * Adds the firing camera kick (screen px) to `out`, the camera's offset: the view jolts 6 px
+   * along the barrel, so the picture recoils against it, decaying over 150 ms.
+   */
+  addKick(out: { x: number; y: number }): void {
+    const k = CAM_KICK_PX * camKickAt(this.real - this.kickAt);
+    if (k === 0) return;
+    out.x += this.kickX * k;
+    out.y += this.kickY * k;
+  }
+
   /** A damage or heal number rising from (x, y), the top of the unit (world units). */
   number(x: number, y: number, amount: number, kind: NumberKind, _now: number): void {
     const style = numberStyle(amount, kind);
@@ -241,11 +299,12 @@ export class BattleFx {
     this.trauma.update(realDt / 1000);
     for (const b of this.blasts) if (b.live && !(now - b.start < BLAST_MS)) b.live = false;
     for (const s of this.strikes) if (s.live && !(now - s.start < STRIKE_MS)) s.live = false;
+    for (const m of this.muzzles) if (m.live && !(now - m.start < MUZZLE_MS)) m.live = false;
     for (const n of this.numbers) if (n.live && this.real - n.start >= NUMBER_MS) n.live = false;
     if (this.letter.live && this.real - this.letter.start >= LETTER_MS) this.letter.live = false;
   }
 
-  /** World pass: blasts, strike beams, particles, then frame-0 flash discs. Culled to `view`. */
+  /** World pass: blasts, strike beams, particles, muzzle flashes, then frame-0 flash discs. Culled to `view`. */
   drawWorld(ctx: Ctx, view: { left: number; top: number; right: number; bottom: number }, allowAdditive: boolean): void {
     const now = this.world;
     for (const b of this.blasts) {
@@ -257,6 +316,10 @@ export class BattleFx {
       art.drawStrike(ctx, s.x, s.fromY, s.toY, (now - s.start) / STRIKE_MS);
     }
     this.particles.draw(ctx, allowAdditive);
+    for (const m of this.muzzles) {
+      if (!m.live || outside(view, m.x, m.y, m.w * 4 * m.scale)) continue;
+      drawMuzzleFlash(ctx, m.x, m.y, m.dir, m.w, now - m.start, m.scale);
+    }
     for (const b of this.blasts) {
       if (!b.live || now - b.start >= FLASH_DISC_MS || outside(view, b.x, b.y, b.r * 1.2)) continue;
       drawFlashDisc(ctx, b.x, b.y, b.r, now - b.start);
@@ -303,9 +366,13 @@ export class BattleFx {
     drawScreenFlash(ctx, w, h, this.real - this.flashAt, this.motion().flash);
   }
 
-  /** Drops what must not outlive a skipped shot: the screen flash and the lettering. World particles may finish. */
+  /**
+   * Drops what must not outlive a skipped shot: the screen flash, the lettering and the camera
+   * kick. World effects (particles, blasts, muzzle flashes) may finish.
+   */
   clearTransient(): void {
     this.flashAt = -Infinity;
+    this.kickAt = -Infinity;
     this.letter.live = false;
   }
 

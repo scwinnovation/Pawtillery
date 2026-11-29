@@ -36,9 +36,12 @@ export const UNIT_VISUAL_TOP = Math.floor(
   (Math.min(...Object.values(VEHICLE_ART).map((v) => v.seat.y)) + EAR_TIP_Y - HEAD_BOB) * RIG_SCALE,
 );
 
-/** Charge: barrel vibration amplitude (rig units at charge 1) and frequency. */
+/**
+ * Charge: barrel vibration amplitude (rig units at charge 1) and frequency. 27 Hz, not 30: 30 Hz is
+ * half a cycle per 60 fps frame, so at some phases the barrel barely moves.
+ */
 const CHARGE_SHAKE = 1.5;
-const CHARGE_HZ = 30;
+const CHARGE_HZ = 27;
 /** Charge: muzzle glow radius at charge 1, world units. */
 const GLOW_R = 10;
 

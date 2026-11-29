@@ -24,7 +24,7 @@ export interface UnitPose {
   facing: 1 | -1;
   /** Degrees above horizontal, in the facing direction. */
   angle: number;
-  /** World units the barrel is pushed back along its axis (0–14). */
+  /** World units the barrel is pushed back along its axis (0–14; a little below 0 as the elastic return overshoots). */
   recoil: number;
   /** Seconds, drives idle animation. */
   t: number;
@@ -33,7 +33,7 @@ export interface UnitPose {
   /** Unit scale about the feet, 1 = none (e.g. 1.08 / 0.92 on firing). */
   squashX: number;
   squashY: number;
-  /** 0..1: the barrel vibrates (1.5 rig units × charge at 30 Hz) and the muzzle glows (radius 10 × charge). */
+  /** 0..1: the barrel vibrates (1.5 rig units × charge at 27 Hz) and the muzzle glows (radius 10 × charge). */
   charge: number;
   /** 0..1: white overlay on the whole unit (blast flash). */
   tint: number;

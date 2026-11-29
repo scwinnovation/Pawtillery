@@ -190,16 +190,17 @@ describe('unit pose: expressions, recoil, squash, charge, tint', () => {
     expect(scales(plain.log)).toBe(scales(log) - 1);
   });
 
-  test('charge vibrates the barrel at 30 Hz, deterministically from t', () => {
+  test('charge vibrates the barrel at 27 Hz, deterministically from t', () => {
     const barrelYs = (charge: number, t: number) => {
       const { ctx, log } = mockContext();
       art.drawUnit(ctx, 'box-tank', look, pose({ charge, t }));
       return log.filter((e) => e.name === 'translate' && e.args[0] === 0).map((e) => e.args[1]);
     };
-    // A quarter period of 30 Hz is the peak: 1.5 rig units × charge.
-    const peak = barrelYs(1, 1 / 120);
+    // A quarter period of 27 Hz is the peak: 1.5 rig units × charge. (Not 30 Hz: that is half a
+    // cycle per 60 fps frame, so some phases barely move.)
+    const peak = barrelYs(1, 1 / 108);
     expect(peak.some((y) => Math.abs(Math.abs(y as number) - 1.5) < 1e-9)).toBe(true);
-    const half = barrelYs(0.5, 1 / 120);
+    const half = barrelYs(0.5, 1 / 108);
     expect(half.some((y) => Math.abs(Math.abs(y as number) - 0.75) < 1e-9)).toBe(true);
     expect(barrelYs(1, 0.4)).toEqual(barrelYs(1, 0.4));
   });
