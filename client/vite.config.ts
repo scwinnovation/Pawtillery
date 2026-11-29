@@ -19,11 +19,13 @@ export default defineConfig(({ mode }) => ({
     outDir: 'dist',
     emptyOutDir: true,
     rollupOptions: {
-      // art.html is the dev-only art kit gallery: `vite dev` serves it at /art.html, and only a
-      // non-production build (`vite build --mode development`) bundles it.
+      // art.html (the art kit gallery) and fx-lab.html (the FX lab) are dev-only: `vite dev` serves
+      // them, and only a non-production build (`vite build --mode development`) bundles them.
       input: {
         main: resolve(__dirname, 'index.html'),
-        ...(mode !== 'production' ? { art: resolve(__dirname, 'art.html') } : {}),
+        ...(mode !== 'production'
+          ? { art: resolve(__dirname, 'art.html'), 'fx-lab': resolve(__dirname, 'fx-lab.html') }
+          : {}),
       },
     },
   },

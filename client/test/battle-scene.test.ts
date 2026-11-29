@@ -1231,6 +1231,52 @@ describe('BattleScene', () => {
       expect(off.px).toBe(0);
       expect(off.push).toBe(1); // no zoom-out either
     });
+
+    describe('shake setting', () => {
+      const silent = () => ({ play: vi.fn(), muted: false, setMuted: vi.fn() }) as unknown as SoundBoard;
+      const menu = (root: HTMLElement) => [...root.querySelector('.hud-menu-slot')!.children].map((el) => el.className);
+      /** The camera kick (screen px) on the release frame of a shot fired now. */
+      const releaseKick = (scene: BattleScene, fire: ReturnType<typeof setup>['fire']) => {
+        const { msg } = fire(70);
+        const t0 = performance.now();
+        scene.tick(t0);
+        scene.onShot(msg);
+        scene.tick(t0 + 10);
+        const s = inner(scene);
+        const c = cam(scene);
+        return Math.hypot((s.renderCam.x - c.x) * s.renderCam.zoom, (s.renderCam.y - c.y) * s.renderCam.zoom);
+      };
+      afterEach(() => localStorage.removeItem('pawtillery.motion'));
+
+      test('the HUD menu has the shake button beside the mute button, with or without sound', () => {
+        const withSound = setup(undefined, 'p1', { sound: silent() });
+        expect(menu(withSound.root)).toEqual([
+          expect.stringContaining('mute-toggle'), expect.stringContaining('motion-toggle'), expect.stringContaining('hud-leave'),
+        ]);
+        expect(withSound.root.querySelector('.motion-toggle')!.className).toContain('btn btn-small btn-plain hud-mute');
+        withSound.scene.dispose();
+        const without = setup(undefined, 'p1');
+        expect(menu(without.root)).toEqual([expect.stringContaining('motion-toggle'), expect.stringContaining('hud-leave')]);
+      });
+
+      test('the button switches the shake live, says what it is, and remembers it', () => {
+        const { scene, fire, root } = setup(undefined, 'other');
+        const btn = root.querySelector<HTMLButtonElement>('.motion-toggle')!;
+        expect(btn.textContent).toBe('Shake: Full');
+        btn.click(); // reduced
+        btn.click(); // off
+        expect(btn.textContent).toBe('Shake: Off');
+        expect(localStorage.getItem('pawtillery.motion')).toBe('off');
+        expect(releaseKick(scene, fire)).toBe(0);
+      });
+
+      test('setMotion changes the look of the next frames at once', () => {
+        const { scene, fire } = setup(undefined, 'other');
+        scene.setMotion('reduced');
+        expect(releaseKick(scene, fire)).toBeCloseTo(1.5, 5);
+        expect(localStorage.getItem('pawtillery.motion')).toBe('reduced');
+      });
+    });
   });
 
   describe('SS cut-in', () => {

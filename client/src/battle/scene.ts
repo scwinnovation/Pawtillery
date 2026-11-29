@@ -43,7 +43,8 @@ import { installKeyboard } from './input-keyboard';
 import { installTouch } from './input-touch';
 import { createMatchChat, type MatchChat } from './match-chat';
 import { MatchMirror } from './mirror';
-import { MOTION, isPhoneView, loadMotion, type MotionLevel } from './motion';
+import { MOTION, isPhoneView, loadMotion, saveMotion, type MotionLevel } from './motion';
+import { motionButton } from './motion-button';
 import { Playback, type PlaybackFrame } from './playback';
 import { PHONE_SHAKE } from './shake';
 import { TerrainLayer } from './terrain-layer';
@@ -350,6 +351,7 @@ export class BattleScene implements DragFeedback {
     root.appendChild(this.el);
     this.hud = new Hud(this.el, this.map.width);
     if (ctx.sound) this.hud.menuSlot.appendChild(muteButton(ctx.sound, 'btn btn-small btn-plain hud-mute'));
+    this.hud.menuSlot.appendChild(motionButton(() => this.motion, (l) => this.setMotion(l), 'btn btn-small btn-plain hud-mute'));
     this.hud.menuSlot.appendChild(this.leaveButton());
     this.chat = createMatchChat(ctx.socket, this.s);
     this.hud.chatSlot.appendChild(this.chat.el);
@@ -509,6 +511,12 @@ export class BattleScene implements DragFeedback {
       u.badge = rank ? rankBadgeCanvas(rank, PLATE_BADGE) : null;
       u.plateW = 0;
     }
+  }
+
+  /** The screen-shake setting (look only, never timing): applies from the next frame and is remembered. */
+  setMotion(level: MotionLevel): void {
+    this.motion = level;
+    saveMotion(level);
   }
 
   dispose(): void {

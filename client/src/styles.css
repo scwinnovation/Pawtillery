@@ -1400,6 +1400,18 @@ select {
   padding: 0 12px;
 }
 
+/* The shake setting, beside the mute button. On short (phone) screens it folds to two small lines,
+   so the top-right corner stays clear of the turn timer and the minimap. */
+@media (max-height: 520px) {
+  .hud .motion-toggle {
+    width: 60px;
+    padding: 0 4px;
+    font-size: 0.68rem;
+    line-height: 1.05;
+    white-space: normal;
+  }
+}
+
 .hud-minimap {
   position: relative;
   width: 100%;
