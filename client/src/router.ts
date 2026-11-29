@@ -1,6 +1,6 @@
 import type {
   AccountSummary, CatLook, LobbyStateMessage, MatchRewardsMessage, MatchSnapshotMessage, PlayerProfile, RoomState,
-} from '@paw/shared';
+} from '@game/shared';
 import type { SoundBoard } from './audio/sfx';
 import type { GameSocket, RequestResult } from './net';
 

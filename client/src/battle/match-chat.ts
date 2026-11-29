@@ -7,7 +7,7 @@
  * and Send lets it go. While the input has focus the battle keyboard controller ignores every key, so Space and
  * the arrows typed here never move the cat.
  */
-import type { ChatMessage, ErrorCode } from '@paw/shared';
+import type { ChatMessage, ErrorCode } from '@game/shared';
 import { h } from '../dom';
 import { errorText, request, type GameSocket } from '../net';
 import type { Scope } from '../scope';

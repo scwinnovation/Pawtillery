@@ -7,7 +7,7 @@ import {
   type HistoryRow,
   type ProfileView,
   type VehicleId,
-} from '@paw/shared';
+} from '@game/shared';
 import { rankBadgeLabel } from '../art';
 import { catPortrait } from '../cat-portrait';
 import { h, openModal, replaceChildren } from '../dom';

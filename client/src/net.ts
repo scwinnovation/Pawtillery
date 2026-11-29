@@ -6,7 +6,7 @@ import {
   type ClientToServer,
   type ErrorCode,
   type ServerToClient,
-} from '@paw/shared';
+} from '@game/shared';
 
 export type GameSocket = Socket<ServerToClient, ClientToServer>;
 
@@ -93,8 +93,8 @@ export function errorText(code: ErrorCode | 'timeout'): string {
 
 // ---- localStorage ----
 
-const TOKEN_KEY = 'pawtillery.token';
-const PROFILE_KEY = 'pawtillery.profile';
+const TOKEN_KEY = 'game.token';
+const PROFILE_KEY = 'game.profile';
 
 export interface SavedProfile { nickname: string; look: CatLook }
 

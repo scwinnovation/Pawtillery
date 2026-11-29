@@ -8,7 +8,7 @@
  * The turn ending (seen on a move or the release) cancels it. The scene owns one, shared by every
  * input type, so at most one direct drag is live at a time.
  */
-import type { Vec2 } from '@paw/shared';
+import type { Vec2 } from '@game/shared';
 import type { InputSink } from './controls';
 import { BAR_CANCEL_POWER, LiftOffSampler, PULL_GRAB_PX, pullToShot, type ShotAim } from './pull';
 

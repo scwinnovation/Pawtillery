@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { E2E_MAP, matchGold, type AccountSummary } from '@paw/shared';
+import { E2E_MAP, matchGold, type AccountSummary } from '@game/shared';
 import { playToTheEnd, type Player } from './helpers';
 
 /**
@@ -51,8 +51,8 @@ class ServerProcess {
       cwd: ROOT,
       env: {
         ...process.env,
-        PAW_E2E: '1',
-        PAW_DEV_AUTH: '1',
+        GAME_E2E: '1',
+        GAME_DEV_AUTH: '1',
         NODE_ENV: 'development',
         PORT: String(this.port),
         DATA_DIR: this.dataDir,
@@ -98,7 +98,7 @@ let server: ServerProcess;
 let dataDir: string;
 
 test.beforeAll(async () => {
-  dataDir = mkdtempSync(join(tmpdir(), 'pawtillery-ranked-'));
+  dataDir = mkdtempSync(join(tmpdir(), 'game-ranked-'));
   server = new ServerProcess(await freePort(), dataDir);
   await server.start();
 });

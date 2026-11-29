@@ -1,4 +1,4 @@
-import { RANK_TIERS, type CatLook, type MatchResult, type MatchRewardsMessage, type RankBadge, type TeamId } from '@paw/shared';
+import { RANK_TIERS, type CatLook, type MatchResult, type MatchRewardsMessage, type RankBadge, type TeamId } from '@game/shared';
 import { rankBadgeLabel } from '../art';
 import { catPortrait } from '../cat-portrait';
 import { h, replaceChildren, toast } from '../dom';

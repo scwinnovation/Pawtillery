@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'vitest';
-import type { ChatMessage, LobbyStateMessage, RoomState, WelcomeMessage } from '@paw/shared';
+import type { ChatMessage, LobbyStateMessage, RoomState, WelcomeMessage } from '@game/shared';
 import { closeAllClients, connectClient, connectRaw, startTestServer, TEST_LOOK, type TestServer } from './helpers';
 
 let server: TestServer | null = null;

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import type { AckResult, LobbyStateMessage, PlayerProfile, WelcomeMessage } from '@paw/shared';
+import type { AckResult, LobbyStateMessage, PlayerProfile, WelcomeMessage } from '@game/shared';
 import { closeAllClients, connectClient, connectRaw, startTestServer, type TestServer } from './helpers';
 import { DEFAULT_MAX_MATCHES, type GameSocket } from '../src/app';
 

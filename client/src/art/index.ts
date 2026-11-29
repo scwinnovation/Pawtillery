@@ -1,8 +1,8 @@
 /**
- * Pawtillery's art kit: everything the game shows is drawn here in Canvas 2D. Game code draws only
+ * The art kit: everything the game shows is drawn here in Canvas 2D. Game code draws only
  * through `art`, so the look can later be swapped for sprite sheets without touching game logic.
  */
-import type { CatLook, MapTheme, RankBadge, VehicleId, WeaponId } from '@paw/shared';
+import type { CatLook, MapTheme, RankBadge, VehicleId, WeaponId } from '@game/shared';
 import { BASE_BLAST, drawBlast, type BlastStyle } from './fx/blast';
 import { drawLettering } from './fx/lettering';
 import { COAT_COLORS, SCARF_COLORS } from './palette';

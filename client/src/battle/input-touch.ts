@@ -12,7 +12,7 @@
  * buttons the HUD rebuilds (the item bar) need no rewiring. Mouse pointers on the battlefield
  * belong to the keyboard controller (wheel zoom, drag pan, slingshot pull).
  */
-import type { ShotSlot, Vec2 } from '@paw/shared';
+import type { ShotSlot, Vec2 } from '@game/shared';
 import { HANDLE_GRAB_PX, angleFromDrag } from './aim';
 import type { InputSink } from './controls';
 import type { AimScreen, DirectDrag } from './drag';

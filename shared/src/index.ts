@@ -1,3 +1,4 @@
+export * from './brand';
 export * from './math';
 export * from './rng';
 export * from './terrain';

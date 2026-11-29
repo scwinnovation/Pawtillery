@@ -4,7 +4,7 @@ import {
   type ChatMessage, type MatchEventsMessage, type MatchItemMessage, type MatchResult, type MatchShotMessage,
   type MatchSnapshotMessage, type MatchStartMessage, type MatchTurnMessage, type MatchWalkMessage,
   type RoomState, type TerrainChange, type WelcomeMessage,
-} from '@paw/shared';
+} from '@game/shared';
 import type { Timing } from '../src/app';
 import {
   TEST_LOOK, closeAllClients, connectClient, connectRaw, startTestServer,

@@ -9,7 +9,7 @@ import {
   type ProfileView,
   type RoomState,
   type WelcomeMessage,
-} from '@paw/shared';
+} from '@game/shared';
 import type { GameServerOptions } from '../src/app';
 import { emptyStats, type AccountRow } from '../src/db/store';
 import { PENDING_TTL_MS, SESSION_TTL_MS } from '../src/auth/router';

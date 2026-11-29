@@ -1,5 +1,5 @@
 /** Projectiles, one recognisable look per weapon. World units, centred on the shot position. */
-import type { WeaponId } from '@paw/shared';
+import type { WeaponId } from '@game/shared';
 import { C, OUTLINE } from './palette';
 import { circle, ellipse, line, paint, path, roundRect, withAlpha } from './draw';
 

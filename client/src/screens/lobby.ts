@@ -1,4 +1,4 @@
-import type { AccountSummary, CatLook, RoomSummary } from '@paw/shared';
+import { GAME_NAME, type AccountSummary, type CatLook, type RoomSummary } from '@game/shared';
 import { enabledProviders } from '../account';
 import { muteButton } from '../audio/mute-button';
 import { catPortrait } from '../cat-portrait';
@@ -264,7 +264,7 @@ export function lobbyScreen(): Screen {
 
       root.appendChild(h('main', { class: 'screen lobby-screen' },
         h('header', { class: 'topbar' },
-          h('h1', { class: 'logo small' }, 'Pawtillery'),
+          h('h1', { class: 'logo small' }, GAME_NAME),
           online,
           meArea,
           ctx.sound ? muteButton(ctx.sound) : null),

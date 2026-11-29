@@ -1,5 +1,5 @@
 # Pawtillery: one Node process serving the built client and the game server on $PORT (default 3000).
-# Accounts live in SQLite at $DATA_DIR/pawtillery.db, on the /app/data volume.
+# Accounts live in SQLite at $DATA_DIR/game.db, on the /app/data volume.
 # Unverified: Docker was not available where this was written.
 
 # Both stages run the same image: node_modules (with better-sqlite3's native addon) moves from

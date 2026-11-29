@@ -2,7 +2,7 @@
  * The server's clock as seen from here. Turn `startsAt`/`deadline` are server-absolute ms; every
  * message stamped with `serverNow` refines the offset to local time.
  */
-import type { TurnInfo } from '@paw/shared';
+import type { TurnInfo } from '@game/shared';
 
 export class ServerClock {
   private offset: number | null = null;

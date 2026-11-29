@@ -1,5 +1,5 @@
 {
-  "name": "@paw/client",
+  "name": "@game/client",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -9,7 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@paw/shared": "*",
+    "@game/shared": "*",
     "socket.io-client": "^4.8.0"
   },
   "devDependencies": {

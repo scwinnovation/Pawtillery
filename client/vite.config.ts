@@ -2,8 +2,8 @@ import { resolve } from 'node:path';
 import { env } from 'node:process';
 import { defineConfig } from 'vite';
 
-/** The game server the dev proxy forwards to (`PAW_SERVER_URL`, to run beside another dev server). */
-const gameServer = env.PAW_SERVER_URL ?? 'http://localhost:3000';
+/** The game server the dev proxy forwards to (`GAME_SERVER_URL`, to run beside another dev server). */
+const gameServer = env.GAME_SERVER_URL ?? 'http://localhost:3000';
 
 export default defineConfig(({ mode }) => ({
   server: {

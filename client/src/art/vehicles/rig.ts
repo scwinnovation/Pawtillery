@@ -4,7 +4,7 @@
  * The barrel pivot and length come from `barrelTip` in shared physics so the drawn barrel tip is
  * exactly where shots leave.
  */
-import { barrelTip } from '@paw/shared';
+import { barrelTip } from '@game/shared';
 import type { Expression } from '../cat';
 
 /** World units per rig unit. A box tank is ~96 rig units wide, ~77 world units. */

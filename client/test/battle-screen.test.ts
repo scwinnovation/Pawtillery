@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
-import { Match, type PlayerProfile, type RoomMember, type RoomState } from '@paw/shared';
+import { Match, type PlayerProfile, type RoomMember, type RoomState } from '@game/shared';
 import type { AppContext, Router, ScreenName } from '../src/router';
 import { BattleScene, END_BEAT_MS } from '../src/battle/scene';
 import { battleScreen } from '../src/screens/battle';

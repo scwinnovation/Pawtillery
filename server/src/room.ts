@@ -15,7 +15,7 @@ import {
   type TeamId,
   type TeamSize,
   type VehicleId,
-} from '@paw/shared';
+} from '@game/shared';
 
 export type RoomResult = { ok: true } | { ok: false; error: ErrorCode };
 const OK: RoomResult = { ok: true };

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { AccountStats, HistoryRow, ProfileView } from '@paw/shared';
+import type { AccountStats, HistoryRow, ProfileView } from '@game/shared';
 import type { AppContext, Router } from '../src/router';
 import { openProfile } from '../src/screens/profile';
 import { account, flush } from './auth-fetch';

@@ -1,5 +1,5 @@
 /** Draws a cat riding its vehicle. Each vehicle is a layered `VehicleArt` in rig units. */
-import type { CatLook, VehicleId } from '@paw/shared';
+import type { CatLook, VehicleId } from '@game/shared';
 import { C, COAT_COLORS, SCARF_COLORS, type CatColors } from '../palette';
 import { EAR_TIP_Y, drawCatBack, drawCatHead, drawCatPaws } from '../cat';
 import { circle, ellipse, TAU, withAlpha } from '../draw';

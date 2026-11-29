@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from 'vitest';
-import type { PlayerProfile, RoomState, WelcomeMessage } from '@paw/shared';
+import type { PlayerProfile, RoomState, WelcomeMessage } from '@game/shared';
 import { createApp } from '../src/app';
 import { loadProfile, loadToken, saveToken } from '../src/net';
 import type { Screen, ScreenName } from '../src/router';

@@ -5,7 +5,7 @@ import {
   type ErrorCode,
   type LobbyStateMessage,
   type PlayerProfile,
-} from '@paw/shared';
+} from '@game/shared';
 import type { Ctx, GameSocket } from './app';
 import { Room, isMapChoice, isTeamSize } from './room';
 

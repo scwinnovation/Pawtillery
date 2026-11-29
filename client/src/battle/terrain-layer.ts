@@ -7,7 +7,7 @@
  * Everything is painted inside each polygon's clip, so the opaque pixels match the rasterized
  * mask (up to anti-aliasing at the edges).
  */
-import type { MapDef, MapPolygon, TerrainChange } from '@paw/shared';
+import type { MapDef, MapPolygon, TerrainChange } from '@game/shared';
 import { OUTLINE, type ArtKit, type TerrainStyle } from '../art';
 import type { Camera } from './camera';
 

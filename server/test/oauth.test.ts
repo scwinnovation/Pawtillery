@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AccountSummary } from '@paw/shared';
+import type { AccountSummary } from '@game/shared';
 import { createGameServer, type GameServerOptions } from '../src/app';
 import type { AccountRow } from '../src/db/store';
 import { sign } from '../src/auth/cookies';
@@ -704,7 +704,7 @@ describe('providersFromEnv', () => {
     expect(providersFromEnv({ GOOGLE_CLIENT_ID: 'id' })).toEqual([]);
     expect(providersFromEnv({ GOOGLE_CLIENT_SECRET: 'secret' })).toEqual([]);
     expect(providersFromEnv({ GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: 'secret' })).toEqual([]);
-    expect(providersFromEnv({ PAW_DEV_AUTH: '1' })).toEqual([]);
+    expect(providersFromEnv({ GAME_DEV_AUTH: '1' })).toEqual([]);
 
     const [google, ...rest] = providersFromEnv({ GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'secret' });
     expect(rest).toEqual([]);

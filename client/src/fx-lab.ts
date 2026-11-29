@@ -14,10 +14,10 @@
  */
 import './styles.css';
 import {
-  E2E_MAP, Match, SS_MAX, VEHICLE_IDS, VEHICLES, WEAPONS, settleCat, simulateShot,
+  E2E_MAP, GAME_NAME, Match, SS_MAX, VEHICLE_IDS, VEHICLES, WEAPONS, settleCat, simulateShot,
   type AckResult, type CatLook, type CatState, type MatchConfig, type MatchShotMessage, type ShotSlot, type TurnInfo,
   type VehicleId,
-} from '@paw/shared';
+} from '@game/shared';
 import { SoundBoard } from './audio/sfx';
 import { powerAt } from './battle/charge';
 import type { BattleControls } from './battle/controls';
@@ -28,6 +28,8 @@ import { TimeWarp } from './battle/time-warp';
 import { h } from './dom';
 import type { GameSocket } from './net';
 import type { AppContext, Router } from './router';
+
+document.title = `${GAME_NAME} FX lab`;
 
 /** Frames are at most this long when time is stepped by hand. */
 const FRAME_MS = 1000 / 60;

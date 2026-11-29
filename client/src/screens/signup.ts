@@ -1,4 +1,4 @@
-import { validateNickname, type CatLook } from '@paw/shared';
+import { GAME_NAME, validateNickname, type CatLook } from '@game/shared';
 import { h } from '../dom';
 import { DEFAULT_LOOK, lookPicker } from '../look-picker';
 import { errorText, loadProfile } from '../net';
@@ -82,7 +82,7 @@ export function signupScreen(): Screen {
       root.appendChild(h('main', { class: 'screen nickname-screen signup-screen' },
         h('form', { class: 'panel nickname-card signup-card', novalidate: true, on: { submit: (e) => void submit(e) } },
           h('div', { class: 'nickname-hero' },
-            h('h1', { class: 'logo' }, 'Pawtillery'),
+            h('h1', { class: 'logo' }, GAME_NAME),
             preview,
             h('p', { class: 'tagline' }, `Signed in${via}. One last step!`)),
           h('div', { class: 'nickname-form' },

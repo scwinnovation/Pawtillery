@@ -11,7 +11,7 @@
  *
  * Everything is pooled: nothing is allocated per frame.
  */
-import { WEAPONS } from '@paw/shared';
+import { WEAPONS } from '@game/shared';
 import { art, OUTLINE } from '../art';
 import { BLAST_MS, drawBlast, drawFlashDisc, drawScreenFlash, screenFlashAlpha, type BlastStyle } from '../art/fx/blast';
 import { easeOutElastic, easeOutQuad } from '../art/fx/ease';

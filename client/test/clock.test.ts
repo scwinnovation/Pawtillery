@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import type { TurnInfo } from '@paw/shared';
+import type { TurnInfo } from '@game/shared';
 import { ServerClock, secondsLeft } from '../src/battle/clock';
 
 const turn = (startsAt: number, deadline: number): TurnInfo => ({

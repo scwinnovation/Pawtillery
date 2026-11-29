@@ -1,9 +1,9 @@
 /**
  * Comic lettering: a word on an inked starburst, shown on SS impacts and direct hits. Screen
  * space (CSS px). It pops in 0.4 → 1.25 → 1.0 over LETTER_IN_MS, holds, then fades out.
- * The words are Pawtillery's own, one list per vehicle family.
+ * The words are the game's own, one list per vehicle family.
  */
-import type { VehicleId } from '@paw/shared';
+import type { VehicleId } from '@game/shared';
 import { OUTLINE } from '../palette';
 import { TAU } from '../draw';
 import { easeOutQuad } from './ease';

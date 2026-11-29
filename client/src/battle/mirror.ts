@@ -12,7 +12,7 @@ import {
   type CatState, type ItemId, type MapId, type MatchAngleMessage, type MatchEventsMessage, type MatchItemMessage,
   type MatchResult, type MatchSelectShotMessage, type MatchShotMessage, type MatchSnapshot, type MatchWalkMessage,
   type ShotEvent, type ShotSlot, type Terrain, type TurnInfo,
-} from '@paw/shared';
+} from '@game/shared';
 
 export class MatchMirror {
   readonly mapId: MapId;

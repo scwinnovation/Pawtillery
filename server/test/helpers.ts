@@ -1,5 +1,5 @@
 import { io, type Socket } from 'socket.io-client';
-import type { AckResult, ClientToServer, ServerToClient, WelcomeMessage, CatLook } from '@paw/shared';
+import type { AckResult, ClientToServer, ServerToClient, WelcomeMessage, CatLook } from '@game/shared';
 import { createGameServer, type GameServer, type GameServerOptions } from '../src/app';
 import type { Timing } from '../src/app';
 

@@ -1,4 +1,4 @@
-import { COATS, SCARVES, type CatLook } from '@paw/shared';
+import { COATS, SCARVES, type CatLook } from '@game/shared';
 import { COAT_LABELS, SCARF_COLORS, catPortrait } from './cat-portrait';
 import { h, replaceChildren } from './dom';
 

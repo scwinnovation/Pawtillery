@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { LeaderboardEntry, LeaderboardView } from '@paw/shared';
+import type { LeaderboardEntry, LeaderboardView } from '@game/shared';
 import type { AppContext, Router } from '../src/router';
 import { openLeaderboard } from '../src/screens/leaderboard';
 import { account, flush } from './auth-fetch';

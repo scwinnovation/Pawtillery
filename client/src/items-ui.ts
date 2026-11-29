@@ -1,4 +1,4 @@
-import type { ItemId } from '@paw/shared';
+import type { ItemId } from '@game/shared';
 
 /** The icon shown for each item, in the room loadout and the battle item bar. */
 export const ITEM_ICON: Record<ItemId, string> = {

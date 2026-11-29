@@ -6,7 +6,7 @@ import {
   type RoomCreatePayload,
   type RoomSettingsPayload,
   type TeamSize,
-} from '@paw/shared';
+} from '@game/shared';
 import { h, replaceChildren } from '../dom';
 
 export const TEAM_SIZES: TeamSize[] = [1, 2, 3, 4];
@@ -15,7 +15,7 @@ export const sizeLabel = (n: TeamSize): string => `${n}v${n}`;
 
 /**
  * The maps the form offers: Random and the real maps, plus the e2e test's flat map when the page
- * was opened with `?e2e` (the server accepts that one only when it runs with PAW_E2E=1).
+ * was opened with `?e2e` (the server accepts that one only when it runs with GAME_E2E=1).
  */
 export function mapChoices(search: string = globalThis.location?.search ?? ''): Array<MapId | 'random'> {
   return ['random', ...MAP_IDS, ...(new URLSearchParams(search).has('e2e') ? [E2E_MAP.id] : [])];

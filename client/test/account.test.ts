@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { E2E_MAP, type AccountSummary, type PlayerProfile, type WelcomeMessage } from '@paw/shared';
+import { E2E_MAP, type AccountSummary, type PlayerProfile, type WelcomeMessage } from '@game/shared';
 import { createApp } from '../src/app';
 import { enabledProviders, fetchMe, startSignIn } from '../src/account';
 import { mapChoices } from '../src/screens/room-form';

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { AccountSummary, PlayerProfile, RoomState } from '@paw/shared';
+import type { AccountSummary, PlayerProfile, RoomState } from '@game/shared';
 import { fetchMe } from '../src/account';
 import { saveToken } from '../src/net';
 import { account, signedOut, stubAuthFetch } from './auth-fetch';

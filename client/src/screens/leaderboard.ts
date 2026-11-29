@@ -1,4 +1,4 @@
-import { RANKED_MIN_GAMES, type CatLook, type LeaderboardView, type RankBadge } from '@paw/shared';
+import { RANKED_MIN_GAMES, type CatLook, type LeaderboardView, type RankBadge } from '@game/shared';
 import { catPortrait } from '../cat-portrait';
 import { h, openModal, replaceChildren } from '../dom';
 import { errorText, request } from '../net';

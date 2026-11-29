@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { CatLook, LobbyStateMessage, RoomState, WelcomeMessage } from '@paw/shared';
+import type { CatLook, LobbyStateMessage, RoomState, WelcomeMessage } from '@game/shared';
 import { emptyStats, type AccountRow } from '../src/db/store';
 import {
   closeAllClients, connectClient, connectRaw, cookieJar, devSignIn, startTestServer, TEST_LOOK,

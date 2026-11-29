@@ -3,7 +3,7 @@
  * sampler that reads the aim a short moment before release so a flick of the finger off the screen
  * doesn't move the shot.
  */
-import { clamp, type Vec2 } from '@paw/shared';
+import { clamp, type Vec2 } from '@game/shared';
 import { angleFromDrag } from './aim';
 
 /** A pull starts this close (CSS px) to the unit's body centre. */

@@ -3,7 +3,7 @@
  * guide line that leaves the barrel. The guide confirms the angle only: it ignores wind and
  * power, and never shows the arc or the landing point.
  */
-import { clamp, degToRad, type Vec2 } from '@paw/shared';
+import { clamp, degToRad, type Vec2 } from '@game/shared';
 import { OUTLINE } from '../art';
 
 /** Length of the dotted guide, in world units. */

@@ -2,7 +2,7 @@
  * Map backgrounds, drawn in screen space to fill the viewport. Layers scroll with the camera at
  * parallax 0.2 (far) and 0.5 (near); only clouds, the sun glow and a few small things animate.
  */
-import type { MapTheme } from '@paw/shared';
+import type { MapTheme } from '@game/shared';
 import { OUTLINE } from './palette';
 import { circle, ellipse, line, paint, path, roundRect, withAlpha } from './draw';
 

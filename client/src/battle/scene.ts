@@ -20,7 +20,7 @@ import {
   type MatchResult, type MatchSelectShotMessage, type MatchShotMessage, type MatchSnapshot, type MatchTurnMessage,
   type MatchWalkMessage, type RankBadge, type RoomState, type ShotEvent, type ShotSlot, type TeamId, type TurnInfo, type Vec2,
   type WeaponId,
-} from '@paw/shared';
+} from '@game/shared';
 import { art, isBlinking, OUTLINE, rankBadgeCanvas, UNIT_VISUAL_TOP, type Cam, type UnitPose } from '../art';
 import { FAMILY_FX } from '../art/fx/families';
 import { BARREL_W, SHOUT_MS, hullSquashAt, recoilAt, slideAt } from '../art/fx/muzzle';

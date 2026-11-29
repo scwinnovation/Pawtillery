@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
-import { RANK_TIERS, type RankBadge } from '@paw/shared';
+import { RANK_TIERS, type RankBadge } from '@game/shared';
 import { mockContext } from './mock-canvas';
 import { OUTLINE } from '../src/art/palette';
 

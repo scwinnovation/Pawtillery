@@ -6,7 +6,7 @@ import {
   PAIR_WINDOW_MS,
   type AccountSummary, type CatLook, type MatchResult, type MatchRewardsMessage, type MatchTurnMessage,
   type ProfileView, type RoomState, type TeamId, type VehicleId, type WelcomeMessage,
-} from '@paw/shared';
+} from '@game/shared';
 import type { GameServerOptions, Timing } from '../src/app';
 import { openDb } from '../src/db/index';
 import { Store, type AccountRow } from '../src/db/store';

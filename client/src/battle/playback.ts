@@ -4,7 +4,7 @@
  * every 2 sim steps. `at(ms)` says what is flying, which events just happened and where the
  * camera should look.
  */
-import { SIM_DT, type ShotEvent, type WeaponId } from '@paw/shared';
+import { SIM_DT, type ShotEvent, type WeaponId } from '@game/shared';
 
 /** How long one projectile path point lasts: 2 sim steps. */
 export const PATH_STEP_MS = 2 * SIM_DT * 1000;

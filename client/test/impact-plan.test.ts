@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { weaponInfo, type ShotEvent, type WeaponId } from '@paw/shared';
+import { weaponInfo, type ShotEvent, type WeaponId } from '@game/shared';
 import {
   DIRECT_STOP_MS, HIT_STOP_MS, SLOW_FACTOR, SLOW_LEAD_MS, bendsAfter, findImpacts, planBends, type Impact,
 } from '../src/battle/impact-plan';

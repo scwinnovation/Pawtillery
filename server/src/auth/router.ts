@@ -1,7 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { TLSSocket } from 'node:tls';
-import { rankBadge, RENAME_COOLDOWN_MS, type AccountSummary } from '@paw/shared';
+import { rankBadge, RENAME_COOLDOWN_MS, type AccountSummary } from '@game/shared';
 import type { Ctx } from '../app';
 import { IdentityTakenError, NicknameTakenError, type AccountRow, type PendingIdentity, type Store } from '../db/store';
 import { parseCookies, serializeCookie, sign, unsign } from './cookies';

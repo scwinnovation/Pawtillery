@@ -8,7 +8,7 @@
  *   next turn (unless the server refused that fire);
  * - the camera (pan, zoom) is always free.
  */
-import { clamp, type ItemId, type ShotSlot, type Vec2 } from '@paw/shared';
+import { clamp, type ItemId, type ShotSlot, type Vec2 } from '@game/shared';
 import { toast } from '../dom';
 import { errorText, request, type GameSocket } from '../net';
 import { powerAt } from './charge';

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { AccountSummary, CatLook, MatchResult, MatchRewardsMessage, PlayerProfile, RoomState } from '@paw/shared';
+import type { AccountSummary, CatLook, MatchResult, MatchRewardsMessage, PlayerProfile, RoomState } from '@game/shared';
 import type { AppContext, Router, ScreenName } from '../src/router';
 import { RESULTS_MIN_MS, REWARDS_WAIT_MS, resultsScreen, type ResultsData } from '../src/screens/results';
 import { account } from './auth-fetch';

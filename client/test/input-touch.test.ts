@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { ItemId } from '@paw/shared';
+import type { ItemId } from '@game/shared';
 import type { AimState, InputSink } from '../src/battle/controls';
 import { Hud, type HudState } from '../src/battle/hud';
 import { angleFromDrag } from '../src/battle/aim';

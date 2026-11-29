@@ -40,7 +40,7 @@ those qualities. Never tell anyone to replicate a specific Gunbound asset or cha
    - Capture dense frame sequences of a full shot: aim, fire, flight, impact, explosion and
      aftermath, on both desktop and phone sizes. Use an 8–16 frame burst per phase, or
      `recordVideo` and then extract frames with ffmpeg if it exists.
-   - Start your own server on a free port with `PAW_E2E=1 PAW_DEV_AUTH=1` and a temporary
+   - Start your own server on a free port with `GAME_E2E=1 GAME_DEV_AUTH=1` and a temporary
      `DATA_DIR`. Port 3000/5173 may be in use, so stop everything you start when you are
      done.
    - Also capture the `/art.html` gallery at 2x.

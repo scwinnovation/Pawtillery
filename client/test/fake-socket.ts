@@ -1,4 +1,4 @@
-import type { AckResult } from '@paw/shared';
+import type { AckResult } from '@game/shared';
 import type { GameSocket } from '../src/net';
 
 type Fn = (...args: unknown[]) => void;

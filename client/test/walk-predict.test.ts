@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { MAT, Match, Terrain, VEHICLES, walkCat, type CatState, type MatchConfig } from '@paw/shared';
+import { MAT, Match, Terrain, VEHICLES, walkCat, type CatState, type MatchConfig } from '@game/shared';
 import { MatchMirror } from '../src/battle/mirror';
 import { SETTLE_MS, SNAP_UNITS, WalkPredictor } from '../src/battle/walk-predict';
 

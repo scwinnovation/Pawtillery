@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { VEHICLE_IDS } from '@paw/shared';
+import { VEHICLE_IDS } from '@game/shared';
 import { VEHICLE_BLURB, canAddItem, removeItem } from '../src/screens/room';
 
 describe('item loadout helpers', () => {

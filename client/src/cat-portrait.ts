@@ -2,7 +2,7 @@
  * Small cat-head portrait for menus (coat swatches, member cards), drawn by the art kit's one cat
  * rig into a canvas. Exports (`catPortrait`, `COAT_LABELS`, `SCARF_COLORS`) are what the screens use.
  */
-import type { CatLook, CoatId } from '@paw/shared';
+import type { CatLook, CoatId } from '@game/shared';
 import { art } from './art';
 
 export { SCARF_COLORS } from './art';

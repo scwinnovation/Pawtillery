@@ -1,4 +1,4 @@
-import type { CoatId, ScarfId } from '@paw/shared';
+import type { CoatId, ScarfId } from '@game/shared';
 
 /** The one outline colour used for every inked edge. */
 export const OUTLINE = '#2a1a10';

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Database, Statement } from 'better-sqlite3';
 import {
   VEHICLE_IDS, type AccountStats, type CatLook, type HistoryRow, type MapId, type TeamId, type VehicleId,
-} from '@paw/shared';
+} from '@game/shared';
 
 export type { AccountStats, HistoryRow };
 

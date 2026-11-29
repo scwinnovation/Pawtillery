@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { barrelTip, launchVelocity } from '@paw/shared';
+import { barrelTip, launchVelocity } from '@game/shared';
 import { GUIDE_LENGTH, angleFromDrag, guideSegment } from '../src/battle/aim';
 
 const pivot = { x: 100, y: 100 };

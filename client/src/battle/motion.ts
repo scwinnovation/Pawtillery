@@ -2,7 +2,7 @@ import { read, write } from '../net';
 
 export type MotionLevel = 'full' | 'reduced' | 'off';
 
-export const MOTION_KEY = 'pawtillery.motion';
+export const MOTION_KEY = 'game.motion';
 
 /** How the look of an impact is scaled by the motion setting. Never touches timing. */
 export interface MotionLook {

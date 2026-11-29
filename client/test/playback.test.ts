@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { SIM_DT, type ShotEvent } from '@paw/shared';
+import { SIM_DT, type ShotEvent } from '@game/shared';
 import { PATH_STEP_MS, Playback } from '../src/battle/playback';
 
 /** One path point lasts two sim steps. */

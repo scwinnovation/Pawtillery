@@ -127,7 +127,7 @@ function gardenFence(): MapDef {
 
 /**
  * The end-to-end test's map: level dirt, the two teams' first spawns 300 units apart. Not in
- * MAP_IDS (never offered or drawn at random); the server accepts it only in e2e mode (PAW_E2E=1).
+ * MAP_IDS (never offered or drawn at random); the server accepts it only in e2e mode (GAME_E2E=1).
  */
 export const E2E_MAP: MapDef = {
   id: 'e2e-flat',

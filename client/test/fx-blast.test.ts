@@ -5,7 +5,7 @@ import {
 import { LETTER_IN_MS, WORDS, drawLettering, letterScale } from '../src/art/fx/lettering';
 import { Particles } from '../src/art/fx/particles';
 import { setSpriteFactory } from '../src/art/fx/sprites';
-import { VEHICLE_IDS } from '@paw/shared';
+import { VEHICLE_IDS } from '@game/shared';
 import { mockContext } from './mock-canvas';
 
 function fakeCanvas(w: number, h: number): HTMLCanvasElement {

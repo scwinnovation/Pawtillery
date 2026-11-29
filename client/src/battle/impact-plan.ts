@@ -1,4 +1,4 @@
-import { weaponInfo, type ShotEvent, type ShotSlot, type VehicleId, type WeaponId } from '@paw/shared';
+import { weaponInfo, type ShotEvent, type ShotSlot, type VehicleId, type WeaponId } from '@game/shared';
 import type { Bend } from './time-warp';
 
 /**

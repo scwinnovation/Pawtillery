@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { AccountSummary, LobbyStateMessage, MatchRewardsMessage, PlayerProfile, RoomSummary, WelcomeMessage } from '@paw/shared';
+import type { AccountSummary, LobbyStateMessage, MatchRewardsMessage, PlayerProfile, RoomSummary, WelcomeMessage } from '@game/shared';
 import { createApp } from '../src/app';
 import { loadProfile, loadToken, saveProfile, saveToken } from '../src/net';
 import { account, flush, signedIn, signedOut, stubAuthFetch } from './auth-fetch';

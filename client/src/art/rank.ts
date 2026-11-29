@@ -5,7 +5,7 @@
  * call scales it to `size`. Below `DETAIL_MIN` CSS px the fine detail (glints, stitches, rivets,
  * secondary whiskers) is dropped and outlines get relatively heavier so the shape still reads.
  */
-import { RANK_TIERS, RANKED_MIN_GAMES, type RankBadge, type RankTier } from '@paw/shared';
+import { RANK_TIERS, RANKED_MIN_GAMES, type RankBadge, type RankTier } from '@game/shared';
 import { OUTLINE } from './palette';
 import { path } from './draw';
 
@@ -108,7 +108,7 @@ const KITTEN_RING = path(circ(0, -30, 9.5) + circ(0, -30, 4.5));
 const KITTEN_TAG = path(circ(0, 6, 33));
 const KITTEN_STITCH = path(circ(0, 6, 27));
 const KITTEN_PAW = path(paw(0, 3, 1.3));
-const KITTEN_PAW_SMALL = path(paw(0, 1, 1.5));
+const KITTEN_GAME_SMALL = path(paw(0, 1, 1.5));
 const KITTEN_BEANS = path(ellipse(-3, 9, 4, 2.2) + circ(-7.5, -8, 1.6) + circ(4.5, -8, 1.6));
 const KITTEN_GLINT = path(ellipse(-16, -12, 6, 3.5));
 
@@ -127,7 +127,7 @@ function kitten(ctx: Ctx, d: Detail): void {
     fillWith(ctx, KITTEN_BEANS(), '#ffc2da');
     fillWith(ctx, KITTEN_GLINT(), GLINT);
   } else {
-    fillWith(ctx, KITTEN_PAW_SMALL(), '#e2477f');
+    fillWith(ctx, KITTEN_GAME_SMALL(), '#e2477f');
   }
   stroke(ctx, tag, OUTLINE, d.lw);
 }
@@ -144,7 +144,7 @@ const ALLEY_RIM = path(
 );
 const ALLEY_HOLE = path(circ(-19, -21, 4.5));
 const ALLEY_PAW = path(paw(2, -1, 1.1));
-const ALLEY_PAW_SMALL = path(paw(2, -3, 1.35));
+const ALLEY_GAME_SMALL = path(paw(2, -3, 1.35));
 const ALLEY_RUST = path(ellipse(18, 23, 5, 3) + ellipse(-23, 9, 2.5, 4) + ellipse(24, -10, 2, 3));
 const ALLEY_CREASE = path('M12 -20 L7 -13 M18 -21 L20 -15');
 
@@ -165,7 +165,7 @@ function alleyCat(ctx: Ctx, d: Detail): void {
     ctx.restore();
     fillWith(ctx, ALLEY_PAW(), '#6f7f94');
   } else {
-    fillWith(ctx, ALLEY_PAW_SMALL(), '#5d6b80');
+    fillWith(ctx, ALLEY_GAME_SMALL(), '#5d6b80');
   }
   fillWith(ctx, ALLEY_HOLE(), HOLE);
   stroke(ctx, ALLEY_HOLE(), OUTLINE, d.lw * 0.5);

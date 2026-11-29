@@ -5,9 +5,9 @@
  * `?debug` overlays hitboxes and barrel tips; `?t=<seconds>` freezes time.
  */
 import {
-  COATS, RANK_TIERS, VEHICLE_IDS, VEHICLES, WEAPON_IDS, WEAPONS, barrelTip,
+  COATS, GAME_NAME, RANK_TIERS, VEHICLE_IDS, VEHICLES, WEAPON_IDS, WEAPONS, barrelTip,
   type CatLook, type MapTheme, type RankBadge, type ScarfId,
-} from '@paw/shared';
+} from '@game/shared';
 import { art, isBlinking, rankBadgeLabel, type UnitPose } from './art';
 import { rankBadgeEl } from './rank-badge';
 
@@ -16,6 +16,9 @@ const DEBUG = params.has('debug');
 const FROZEN = params.has('t') ? Number(params.get('t')) : null;
 const SCARF_FOR: Record<string, ScarfId> = { orange: 'red', grey: 'blue', tuxedo: 'yellow', cream: 'purple' };
 const INK = '#2a1a10';
+
+document.title = `${GAME_NAME} art kit`;
+document.getElementById('page-title')!.textContent = `${GAME_NAME} art kit`;
 
 const root = document.getElementById('gallery')!;
 

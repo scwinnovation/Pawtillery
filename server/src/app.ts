@@ -12,7 +12,7 @@ import {
   type PlayerProfile,
   type ServerToClient,
   type WelcomeMessage,
-} from '@paw/shared';
+} from '@game/shared';
 import { PlayerRegistry, type Resume } from './players';
 import { createLobby, type Lobby } from './lobby';
 import { createStaticHandler } from './static';
@@ -180,7 +180,7 @@ export function publicOrigin(value: string): string | null {
 }
 
 export async function createGameServer(opts: GameServerOptions = {}): Promise<GameServer> {
-  // Defence in depth: optionsFromEnv already refuses PAW_DEV_AUTH in production.
+  // Defence in depth: optionsFromEnv already refuses GAME_DEV_AUTH in production.
   if (opts.devAuth && process.env.NODE_ENV === 'production') {
     throw new Error('devAuth is not allowed with NODE_ENV=production: the dev provider signs anyone in as anyone');
   }

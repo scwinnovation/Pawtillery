@@ -1,5 +1,5 @@
 {
-  "name": "@paw/shared",
+  "name": "@game/shared",
   "version": "0.0.0",
   "private": true,
   "type": "module",

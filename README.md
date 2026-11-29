@@ -21,18 +21,18 @@ npm run e2e     # builds the client, then Chromium browsers play a guest 1v1 (de
 ```
 
 To try accounts locally without Google, start the server with the dev sign-in provider:
-`PAW_DEV_AUTH=1 npm run dev`. The nickname screen then has a **Dev sign-in** field that signs
+`GAME_DEV_AUTH=1 npm run dev`. The nickname screen then has a **Dev sign-in** field that signs
 you in as whatever user id you type. It is for local development only, and the server refuses
-to start with it when `NODE_ENV=production`. Local accounts go to `./data/pawtillery.db`
+to start with it when `NODE_ENV=production`. Local accounts go to `./data/game.db`
 (gitignored).
 
 The dev server also serves the art kit gallery at http://localhost:5173/art.html. The
 production build leaves it out.
 
-`npm run e2e` starts the built server on port 4100 with `PAW_E2E=1` and `PAW_DEV_AUTH=1`, on
-a fresh temporary `DATA_DIR`. `PAW_E2E` mode uses a fixed match seed and allows a flat test map
+`npm run e2e` starts the built server on port 4100 with `GAME_E2E=1` and `GAME_DEV_AUTH=1`, on
+a fresh temporary `DATA_DIR`. `GAME_E2E` mode uses a fixed match seed and allows a flat test map
 (`e2e-flat`), which the room form offers only when the page URL has `?e2e`. Never set
-`PAW_E2E` in production. The ranked test (`e2e/ranked.spec.ts`) runs a second server of its own
+`GAME_E2E` in production. The ranked test (`e2e/ranked.spec.ts`) runs a second server of its own
 on a free port, because it restarts that server to check that accounts, ratings and gold
 survive. The tests use Playwright's Chromium. If it is missing, run
 `npx playwright install chromium`.
@@ -62,11 +62,11 @@ checks on sign-in and on the socket compare against the `https://` origin in `PU
 | `GOOGLE_CLIENT_ID` | unset | Google OAuth client id. Google sign-in is on only when both Google variables are set. |
 | `GOOGLE_CLIENT_SECRET` | unset | Google OAuth client secret. Keep it out of the repo. |
 | `SESSION_SECRET` | random per process | Signs the short-lived sign-in state cookie. **Strongly recommended in production** (the server warns if unset; without it, in-flight sign-ins break on restart): a long random string (e.g. `openssl rand -base64 48`). |
-| `DATA_DIR` | `./data` | Holds the SQLite database, `pawtillery.db` (plus its `-wal` and `-shm` files). Created if missing. `/app/data` in the Docker image. |
+| `DATA_DIR` | `./data` | Holds the SQLite database, `game.db` (plus its `-wal` and `-shm` files). Created if missing. `/app/data` in the Docker image. |
 | `TRUST_PROXY` | off | `1` behind a reverse proxy you control: see below. |
-| `PAW_DEV_AUTH` | off | `1` turns on the dev sign-in provider, which signs anyone in as anyone. **Local development only**: the server refuses to start with it when `NODE_ENV=production`. |
+| `GAME_DEV_AUTH` | off | `1` turns on the dev sign-in provider, which signs anyone in as anyone. **Local development only**: the server refuses to start with it when `NODE_ENV=production`. |
 | `NODE_ENV` | unset | `production` in production (the Docker image sets it). |
-| `PAW_E2E` | off | The end-to-end tests' mode. Never in production. |
+| `GAME_E2E` | off | The end-to-end tests' mode. Never in production. |
 
 ### Google sign-in setup
 
@@ -156,22 +156,22 @@ Phase 2 has no built-in backup. Either:
 
 - **Snapshot the volume** with your host's or cloud provider's volume snapshots, or
 - **Copy the database safely.** The database runs in WAL mode, so recent writes may be in
-  `pawtillery.db-wal` rather than `pawtillery.db`: copying `pawtillery.db` alone while the
+  `game.db-wal` rather than `game.db`: copying `game.db` alone while the
   server runs can give a stale or corrupt copy. Use SQLite's online backup, which is safe while
   the server runs:
 
   ```sh
   # Without Docker, with the sqlite3 CLI:
-  sqlite3 data/pawtillery.db ".backup 'pawtillery-backup.db'"
+  sqlite3 data/game.db ".backup 'pawtillery-backup.db'"
   # In the container (the image has no sqlite3 CLI; better-sqlite3 does the same backup):
-  docker exec pawtillery node -e "require('better-sqlite3')('/app/data/pawtillery.db').backup('/app/data/backup.db')"
+  docker exec pawtillery node -e "require('better-sqlite3')('/app/data/game.db').backup('/app/data/backup.db')"
   docker cp pawtillery:/app/data/backup.db "pawtillery-$(date +%F).db"
   docker exec pawtillery rm /app/data/backup.db
   ```
 
   Or stop the server first (`docker stop pawtillery`), then copy the whole data directory.
 
-To restore, stop the server, put the backup in place as `pawtillery.db` (with no leftover
+To restore, stop the server, put the backup in place as `game.db` (with no leftover
 `-wal` or `-shm` files beside it), and start it again.
 
 ## Project layout

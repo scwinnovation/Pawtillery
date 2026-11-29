@@ -10,7 +10,7 @@
  * Nothing is allocated per frame: fonts, text widths, the layout and the dim's gradient are worked
  * out on the first draw.
  */
-import { SS_INTRO_MS, type TeamId } from '@paw/shared';
+import { SS_INTRO_MS, type TeamId } from '@game/shared';
 import { OUTLINE } from '../art';
 import { easeOutBack } from '../art/fx/ease';
 import { teamColors } from '../team-colors';

@@ -2,7 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vi
 import {
   Match, SS_INTRO_MS, SS_MAX, type CatState, type MatchConfig, type MatchResult, type MatchShotMessage, type MatchSnapshot, type PlayerProfile, type RankBadge, type RoomState,
   type ShotEvent, type TurnEnd,
-} from '@paw/shared';
+} from '@game/shared';
 import { art } from '../src/art';
 import { MAX_PARTICLES } from '../src/art/fx/particles';
 import { drawRankBadge } from '../src/art/rank';
@@ -1188,7 +1188,7 @@ describe('BattleScene', () => {
      * so no trauma), with the shooter facing `facing` at 30°, and the zoom after 300 ms.
      */
     const kickAt = (level: 'full' | 'reduced' | 'off', facing: 1 | -1 = 1) => {
-      localStorage.setItem('pawtillery.motion', level);
+      localStorage.setItem('game.motion', level);
       try {
         const { scene, fire } = setup(undefined, 'other');
         const { msg } = fire(70);
@@ -1205,7 +1205,7 @@ describe('BattleScene', () => {
         for (let r = 20; r <= 300; r += 10) scene.tick(t0 + r);
         return { dx, dy, px: Math.hypot(dx, dy), push: s.push, trauma };
       } finally {
-        localStorage.removeItem('pawtillery.motion');
+        localStorage.removeItem('game.motion');
       }
     };
 
@@ -1246,7 +1246,7 @@ describe('BattleScene', () => {
         const c = cam(scene);
         return Math.hypot((s.renderCam.x - c.x) * s.renderCam.zoom, (s.renderCam.y - c.y) * s.renderCam.zoom);
       };
-      afterEach(() => localStorage.removeItem('pawtillery.motion'));
+      afterEach(() => localStorage.removeItem('game.motion'));
 
       test('the HUD menu has the shake button beside the mute button, with or without sound', () => {
         const withSound = setup(undefined, 'p1', { sound: silent() });
@@ -1266,7 +1266,7 @@ describe('BattleScene', () => {
         btn.click(); // reduced
         btn.click(); // off
         expect(btn.textContent).toBe('Shake: Off');
-        expect(localStorage.getItem('pawtillery.motion')).toBe('off');
+        expect(localStorage.getItem('game.motion')).toBe('off');
         expect(releaseKick(scene, fire)).toBe(0);
       });
 
@@ -1274,7 +1274,7 @@ describe('BattleScene', () => {
         const { scene, fire } = setup(undefined, 'other');
         scene.setMotion('reduced');
         expect(releaseKick(scene, fire)).toBeCloseTo(1.5, 5);
-        expect(localStorage.getItem('pawtillery.motion')).toBe('reduced');
+        expect(localStorage.getItem('game.motion')).toBe('reduced');
       });
     });
   });

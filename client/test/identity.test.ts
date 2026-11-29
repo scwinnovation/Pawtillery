@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import type { CatLook, PlayerProfile, WelcomeMessage } from '@paw/shared';
+import type { CatLook, PlayerProfile, WelcomeMessage } from '@game/shared';
 import { createApp } from '../src/app';
 import { loadToken, saveProfile, saveToken } from '../src/net';
 import { signedOut, stubAuthFetch } from './auth-fetch';

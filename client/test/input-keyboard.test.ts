@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { ItemId } from '@paw/shared';
+import type { ItemId } from '@game/shared';
 import type { AimState, InputSink } from '../src/battle/controls';
 import { DirectDrag, type AimScreen } from '../src/battle/drag';
 import { ANGLE_STEP_MS, installKeyboard } from '../src/battle/input-keyboard';

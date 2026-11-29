@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { isValidLook, validateNickname, type CatLook, type ErrorCode, type PlayerProfile, type RankBadge } from '@paw/shared';
+import { isValidLook, validateNickname, type CatLook, type ErrorCode, type PlayerProfile, type RankBadge } from '@game/shared';
 
 /** What a signed-in session's profile takes from its account. */
 export interface AccountProfile { accountId: string; nickname: string; look: CatLook; rank: RankBadge }

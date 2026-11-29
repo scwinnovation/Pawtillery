@@ -2,7 +2,7 @@
  * Per-family impact recipes. Every vehicle starts from DEFAULT_FAMILY (the base blast, sparks and
  * terrain debris); the family recipes replace entries here.
  */
-import type { VehicleId } from '@paw/shared';
+import type { VehicleId } from '@game/shared';
 import type { BattleFx } from '../../../battle/fx';
 import type { Impact } from '../../../battle/impact-plan';
 import { BASE_BLAST, sparkCount, spawnDebris, spawnSparks, type BlastStyle } from '../blast';

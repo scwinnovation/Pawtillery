@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { io } from 'socket.io-client';
-import { ERROR_CODES } from '@paw/shared';
+import { ERROR_CODES } from '@game/shared';
 import { connect, errorText, loadProfile, loadToken, request, saveProfile, saveToken, SOCKET_OPTIONS } from '../src/net';
 
 vi.mock('socket.io-client', () => ({ io: vi.fn(() => ({})) }));
 import { FakeSocket } from './fake-socket';
 
-const PROFILE_KEY = 'pawtillery.profile';
-const TOKEN_KEY = 'pawtillery.token';
+const PROFILE_KEY = 'game.profile';
+const TOKEN_KEY = 'game.token';
 
 beforeEach(() => localStorage.clear());
 

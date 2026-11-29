@@ -11,7 +11,7 @@
  *
  * The server stays authoritative: shots leave from where it says the cat is.
  */
-import { walkCat, type CatState, type Terrain, type Vec2 } from '@paw/shared';
+import { walkCat, type CatState, type Terrain, type Vec2 } from '@game/shared';
 
 /** Prediction errors above this many world units snap to the server position. */
 export const SNAP_UNITS = 4;

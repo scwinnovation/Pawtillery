@@ -1,4 +1,4 @@
-import type { ShotSlot } from '@paw/shared';
+import type { ShotSlot } from '@game/shared';
 
 /** Trauma added per impact, by the shot's slot. */
 export const TRAUMA: Record<ShotSlot, number> = { s1: 0.3, s2: 0.45, ss: 0.8 };

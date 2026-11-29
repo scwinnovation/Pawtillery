@@ -1,4 +1,4 @@
-import { validateNickname, type CatLook } from '@paw/shared';
+import { GAME_NAME, validateNickname, type CatLook } from '@game/shared';
 import { enabledProviders } from '../account';
 import { h } from '../dom';
 import { DEFAULT_LOOK, lookPicker } from '../look-picker';
@@ -88,7 +88,7 @@ export function nicknameScreen(): Screen {
       root.appendChild(h('main', { class: 'screen nickname-screen' },
         h('form', { class: 'panel nickname-card', novalidate: true, on: { submit } },
           h('div', { class: 'nickname-hero' },
-            h('h1', { class: 'logo' }, 'Pawtillery'),
+            h('h1', { class: 'logo' }, GAME_NAME),
             preview,
             h('p', { class: 'tagline' }, 'Cats. Cardboard tanks. Big booms.')),
           h('div', { class: 'nickname-form' },

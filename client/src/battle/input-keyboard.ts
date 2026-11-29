@@ -9,7 +9,7 @@
  * typed into a text field (match chat) and browser shortcuts are left alone. Losing focus or
  * hiding the tab lets go of everything held, drops a charge and cancels a pull without firing.
  */
-import type { ShotSlot, Vec2 } from '@paw/shared';
+import type { ShotSlot, Vec2 } from '@game/shared';
 import type { InputSink } from './controls';
 import type { DirectDrag } from './drag';
 

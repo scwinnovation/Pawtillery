@@ -12,7 +12,7 @@
  * looks bigger than it is. Only the shockwave line, smoke, sparks and debris reach beyond it.
  * Drawing is pure (no randomness) and allocation-free.
  */
-import type { ShotSlot } from '@paw/shared';
+import type { ShotSlot } from '@game/shared';
 import { OUTLINE } from '../palette';
 import { TAU } from '../draw';
 import { easeOutBack, easeOutExpo, easeOutQuad } from './ease';

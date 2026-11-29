@@ -12,7 +12,7 @@ import {
   type TeamId,
   type TeamSize,
   type VehicleId,
-} from '@paw/shared';
+} from '@game/shared';
 import { enabledProviders } from '../account';
 import { muteButton } from '../audio/mute-button';
 import { catPortrait } from '../cat-portrait';

@@ -5,12 +5,12 @@
  * first one (`installUnlock`); until then, and whenever the context is suspended, `play` does
  * nothing (no queue that would burst out later). Every sound is one short "voice": a gain node
  * into a modest master gain and a gentle compressor; at most `MAX_VOICES` play at once, the
- * oldest cut first, so a hairball storm can't clip. The mute flag lives in `pawtillery.muted`.
+ * oldest cut first, so a hairball storm can't clip. The mute flag lives in `game.muted`.
  */
 
 export type Sfx = 'fire' | 'explosion' | 'bounce' | 'hit' | 'turn' | 'click' | 'meow' | 'heal' | 'teleport';
 
-export const MUTED_KEY = 'pawtillery.muted';
+export const MUTED_KEY = 'game.muted';
 export const MAX_VOICES = 12;
 const MASTER_GAIN = 0.3;
 /** A cut voice fades out over about this long (s), so it doesn't click. */

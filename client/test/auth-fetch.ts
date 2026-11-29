@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import type { AccountSummary } from '@paw/shared';
+import type { AccountSummary } from '@game/shared';
 
 /** What one `/auth/me` answers: a status and JSON body, or a network failure. */
 export type MeReply = { status: number; body: unknown } | 'network-error';

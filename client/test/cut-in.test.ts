@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, test } from 'vitest';
-import { SS_INTRO_MS } from '@paw/shared';
+import { SS_INTRO_MS } from '@game/shared';
 import { BANNER_H, CUT_IN_MS, CutIn, DIM_ALPHA, introCharge, type CutInSide } from '../src/battle/cut-in';
 import { MOTION } from '../src/battle/motion';
 import { installFakePath2D, mockContext } from './mock-canvas';

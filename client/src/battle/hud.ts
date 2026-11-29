@@ -7,7 +7,7 @@
  * screens, S1/S2/SS (`data-slot`) and the item bar (`data-item`) for everyone. On a battle root
  * marked `.touch` (coarse pointer) the touch buttons show; otherwise keyboard hints do.
  */
-import { ITEMS, MOVE_GAUGE, SS_MAX, type ItemId, type ShotSlot, type TeamId, type Wind } from '@paw/shared';
+import { ITEMS, MOVE_GAUGE, SS_MAX, type ItemId, type ShotSlot, type TeamId, type Wind } from '@game/shared';
 import { h } from '../dom';
 import { ITEM_ICON } from '../items-ui';
 

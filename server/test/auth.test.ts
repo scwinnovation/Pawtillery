@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PAIR_WINDOW_MS, type AccountSummary } from '@paw/shared';
+import { PAIR_WINDOW_MS, type AccountSummary } from '@game/shared';
 import type { GameServerOptions } from '../src/app';
 import type { AccountRow } from '../src/db/store';
 import { parseCookies, serializeCookie, sign, unsign } from '../src/auth/cookies';
@@ -549,9 +549,9 @@ describe('optionsFromEnv', () => {
     }
   });
 
-  it('index refuses PAW_DEV_AUTH with NODE_ENV=production', () => {
-    expect(() => optionsFromEnv({ PAW_DEV_AUTH: '1', NODE_ENV: 'production', DATA_DIR: tmp() })).toThrow(/PAW_DEV_AUTH.*production/);
-    expect(optionsFromEnv({ PAW_DEV_AUTH: '1', NODE_ENV: 'development', DATA_DIR: tmp() }).devAuth).toBe(true);
+  it('index refuses GAME_DEV_AUTH with NODE_ENV=production', () => {
+    expect(() => optionsFromEnv({ GAME_DEV_AUTH: '1', NODE_ENV: 'production', DATA_DIR: tmp() })).toThrow(/GAME_DEV_AUTH.*production/);
+    expect(optionsFromEnv({ GAME_DEV_AUTH: '1', NODE_ENV: 'development', DATA_DIR: tmp() }).devAuth).toBe(true);
     expect(optionsFromEnv({ NODE_ENV: 'production', SESSION_SECRET: 'x', DATA_DIR: tmp() }).devAuth).toBe(false);
   });
 
@@ -562,11 +562,11 @@ describe('optionsFromEnv', () => {
     });
     expect(existsSync(dir)).toBe(true);
     expect(opts).toMatchObject({
-      dataFile: `${dir}/pawtillery.db`, publicUrl: 'https://paw.example', sessionSecret: 's3cret', port: 4321, trustProxy: true, devAuth: false,
+      dataFile: `${dir}/game.db`, publicUrl: 'https://paw.example', sessionSecret: 's3cret', port: 4321, trustProxy: true, devAuth: false,
     });
     const bare = optionsFromEnv({ DATA_DIR: dir });
     expect(bare).toMatchObject({ port: 3000, trustProxy: false, publicUrl: undefined, sessionSecret: undefined });
-    expect(optionsFromEnv({ DATA_DIR: dir, PAW_E2E: '1' }).extraMaps).toEqual(['e2e-flat']);
+    expect(optionsFromEnv({ DATA_DIR: dir, GAME_E2E: '1' }).extraMaps).toEqual(['e2e-flat']);
   });
 
   it('rejects a PUBLIC_URL that is not an http(s) origin', () => {

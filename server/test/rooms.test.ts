@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import type { ChatMessage, LobbyStateMessage, RoomState, WelcomeMessage } from '@paw/shared';
+import type { ChatMessage, LobbyStateMessage, RoomState, WelcomeMessage } from '@game/shared';
 import { E2E_OPTIONS } from '../src/e2e';
 import { closeAllClients, connectClient, connectRaw, startTestServer, type TestClient, type TestServer } from './helpers';
 

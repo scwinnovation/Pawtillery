@@ -1,4 +1,4 @@
-import type { AccountSummary, ErrorCode } from '@paw/shared';
+import { GAME_NAME, type AccountSummary, type ErrorCode } from '@game/shared';
 import { AUTH_PARAMS, authErrorNotice, fetchMe, savedNotice, signOut } from './account';
 import type { SoundBoard } from './audio/sfx';
 import { h, toast } from './dom';
@@ -285,7 +285,7 @@ export async function createApp(
   }, 'Play here');
   const takeover = h('div', { class: 'takeover', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'takeover-title', hidden: true },
     h('div', { class: 'panel takeover-card' },
-      h('h2', { id: 'takeover-title', class: 'modal-title' }, 'Pawtillery is open in another tab'),
+      h('h2', { id: 'takeover-title', class: 'modal-title' }, `${GAME_NAME} is open in another tab`),
       h('p', { class: 'muted' }, 'Your cat can only play in one place at a time.'),
       playHere));
   document.body.append(banner, takeover);

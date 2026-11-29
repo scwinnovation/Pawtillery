@@ -12,12 +12,12 @@ import {
   type TeamId,
   type Vec2,
   type Wind,
-} from '@paw/shared';
+} from '@game/shared';
 import { CHARGE_MS } from '../client/src/battle/charge';
 
 /**
  * Playing a match through the real UI on the flat `e2e-flat` map (the server allows it in e2e
- * mode, PAW_E2E=1): the two cats stand 300 units apart on level dirt, so the shooter can work out
+ * mode, GAME_E2E=1): the two cats stand 300 units apart on level dirt, so the shooter can work out
  * its shot from the wind shown in the HUD.
  */
 

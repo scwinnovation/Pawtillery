@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { ItemId } from '@paw/shared';
+import type { ItemId } from '@game/shared';
 import { ANGLE_SEND_MS, BattleControls, type AimState, type ControlsHost } from '../src/battle/controls';
 import { powerAt } from '../src/battle/charge';
 import { FakeSocket } from './fake-socket';

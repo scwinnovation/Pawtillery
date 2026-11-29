@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, test } from 'vitest';
-import { COATS, MAP_IDS, MAPS, SCARVES, VEHICLE_IDS, WEAPON_IDS } from '@paw/shared';
+import { COATS, MAP_IDS, MAPS, SCARVES, VEHICLE_IDS, WEAPON_IDS } from '@game/shared';
 import type { ArtKit, UnitPose } from '../src/art';
 
 /**
@@ -333,7 +333,7 @@ describe('backgrounds and terrain', () => {
 
   test('UNIT_VISUAL_TOP sits at the ear tips, above the collision box', async () => {
     const { UNIT_VISUAL_TOP } = await import('../src/art');
-    const { CAT_COLLISION_HEIGHT } = await import('@paw/shared');
+    const { CAT_COLLISION_HEIGHT } = await import('@game/shared');
     expect(UNIT_VISUAL_TOP).toBeLessThan(-CAT_COLLISION_HEIGHT);
     expect(UNIT_VISUAL_TOP).toBeGreaterThanOrEqual(-125);
     expect(UNIT_VISUAL_TOP).toBeLessThanOrEqual(-115);

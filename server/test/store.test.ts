@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import BetterSqlite3, { type Database } from 'better-sqlite3';
-import { VEHICLE_IDS } from '@paw/shared';
+import { VEHICLE_IDS } from '@game/shared';
 import { openDb } from '../src/db/index.js';
 import { MIGRATIONS, runMigrations } from '../src/db/migrations.js';
 import {

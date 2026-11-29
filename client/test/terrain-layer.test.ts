@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { MAPS, MAT, Terrain, terrainFromMap, type TerrainChange } from '@paw/shared';
+import { MAPS, MAT, Terrain, terrainFromMap, type TerrainChange } from '@game/shared';
 import { art } from '../src/art';
 import { TerrainLayer, columnRect, topEdgeRuns } from '../src/battle/terrain-layer';
 import { mockContext } from './mock-canvas';

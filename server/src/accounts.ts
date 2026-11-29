@@ -7,7 +7,7 @@ import {
   type LeaderboardEntry,
   type PlayerProfile,
   type ProfileView,
-} from '@paw/shared';
+} from '@game/shared';
 import type { Ctx, GameSocket } from './app';
 import { IdentityTakenError, NicknameTakenError, type AccountRow, type LeaderboardRow } from './db/store';
 import { toAccountSummary } from './auth/router';

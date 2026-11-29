@@ -21,7 +21,7 @@ import {
   type TurnEnd,
   type TurnInfo,
   type VehicleId,
-} from '@paw/shared';
+} from '@game/shared';
 import type { GameIo, GameSocket, Timing } from './app';
 import type { Room } from './room';
 

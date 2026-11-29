@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   MAPS, Match, terrainFromMap, type CatState, type MatchSnapshot, type Terrain, type ItemId, type MatchConfig, type MatchShotMessage, type ShotEvent, type TurnEnd,
-} from '@paw/shared';
+} from '@game/shared';
 import { MatchMirror } from '../src/battle/mirror';
 
 const items: ItemId[] = ['catnip-heal', 'double-shot', 'power-claw'];

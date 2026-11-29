@@ -1,10 +1,10 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { E2E_MAP } from '@paw/shared';
+import { E2E_MAP } from '@game/shared';
 import { playToTheEnd, type Player } from './helpers';
 
 /**
  * Two real browsers play a whole 1v1 through the UI: nickname, lobby, room, battle, results.
- * The server runs in e2e mode (PAW_E2E=1), which allows the flat `e2e-flat` map (see helpers.ts).
+ * The server runs in e2e mode (GAME_E2E=1), which allows the flat `e2e-flat` map (see helpers.ts).
  * The host plays on a desktop with the mouse; the guest on a phone in landscape, with touch.
  */
 
