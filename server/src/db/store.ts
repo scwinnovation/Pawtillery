@@ -103,6 +103,14 @@ function isPrimaryKeyViolation(e: unknown): boolean {
 
 const key = (nickname: string) => nickname.toLowerCase();
 
+/** The top of the ladder: `(minRanked, limit)`. Its order is the `accounts_ladder` index's. */
+export const LEADERBOARD_SQL = `SELECT id, nickname, coat, scarf, rating, ranked_played FROM accounts WHERE ranked_played >= ?
+  ORDER BY rating DESC, ranked_played DESC, created_at ASC, id ASC LIMIT ?`;
+
+/** How many ranked accounts are ahead of one: `(minRanked, rating, rating, played, played, created, created, id)`. */
+export const POSITION_SQL = `SELECT COUNT(*) AS c FROM accounts WHERE ranked_played >= ? AND (
+  rating > ? OR (rating = ? AND (ranked_played > ? OR (ranked_played = ? AND (created_at < ? OR (created_at = ? AND id < ?))))))`;
+
 export class Store {
   private readonly cache = new Map<string, Statement>();
 
@@ -205,7 +213,7 @@ export class Store {
     ).run(idHash, accountId, pending?.provider ?? null, pending?.userId ?? null, now, now + ttlMs);
   }
 
-  getSession(idHash: string, now: number): { accountId: string | null; pending: PendingIdentity | null } | null {
+  getSession(idHash: string, now: number): { accountId: string | null; pending: PendingIdentity | null; expiresAt: number } | null {
     const r = this.stmt('SELECT account_id, pending_provider, pending_user_id, expires_at FROM sessions WHERE id_hash = ?').get(idHash) as
       | { account_id: string | null; pending_provider: string | null; pending_user_id: string | null; expires_at: number }
       | undefined;
@@ -217,6 +225,7 @@ export class Store {
     return {
       accountId: r.account_id,
       pending: r.pending_provider !== null && r.pending_user_id !== null ? { provider: r.pending_provider, userId: r.pending_user_id } : null,
+      expiresAt: r.expires_at,
     };
   }
 
@@ -260,6 +269,16 @@ export class Store {
     ).run(row.accountId, row.at, row.mapId, row.ranked ? 1 : 0, row.team, row.result, row.ratingDelta, row.gold, row.damage, row.kills, row.vehicle);
   }
 
+  /** Keeps each account's newest `keep` rows (in `history`'s order) and deletes the rest. Returns how many it deleted. */
+  pruneHistory(keep: number): number {
+    return this.stmt(
+      `DELETE FROM match_history WHERE id IN (
+         SELECT id FROM (
+           SELECT id, ROW_NUMBER() OVER (PARTITION BY account_id ORDER BY at DESC, id DESC) AS n FROM match_history
+         ) WHERE n > ?)`,
+    ).run(keep).changes;
+  }
+
   history(id: string, limit = 20): HistoryRow[] {
     const rows = this.stmt('SELECT * FROM match_history WHERE account_id = ? ORDER BY at DESC, id DESC LIMIT ?').all(id, limit) as {
       at: number; map_id: MapId; ranked: number; team: TeamId; result: HistoryRow['result'];
@@ -274,10 +293,7 @@ export class Store {
   // ladder
 
   leaderboard(limit = 100, minRanked = 5): LeaderboardRow[] {
-    const rows = this.stmt(
-      `SELECT id, nickname, coat, scarf, rating, ranked_played FROM accounts WHERE ranked_played >= ?
-       ORDER BY rating DESC, ranked_played DESC, created_at ASC, id ASC LIMIT ?`,
-    ).all(minRanked, limit) as Pick<AccountDbRow, 'id' | 'nickname' | 'coat' | 'scarf' | 'rating' | 'ranked_played'>[];
+    const rows = this.stmt(LEADERBOARD_SQL).all(minRanked, limit) as Pick<AccountDbRow, 'id' | 'nickname' | 'coat' | 'scarf' | 'rating' | 'ranked_played'>[];
     return rows.map((r) => ({
       id: r.id, nickname: r.nickname, look: { coat: r.coat, scarf: r.scarf } as CatLook, rating: r.rating, rankedPlayed: r.ranked_played,
     }));
@@ -289,10 +305,7 @@ export class Store {
       | { rating: number; ranked_played: number; created_at: number; id: string }
       | undefined;
     if (!me || me.ranked_played < minRanked) return null;
-    const ahead = this.stmt(
-      `SELECT COUNT(*) AS c FROM accounts WHERE ranked_played >= ? AND (
-         rating > ? OR (rating = ? AND (ranked_played > ? OR (ranked_played = ? AND (created_at < ? OR (created_at = ? AND id < ?))))))`,
-    ).get(minRanked, me.rating, me.rating, me.ranked_played, me.ranked_played, me.created_at, me.created_at, me.id) as { c: number };
+    const ahead = this.stmt(POSITION_SQL).get(minRanked, me.rating, me.rating, me.ranked_played, me.ranked_played, me.created_at, me.created_at, me.id) as { c: number };
     return ahead.c + 1;
   }
 
@@ -301,6 +314,11 @@ export class Store {
   pairCountedSince(a: string, b: string, since: number): boolean {
     const [x, y] = a < b ? [a, b] : [b, a];
     return !!this.stmt('SELECT 1 FROM ranked_pairs WHERE a = ? AND b = ? AND at >= ?').get(x, y, since);
+  }
+
+  /** Deletes pairs last counted before `before` (outside any pair window by then). Returns how many it deleted. */
+  pruneRankedPairs(before: number): number {
+    return this.stmt('DELETE FROM ranked_pairs WHERE at < ?').run(before).changes;
   }
 
   recordPair(a: string, b: string, at: number): void {

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AccountSummary } from '@paw/shared';
+import { PAIR_WINDOW_MS, type AccountSummary } from '@paw/shared';
 import type { GameServerOptions } from '../src/app';
 import type { AccountRow } from '../src/db/store';
 import { parseCookies, serializeCookie, sign, unsign } from '../src/auth/cookies';
@@ -85,7 +85,7 @@ describe('auth routes', () => {
     const sid = jar.get('paw_sid')!;
     expect(sid).toMatch(/^[A-Za-z0-9_-]{43}$/);
     // The DB holds only the hash.
-    expect(s.game.ctx.store.getSession(sha256(sid), Date.now())).toEqual({
+    expect(s.game.ctx.store.getSession(sha256(sid), Date.now())).toMatchObject({
       accountId: null, pending: { provider: 'dev', userId: 'alice' },
     });
     expect(s.game.ctx.store.getSession(sid, Date.now())).toBeNull();
@@ -260,16 +260,19 @@ describe('auth routes', () => {
   });
 
   it('cookie is httpOnly and SameSite=Lax; Secure only with trustProxy/https', async () => {
-    const plain = await start();
+    let clock = Date.now();
+    const plain = await start({ now: () => clock });
     const jar = cookieJar(plain.url);
     const guest = await connectClient(plain.url, 'Mochi');
     expect(await devSignIn(jar, 'alice', guest.welcome.token)).toBe('/?saved=1');
     const sidLine = setCookie(jar.lastSetCookies, 'paw_sid')!;
     expect(sidLine).toMatch(/^paw_sid=[A-Za-z0-9_-]{43}; Max-Age=2592000; Path=\/; HttpOnly; SameSite=Lax$/);
 
-    // X-Forwarded-Proto is ignored without trustProxy.
+    // X-Forwarded-Proto is ignored without trustProxy (two days on, so /auth/me re-sets the cookie).
+    clock += 2 * DAY;
     const spoofed = await jar.fetch('/auth/me', { headers: { 'x-forwarded-proto': 'https' } });
     expect(spoofed.status).toBe(200);
+    expect(setCookie(jar.lastSetCookies, 'paw_sid')).toBeDefined();
     expect(setCookie(jar.lastSetCookies, 'paw_sid')).not.toMatch(/Secure/);
     await plain.close();
 
@@ -385,8 +388,61 @@ describe('auth routes', () => {
     expect((await go()).status).toBe(303);
     expect((await go()).status).toBe(303);
     expect((await go()).status).toBe(429);
-    // /auth/me isn't limited.
+    // /auth/me has its own bucket.
     expect((await fetch(`${s.url}/auth/me`)).status).toBe(401);
+  });
+
+  it('rate-limits GET /auth/me and POST /auth/logout per IP with 429, apart from hello resumes', async () => {
+    const s = await start({ resumeLimit: { capacity: 3, refillPerSec: 0.0001 } });
+    expect((await fetch(`${s.url}/auth/me`)).status).toBe(401);
+    expect((await fetch(`${s.url}/auth/logout`, { method: 'POST' })).status).toBe(204);
+    expect((await fetch(`${s.url}/auth/me`)).status).toBe(401);
+    expect((await fetch(`${s.url}/auth/me`)).status).toBe(429);
+    expect((await fetch(`${s.url}/auth/logout`, { method: 'POST' })).status).toBe(429);
+    // A resuming hello from the same address draws on its own bucket.
+    const c = await connectClient(s.url, 'Mochi');
+    c.close();
+    const again = await connectRaw(s.url);
+    expect((await again.hello('Mochi', c.welcome.token)).ok).toBe(true);
+  });
+
+  it('a rate-limited /auth/me leaves the session and cookie alone', async () => {
+    let clock = 1_000_000_000_000;
+    const s = await start({ now: () => clock, resumeLimit: { capacity: 1, refillPerSec: 0.0001 } });
+    const account = s.game.ctx.store.createAccount({ nickname: 'Mochi', look: TEST_LOOK }, clock);
+    s.game.ctx.store.linkIdentity('dev', 'alice', account.id);
+    const jar = cookieJar(s.url);
+    await devSignIn(jar, 'alice');
+    const touch = vi.spyOn(s.game.ctx.store, 'touchSession');
+    clock += 20 * DAY;
+    expect((await me(jar)).status).toBe(200);
+    expect((await me(jar)).status).toBe(429);
+    expect(setCookie(jar.lastSetCookies, 'paw_sid')).toBeUndefined();
+    expect(touch).toHaveBeenCalledTimes(1);
+  });
+
+  it('/auth/me slides the session only once it has lost about a day', async () => {
+    let clock = 1_000_000_000_000;
+    const s = await start({ now: () => clock });
+    const account = s.game.ctx.store.createAccount({ nickname: 'Mochi', look: TEST_LOOK }, clock);
+    s.game.ctx.store.linkIdentity('dev', 'alice', account.id);
+    const jar = cookieJar(s.url);
+    await devSignIn(jar, 'alice');
+    const signedInAt = clock;
+    const hash = sha256(jar.get('paw_sid')!);
+    const touch = vi.spyOn(s.game.ctx.store, 'touchSession');
+
+    clock += DAY - 60_000; // not quite a day: no write, no new cookie
+    expect((await me(jar)).status).toBe(200);
+    expect(setCookie(jar.lastSetCookies, 'paw_sid')).toBeUndefined();
+    expect(touch).not.toHaveBeenCalled();
+    expect(s.game.ctx.store.getSession(hash, clock)!.expiresAt).toBe(signedInAt + 30 * DAY);
+
+    clock += 2 * 60_000; // a day and a minute: it slides
+    expect((await me(jar)).status).toBe(200);
+    expect(setCookie(jar.lastSetCookies, 'paw_sid')).toMatch(/Max-Age=2592000/);
+    expect(touch).toHaveBeenCalledTimes(1);
+    expect(s.game.ctx.store.getSession(hash, clock)!.expiresAt).toBe(clock + 30 * DAY);
   });
 
   it('sessions slide: /auth/me refreshes the 30-day expiry and re-sets the cookie', async () => {
@@ -446,6 +502,25 @@ describe('auth routes', () => {
     const purge = vi.spyOn(server.game.ctx.store, 'purgeExpiredSessions');
     clock += 31 * DAY;
     await vi.waitFor(() => expect(purge).toHaveBeenCalledWith(clock), { timeout: 2000 });
+  });
+
+  it('the sweep drops ranked pairs older than the pair window and keeps 50 history rows per account', async () => {
+    let clock = 1_000_000_000_000;
+    server = await startTestServer({ graceMs: 100 }, { devAuth: true, now: () => clock });
+    const { store } = server.game.ctx;
+    const a = store.createAccount({ nickname: 'Mochi', look: TEST_LOOK }, clock);
+    for (let i = 0; i < 55; i++) {
+      store.addHistory({
+        accountId: a.id, at: clock + i, mapId: 'sunny-isles', ranked: false, team: 'A', result: 'win',
+        ratingDelta: null, gold: 20, damage: 0, kills: 0, vehicle: 'box-tank',
+      });
+    }
+    store.recordPair('x', 'y', clock - PAIR_WINDOW_MS - 1);
+    store.recordPair('x', 'z', clock - PAIR_WINDOW_MS + 1000);
+    await vi.waitFor(() => expect(store.history(a.id, 100)).toHaveLength(50), { timeout: 2000 });
+    expect(store.history(a.id, 100).at(-1)!.at).toBe(clock + 5);
+    expect(store.pairCountedSince('x', 'y', 0)).toBe(false);
+    expect(store.pairCountedSince('x', 'z', 0)).toBe(true);
   });
 });
 

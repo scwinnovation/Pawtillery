@@ -9,8 +9,13 @@ import { MAX_PROVIDER_USER_ID, type ProviderConfig } from './providers';
 
 export const SESSION_COOKIE = 'paw_sid';
 export const STATE_COOKIE = 'paw_oauth';
-/** Sliding: every `/auth/me` pushes the expiry out again. */
+/** Sliding: `/auth/me` pushes the expiry out again (see `SESSION_SLIDE_MS`). */
 export const SESSION_TTL_MS = 30 * 86_400_000;
+/**
+ * `/auth/me` slides a session (a DB write and a fresh cookie) only once it has lost this much of a
+ * fresh `SESSION_TTL_MS`, so a burst of calls costs no writes.
+ */
+export const SESSION_SLIDE_MS = 86_400_000;
 /** A pending signup has this long, from the callback, to pick a nickname. It doesn't slide. */
 export const PENDING_TTL_MS = 60 * 60_000;
 export const STATE_TTL_MS = 10 * 60_000;
@@ -465,7 +470,11 @@ export function createAuthRouter(ctx: Ctx, cfg: AuthConfig): AuthRouter {
     completeSignIn(provider, userId, req, res, st.guest);
   };
 
+  /** `/auth/me` and `/auth/logout` share one per-IP bucket (apart from hello resumes, which use their own). */
+  const sessionRouteAllowed = (req: IncomingMessage) => ctx.resumeLimiter.take(`auth-session:${cfg.clientIp(req)}`, ctx.now());
+
   const me = (req: IncomingMessage, res: ServerResponse) => {
+    if (!sessionRouteAllowed(req)) return respond(res, 429);
     const now = ctx.now();
     const sid = sessionIdFrom(req.headers.cookie);
     const unauthorized = () => {
@@ -482,8 +491,8 @@ export function createAuthRouter(ctx: Ctx, cfg: AuthConfig): AuthRouter {
       if (session) store.deleteSession(hash);
       return unauthorized();
     }
-    if (account) {
-      // Signed-in sessions slide; a pending signup keeps its fixed hour.
+    if (account && session.expiresAt < now + SESSION_TTL_MS - SESSION_SLIDE_MS) {
+      // Signed-in sessions slide (once they've lost a day); a pending signup keeps its fixed hour.
       store.touchSession(hash, now, SESSION_TTL_MS);
       res.appendHeader('Set-Cookie', cookie(req, SESSION_COOKIE, sid, SESSION_TTL_MS));
     }
@@ -495,6 +504,7 @@ export function createAuthRouter(ctx: Ctx, cfg: AuthConfig): AuthRouter {
 
   const logout = (req: IncomingMessage, res: ServerResponse) => {
     if (!originAllowed(req, true)) return respond(res, 403);
+    if (!sessionRouteAllowed(req)) return respond(res, 429);
     const sid = sessionIdFrom(req.headers.cookie);
     if (sid) store.deleteSession(hashSessionId(sid));
     res.appendHeader('Set-Cookie', cookie(req, SESSION_COOKIE, '', 0));

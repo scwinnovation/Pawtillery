@@ -12,7 +12,7 @@ import {
 } from '@paw/shared';
 import type { GameServerOptions } from '../src/app';
 import { emptyStats, type AccountRow } from '../src/db/store';
-import { SESSION_TTL_MS } from '../src/auth/router';
+import { PENDING_TTL_MS, SESSION_TTL_MS } from '../src/auth/router';
 import {
   closeAllClients, connectClient, connectRaw, cookieJar, devSignIn, startTestServer, TEST_LOOK,
   type CookieJar, type RawClient, type TestServer,
@@ -58,6 +58,15 @@ const youOf = (res: AckResult) => (res as { value: WelcomeMessage }).value.you;
 
 const disconnected = (c: Pick<RawClient, 'socket'>) =>
   new Promise<string>((r) => (c.socket.disconnected ? r('already') : c.socket.once('disconnect', (reason) => r(reason))));
+
+/** What a socket hears until it is dropped: `session.revoked` (with its reason), then the disconnect reason. */
+const endOf = (c: Pick<RawClient, 'socket'>) =>
+  new Promise<string[]>((r) => {
+    const heard: string[] = [];
+    (c.socket as unknown as { on(e: string, fn: (p: { reason: string }) => void): void })
+      .on('session.revoked', (p) => heard.push(`revoked:${p.reason}`));
+    c.socket.once('disconnect', (reason) => r([...heard, reason]));
+  });
 
 /** Connects with the jar and says hello (the nickname is ignored for accounts). */
 async function helloWith(s: TestServer, jar: CookieJar, nickname = 'Ignored') {
@@ -111,9 +120,10 @@ describe('accounts on the socket', () => {
     // A second device (its own browser session) signs in to the same account.
     const other = cookieJar(s.url);
     expect(await devSignIn(other, 'alice')).toBe('/');
-    const gone = disconnected(first.c);
+    const gone = endOf(first.c);
     const second = await helloWith(s, other);
-    expect(await gone).toBe('io server disconnect');
+    // A takeover, not a sign-out: no session.revoked.
+    expect(await gone).toEqual(['io server disconnect']);
     expect(second.welcome.you.id).toBe(first.welcome.you.id);
     expect(second.welcome.token).toBe(first.welcome.token);
     expect(second.welcome.resume).toBe('room');
@@ -188,10 +198,14 @@ describe('accounts on the socket', () => {
     expect(st.members.find((m) => m.playerId === me.id)).toMatchObject({ nickname: 'Bobcat', look: LOOK_B });
     expect(s.game.ctx.registry.byId(me.id)).toMatchObject({ accountId: account.id, nickname: 'Bobcat', rank: { tier: 'alley-cat' } });
 
-    // The browser session is signed in now, for 30 days.
+    // The browser session is signed in now, still on the pending hour until the client's /auth/me
+    // slides it to 30 days and hands the browser the matching cookie.
     const session = store.getSession(hash, clock)!;
-    expect(session).toEqual({ accountId: account.id, pending: null });
-    expect(store.getSession(hash, clock + SESSION_TTL_MS - 1)).not.toBeNull();
+    expect(session).toMatchObject({ accountId: account.id, pending: null });
+    expect(session.expiresAt).toBeLessThanOrEqual(clock + PENDING_TTL_MS);
+    expect((await jar.fetch('/auth/me')).status).toBe(200);
+    expect(jar.lastSetCookies.find((l) => l.startsWith('paw_sid='))).toMatch(/Max-Age=2592000/);
+    expect(store.getSession(hash, clock)!.expiresAt).toBe(clock + SESSION_TTL_MS);
     // The socket is signed in too: account events work, a second finishSignup doesn't.
     expect((await c.emit('account.setLook', { look: TEST_LOOK })).ok).toBe(true);
     expect(await c.emit('account.finishSignup', { nickname: 'Again', look: TEST_LOOK })).toEqual({ ok: false, error: 'not-signed-in' });
@@ -239,6 +253,58 @@ describe('accounts on the socket', () => {
     await gone;
     expect(back.welcome.you).toMatchObject({ id: guest.welcome.you.id, accountId });
     expect(back.welcome.resume).toBe('room');
+  });
+
+  it('a seated guest who saves progress from the room keeps its seat and team, now with the account name and badge', async () => {
+    const s = await start();
+    const store = s.game.ctx.store;
+    const host = await connectClient(s.url, 'Host');
+    const room = await host.emit<RoomState>('room.create', { name: 'Den', teamSize: 2, mapId: 'random' });
+    const id = room.value!.id;
+    const seat = async (nickname: string) => {
+      const c = await connectClient(s.url, nickname);
+      expect((await c.emit('room.join', { id })).ok).toBe(true);
+      expect((await c.emit('room.update', { team: 'B', vehicle: 'yarn-launcher' })).ok).toBe(true);
+      return c;
+    };
+    /** The next room.state the host sees in which `playerId`'s seat is signed in. */
+    const signedInSeat = (playerId: string) =>
+      new Promise<RoomState>((resolve) => {
+        const on = (st: RoomState | null) => {
+          if (!st?.members.find((m) => m.playerId === playerId)?.accountId) return;
+          host.socket.off('room.state', on);
+          resolve(st);
+        };
+        host.socket.on('room.state', on);
+      });
+    const seatOf = (st: RoomState, playerId: string) => st.members.find((m) => m.playerId === playerId);
+
+    // A free nickname: the account is made at once and takes the seat in place.
+    const guest = await seat('Mochi');
+    let seen = signedInSeat(guest.welcome.you.id);
+    expect(await devSignIn(cookieJar(s.url), 'alice', guest.welcome.token)).toBe('/?saved=1');
+    let st = await seen;
+    expect(st.members.map((m) => m.playerId)).toEqual([host.welcome.you.id, guest.welcome.you.id]);
+    expect(seatOf(st, guest.welcome.you.id)).toMatchObject({
+      team: 'B', vehicle: 'yarn-launcher', nickname: 'Mochi',
+      accountId: store.findIdentity('dev', 'alice')!, rank: { tier: 'alley-cat', unranked: true },
+    });
+
+    // A nickname an account took meanwhile: the signup step picks another, and the seat takes that.
+    const other = await seat('Tabby');
+    store.createAccount({ nickname: 'tabby', look: TEST_LOOK }, clock);
+    const jar = cookieJar(s.url);
+    expect(await devSignIn(jar, 'bob', other.welcome.token)).toBe('/?signup=1');
+    const back = await connectWith(s, jar);
+    expect((await back.hello('Tabby', other.welcome.token)).ok).toBe(true);
+    seen = signedInSeat(other.welcome.you.id);
+    expect((await back.emit('account.finishSignup', { nickname: 'Bobcat', look: LOOK_B })).ok).toBe(true);
+    st = await seen;
+    expect(st.members.map((m) => m.playerId)).toEqual([host.welcome.you.id, guest.welcome.you.id, other.welcome.you.id]);
+    expect(seatOf(st, other.welcome.you.id)).toMatchObject({
+      team: 'B', vehicle: 'yarn-launcher', nickname: 'Bobcat', look: LOOK_B,
+      accountId: store.findIdentity('dev', 'bob')!, rank: { tier: 'alley-cat', unranked: true },
+    });
   });
 
   it('a guest upgrade never turns a signed-in session into a second account', async () => {
@@ -416,19 +482,30 @@ describe('accounts on the socket', () => {
     const first = await helloWith(s, jar);
     const res = await jar.fetch('/auth/logout', { method: 'POST', headers: { origin: s.url } });
     expect(res.status).toBe(204);
-    let gone = disconnected(first.c);
+    let gone = endOf(first.c);
     await first.c.emit('account.setLook', { look: LOOK_B }).catch(() => {});
-    await gone;
+    // The socket hears why before it is dropped (so the client shows "signed out", not a takeover).
+    expect(await gone).toEqual(['revoked:signed-out', 'io server disconnect']);
     expect(s.game.ctx.store.getAccount(first.state.id)!.look).toEqual(TEST_LOOK);
 
     // Signing in to another identity in the same browser replaces the session row.
     await devSignIn(jar, 'alice');
     const second = await helloWith(s, jar);
     expect(await devSignIn(jar, 'bob')).toBe('/?signup=1');
-    gone = disconnected(second.c);
+    gone = endOf(second.c);
     void second.c.emit('account.rename', { nickname: 'Hijack' });
-    await gone;
+    expect(await gone).toEqual(['revoked:signed-out', 'io server disconnect']);
     expect(s.game.ctx.store.getAccount(first.state.id)!.nickname).toBe('Mochi');
+  });
+
+  it('an open socket whose session expired hears session.revoked before it is dropped', async () => {
+    const s = await start();
+    const { jar } = await signedIn(s, 'alice', 'Mochi');
+    const { c } = await helloWith(s, jar);
+    clock += SESSION_TTL_MS;
+    const gone = endOf(c);
+    void c.emit('account.setLook', { look: LOOK_B });
+    expect(await gone).toEqual(['revoked:signed-out', 'io server disconnect']);
   });
 
   it('profile.get hides rating for others', async () => {
@@ -561,9 +638,9 @@ describe('accounts on the socket', () => {
     const { jar } = await signedIn(s, 'alice', 'Mochi');
     const c = await connectWith(s, jar);
     await jar.fetch('/auth/logout', { method: 'POST', headers: { origin: s.url } });
-    const gone = disconnected(c);
+    const gone = endOf(c);
     expect(await c.hello('Mochi')).toEqual({ ok: false, error: 'session-expired' });
-    await gone;
+    expect(await gone).toEqual(['revoked:signed-out', 'io server disconnect']);
   });
 
   it('syncAccount pushes a changed account to its live session, seat and socket', async () => {

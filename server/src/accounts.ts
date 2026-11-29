@@ -10,7 +10,7 @@ import {
 } from '@paw/shared';
 import type { Ctx, GameSocket } from './app';
 import { IdentityTakenError, NicknameTakenError, type AccountRow, type LeaderboardRow } from './db/store';
-import { SESSION_TTL_MS, toAccountSummary } from './auth/router';
+import { toAccountSummary } from './auth/router';
 import type { AccountProfile } from './players';
 
 /** `leaderboard.get` reads the ladder at most this often. */
@@ -141,8 +141,8 @@ export function createAccounts(ctx: Ctx): Accounts {
           if (err instanceof IdentityTakenError || err instanceof SignupAborted) return ack({ ok: false, error: 'not-signed-in' });
           throw err;
         }
-        // A signed-in session lasts 30 days (the browser gets the matching cookie from /auth/me).
-        store.touchSession(idHash, now, SESSION_TTL_MS);
+        // The session keeps the pending hour until the client's /auth/me: that call slides it to 30
+        // days and hands the browser the matching cookie (it only slides a session that needs it).
         ctx.setSocketAccount(sock, account.id);
         changed(player, account.id, ack);
       }, { intent: true });

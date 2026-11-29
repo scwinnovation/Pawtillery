@@ -206,6 +206,12 @@ export interface MatchShotMessage {
 }
 export interface MatchEventsMessage { events: ShotEvent[] }
 export type KickedMessage = Record<string, never>;
+/**
+ * Sent just before the server drops a signed-in socket whose browser session is gone: signed out
+ * (here or in another tab), expired, or switched to another account. A takeover by another tab or
+ * device sends no such event.
+ */
+export interface SessionRevokedMessage { reason: 'signed-out' }
 /** One signed-in player's rewards, as everyone in the room sees them: gold and rank tiers, never a rating. */
 export interface MatchRewardsEntry {
   playerId: string;
@@ -244,4 +250,5 @@ export interface ServerToClient {
   'kicked': (payload: KickedMessage) => void;
   /** Your own account, after a signed-in hello and after every change to it. */
   'account.state': (payload: AccountSummary) => void;
+  'session.revoked': (payload: SessionRevokedMessage) => void;
 }

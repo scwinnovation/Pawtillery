@@ -1,9 +1,11 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import type { Database } from 'better-sqlite3';
+import BetterSqlite3, { type Database } from 'better-sqlite3';
 import { VEHICLE_IDS } from '@paw/shared';
 import { openDb } from '../src/db/index.js';
 import { MIGRATIONS, runMigrations } from '../src/db/migrations.js';
-import { Store, NicknameTakenError, IdentityTakenError, type HistoryRow } from '../src/db/store.js';
+import {
+  Store, NicknameTakenError, IdentityTakenError, LEADERBOARD_SQL, POSITION_SQL, type HistoryRow,
+} from '../src/db/store.js';
 
 const look = { coat: 'orange', scarf: 'red' } as const;
 const T0 = 1_000_000;
@@ -31,6 +33,27 @@ describe('store', () => {
     expect(n()).toBe(MIGRATIONS.length);
     runMigrations(db); // running again must not re-apply
     expect(n()).toBe(MIGRATIONS.length);
+  });
+
+  it('a database at version 1 is brought up to the latest version', () => {
+    const old = new BetterSqlite3(':memory:');
+    old.exec('CREATE TABLE migrations (version INTEGER PRIMARY KEY, applied_at INTEGER)');
+    old.exec(MIGRATIONS[0]!);
+    old.prepare('INSERT INTO migrations (version, applied_at) VALUES (1, 0)').run();
+    runMigrations(old);
+    const versions = (old.prepare('SELECT version FROM migrations ORDER BY version').all() as { version: number }[]).map((r) => r.version);
+    expect(versions).toEqual(MIGRATIONS.map((_, i) => i + 1));
+    expect(old.prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'accounts_ladder'").get()).toBeDefined();
+    old.close();
+  });
+
+  it('the leaderboard and positionOf queries walk the ladder index, with no sort step', () => {
+    const plan = (sql: string, ...args: unknown[]) =>
+      (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...args) as { detail: string }[]).map((r) => r.detail).join('\n');
+    const board = plan(LEADERBOARD_SQL, 5, 100);
+    expect(board).toMatch(/USING (COVERING )?INDEX accounts_ladder/);
+    expect(board).not.toMatch(/TEMP B-TREE/);
+    expect(plan(POSITION_SQL, 5, 1000, 1000, 5, 5, 0, 0, 'x')).toMatch(/USING (COVERING )?INDEX accounts_ladder/);
   });
 
   it('rejects a database newer than the code', () => {
@@ -123,11 +146,11 @@ describe('store', () => {
 
   it('session pending -> attach', () => {
     store.createSession('h1', null, { provider: 'google', userId: 'g1' }, T0, 1000);
-    expect(store.getSession('h1', T0 + 1)).toEqual({ accountId: null, pending: { provider: 'google', userId: 'g1' } });
+    expect(store.getSession('h1', T0 + 1)).toMatchObject({ accountId: null, pending: { provider: 'google', userId: 'g1' } });
     const a = store.createAccount({ nickname: 'Mochi', look }, T0);
     expect(store.attachSession('h1', a.id, T0 + 2)).toBe(true);
     expect(store.attachSession('h1', a.id, T0 + 2)).toBe(false); // no longer pending
-    expect(store.getSession('h1', T0 + 2)).toEqual({ accountId: a.id, pending: null });
+    expect(store.getSession('h1', T0 + 2)).toMatchObject({ accountId: a.id, pending: null });
     store.touchSession('h1', T0 + 900, 1000);
     expect(store.getSession('h1', T0 + 1500)).not.toBeNull();
     expect(store.touchSession('nope', T0, 1000)).toBeUndefined();
@@ -237,6 +260,34 @@ describe('store', () => {
     expect(store.pairCountedSince('b', 'a', 501)).toBe(false);
     store.recordPair('a', 'b', 900);
     expect(store.pairCountedSince('a', 'b', 800)).toBe(true);
+  });
+
+  it('pruneRankedPairs deletes only pairs recorded before the cutoff', () => {
+    store.recordPair('a', 'b', 100);
+    store.recordPair('a', 'c', 499);
+    store.recordPair('b', 'c', 500);
+    expect(store.pruneRankedPairs(500)).toBe(2);
+    expect(store.pairCountedSince('a', 'b', 0)).toBe(false);
+    expect(store.pairCountedSince('a', 'c', 0)).toBe(false);
+    expect(store.pairCountedSince('b', 'c', 0)).toBe(true);
+    expect(store.pruneRankedPairs(500)).toBe(0);
+  });
+
+  it('pruneHistory keeps only the newest rows of each account', () => {
+    const a = store.createAccount({ nickname: 'Mochi', look }, T0);
+    const b = store.createAccount({ nickname: 'Tofu', look }, T0);
+    for (let at = 1; at <= 6; at++) store.addHistory(histRow(a.id, at));
+    store.addHistory(histRow(a.id, 6)); // same time: the later row is the newer one
+    for (let at = 1; at <= 2; at++) store.addHistory(histRow(b.id, at));
+    expect(store.pruneHistory(3)).toBe(4);
+    const kept = (db.prepare('SELECT id, at FROM match_history WHERE account_id = ? ORDER BY id').all(a.id) as { id: number; at: number }[]);
+    expect(kept.map((r) => r.at)).toEqual([5, 6, 6]);
+    expect(store.history(b.id)).toHaveLength(2);
+    expect(store.pruneHistory(3)).toBe(0);
+    // Ties at the cutoff go by id, as history() orders them: the older of two equal-time rows goes.
+    expect(store.pruneHistory(1)).toBe(3);
+    expect((db.prepare('SELECT id FROM match_history WHERE account_id = ?').all(a.id) as { id: number }[]).map((r) => r.id))
+      .toEqual([kept[2]!.id]);
   });
 
   it('transaction rolls back on throw', () => {

@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { Server, type Socket } from 'socket.io';
 import {
+  PAIR_WINDOW_MS,
   RateLimiter,
   type Ack,
   type ClientToServer,
@@ -26,8 +27,12 @@ import type { ProviderConfig } from './auth/providers';
 export interface Timing { turnMs: number; graceMs: number; walkTickMs: number; resultsMs: number }
 export const DEFAULT_TIMING: Timing = { turnMs: 20000, graceMs: 60000, walkTickMs: 50, resultsMs: 8000 };
 
-/** How often the sweep deletes expired auth sessions. */
+/** How often the sweep deletes expired auth sessions and ranked pairs outside the pair window. */
 const SESSION_PURGE_MS = 60_000;
+/** How often the sweep trims match history (a scan of the whole table, so rarely). */
+const HISTORY_PRUNE_MS = 60 * 60_000;
+/** Match history rows kept per account (profiles show the newest `PROFILE_HISTORY`). */
+export const HISTORY_KEEP = 50;
 
 /** The Vite dev server's origin: outside production it may also bring a `paw_sid` cookie to a socket. */
 const VITE_DEV_ORIGIN = 'http://localhost:5173';
@@ -225,8 +230,9 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
     ...(process.env.NODE_ENV !== 'production' ? [VITE_DEV_ORIGIN] : []),
   ]);
   /**
-   * The socket's session re-read from the store: null for guests, 'revoked' (and the socket is
-   * dropped) when it was deleted or switched to another account since the socket connected.
+   * The socket's session re-read from the store: null for guests, 'revoked' (and the socket hears
+   * `session.revoked`, then is dropped) when it was deleted, expired or switched to another account
+   * since the socket connected.
    */
   const authOf = (socket: GameSocket, revoke = true) => {
     const s = socketSessions.get(socket);
@@ -236,6 +242,8 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
     if (!row || row.accountId !== s.accountId || (row.accountId && !account)) {
       if (!revoke) return 'revoked' as const;
       socketSessions.delete(socket);
+      // Tell the client why first, so it says "signed out" rather than "open in another tab".
+      socket.emit('session.revoked', { reason: 'signed-out' });
       setImmediate(() => socket.disconnect(true));
       return 'revoked' as const;
     }
@@ -420,16 +428,26 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
   });
 
   let lastPurge = -Infinity;
+  let lastHistoryPrune = -Infinity;
   const sweep = setInterval(() => {
     const t = now();
     if (t - lastPurge >= SESSION_PURGE_MS) {
       lastPurge = t;
       try {
         store.purgeExpiredSessions(t);
+        store.pruneRankedPairs(t - PAIR_WINDOW_MS);
       } catch (err) {
-        console.error('session purge failed', err);
+        console.error('session or ranked pair purge failed', err);
       }
       authRouter?.prune(t);
+    }
+    if (t - lastHistoryPrune >= HISTORY_PRUNE_MS) {
+      lastHistoryPrune = t;
+      try {
+        store.pruneHistory(HISTORY_KEEP);
+      } catch (err) {
+        console.error('match history prune failed', err);
+      }
     }
     for (const player of registry.expire(t)) expireSession(player);
     // Full buckets carry no state: dropping them keeps the per-IP maps from growing forever.

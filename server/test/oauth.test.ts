@@ -210,7 +210,7 @@ describe('google oauth', () => {
     expect(idp.userRequests).toHaveLength(1);
     expect(idp.userRequests[0]!.method).toBe('GET');
     expect(idp.userRequests[0]!.headers.get('authorization')).toMatch(/^Bearer [A-Za-z0-9_-]+$/);
-    expect(s.game.ctx.store.getSession(sha256hex(jar.get('paw_sid')!), Date.now())).toEqual({
+    expect(s.game.ctx.store.getSession(sha256hex(jar.get('paw_sid')!), Date.now())).toMatchObject({
       accountId: null, pending: { provider: 'google', userId: 'sub-1' },
     });
   });

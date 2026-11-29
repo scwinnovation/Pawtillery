@@ -9,13 +9,15 @@ let tmp: string;
 let site: string;
 let server: TestServer;
 
-function get(path: string): Promise<{ status: number; type: string | undefined; body: string }> {
+type Reply = { status: number; type: string | undefined; body: string; headers: import('node:http').IncomingHttpHeaders };
+
+function get(path: string): Promise<Reply> {
   return new Promise((resolve, reject) => {
     // http.request sends the path verbatim, unlike fetch, which normalizes dot segments.
     const req = request({ host: 'localhost', port: server.port, path, method: 'GET' }, (res) => {
       let body = '';
       res.on('data', (c) => (body += c));
-      res.on('end', () => resolve({ status: res.statusCode ?? 0, type: res.headers['content-type'], body }));
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, type: res.headers['content-type'], body, headers: res.headers }));
     });
     req.on('error', reject);
     req.end();
@@ -79,6 +81,15 @@ describe('static hosting', () => {
     expect(raw.body).not.toContain('SECRET');
     expect((await get('/%00')).status).toBe(400);
     expect((await get('/%E0%A4%A')).status).toBe(400);
+  });
+
+  test('every static response carries nosniff, frame-ancestors and same-origin referrer headers', async () => {
+    for (const path of ['/', '/assets/a.js', '/some/route', '/assets/missing.js', '/..%2fsecret.txt', '/%00']) {
+      const r = await get(path);
+      expect(r.headers['x-content-type-options'], path).toBe('nosniff');
+      expect(r.headers['content-security-policy'], path).toBe("frame-ancestors 'self'");
+      expect(r.headers['referrer-policy'], path).toBe('same-origin');
+    }
   });
 
   test('a missing index.html yields an error response instead of crashing the server', async () => {

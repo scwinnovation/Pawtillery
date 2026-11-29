@@ -57,6 +57,10 @@ export const MIGRATIONS: string[] = [
     PRIMARY KEY (a, b)
   );
   `,
+  // The ladder: leaderboard() walks it in order and stops at its limit; positionOf() counts a range of it.
+  `
+  CREATE INDEX accounts_ladder ON accounts(rating DESC, ranked_played DESC, created_at, id);
+  `,
 ];
 
 /**
