@@ -607,7 +607,7 @@ const BADGE_COL = 146;
 const BADGE_ROWS = [[128, 78], [64, 196], [32, 254], [20, 292]] as const;
 addPanels([{
   title: 'Rank badges',
-  note: 'drawRankBadge for every tier, climbing left to right, then unranked; at 128, 64, 32 and 20 px, and 20 px on a dark plate.',
+  note: 'drawRankBadge for every tier, climbing left to right, then unranked; at 128, 64, 32 and 20 px, and 16 px (the battle name-plate size) on a dark plate.',
   w: 1320,
   h: 370,
   draw(ctx) {
@@ -618,7 +618,7 @@ addPanels([{
     BADGES.forEach((badge, i) => {
       const x = 76 + i * BADGE_COL;
       for (const [size, y] of BADGE_ROWS) art.drawRankBadge(ctx, badge, x, y, size);
-      art.drawRankBadge(ctx, badge, x, 334, 20);
+      art.drawRankBadge(ctx, badge, x, 334, 16);
       ctx.font = '700 12px ui-rounded, Nunito, system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillStyle = '#fff';

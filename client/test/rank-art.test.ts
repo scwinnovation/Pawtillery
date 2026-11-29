@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { RANK_TIERS, type RankBadge } from '@game/shared';
 import { mockContext } from './mock-canvas';
@@ -57,7 +59,7 @@ const BADGES: [string, RankBadge][] = [
 
 describe('drawRankBadge', () => {
   test.each(BADGES)('%s draws a full badge and leaves the canvas state as it found it', (_name, badge) => {
-    for (const size of [16, 20, 64, 128]) {
+    for (const size of [16, 20, 28, 64, 128]) {
       const c = stateContext();
       expect(() => drawRankBadge(c.ctx, badge, 40, 50, size)).not.toThrow();
       if (size >= 64) expect(c.calls.length).toBeGreaterThan(20);
@@ -78,6 +80,18 @@ describe('drawRankBadge', () => {
     drawRankBadge(small.ctx, badge, 0, 0, 20);
     drawRankBadge(big.ctx, badge, 0, 0, 64);
     expect(small.calls.length).toBeLessThan(big.calls.length);
+  });
+
+  test.each(BADGES)('%s switches to full detail at exactly 28 px', (_name, badge) => {
+    const count = (size: number) => {
+      const c = stateContext();
+      drawRankBadge(c.ctx, badge, 0, 0, size);
+      return c.calls.length;
+    };
+    // Only the detail level depends on size, so 28 px draws everything 64 px does.
+    expect(count(28)).toBe(count(64));
+    expect(count(27)).toBeLessThan(count(28));
+    expect(count(16)).toBe(count(27));
   });
 
   test('every tier draws something different', () => {
@@ -121,6 +135,27 @@ describe('drawRankBadge', () => {
     expect(warm).toBeGreaterThan(0);
     for (const [, badge] of BADGES) for (const size of [20, 64, 128]) drawRankBadge(stateContext().ctx, badge, 0, 0, size);
     expect(pathsBuilt).toBe(warm);
+  });
+});
+
+describe('rank art source', () => {
+  test('has no paw or cat helpers left', () => {
+    const src = readFileSync(resolve(__dirname, '../src/art/rank.ts'), 'utf8');
+    const idents = new Set(src.match(/[A-Za-z_$][\w$]*/g) ?? []);
+    // The old tier helpers and their path-constant prefixes.
+    const OLD_HELPERS = ['kitten', 'alleyCat', 'houseCat', 'tomcat', 'prowler', 'nightHunter', 'bigCat', 'lionHeart', 'paw', 'earStar'];
+    for (const name of OLD_HELPERS) expect(idents.has(name), name).toBe(false);
+    for (const id of idents) expect(id, id).not.toMatch(/^(KITTEN|ALLEY|HOUSE|TOM|PROWL|NIGHT|BIG|LION)_/);
+    // Every word, in code or comments, split at camelCase and snake_case boundaries. ("Ear" is not
+    // listed: wheat has ears.)
+    const words = new Set(
+      (src.match(/[A-Za-z]+/g) ?? []).flatMap((w) => w.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(' ')),
+    );
+    const CAT_WORDS = [
+      'paw', 'paws', 'pawprint', 'kitten', 'cat', 'cats', 'tomcat', 'prowler', 'lion', 'whisker', 'whiskers',
+      'fang', 'fangs', 'mane', 'tiger', 'claw', 'claws', 'meow', 'collar',
+    ];
+    for (const w of CAT_WORDS) expect(words.has(w), w).toBe(false);
   });
 });
 
