@@ -9,8 +9,13 @@ import { pointer } from './pointer';
 
 function fakeSink() {
   let aim: AimState = { angle: 45, facing: 1, min: 10, max: 80 };
+  let walking: -1 | 0 | 1 = 0;
   return {
-    move: vi.fn(),
+    // As the real controls: a walk turns the cat its way, and it can't be turned while walking.
+    move: vi.fn((dir: -1 | 0 | 1) => {
+      walking = dir;
+      if (dir !== 0) aim = { ...aim, facing: dir };
+    }),
     setAngle: vi.fn((deg: number) => { aim = { ...aim, angle: deg }; }),
     selectShot: vi.fn(),
     useItem: vi.fn(),
@@ -21,7 +26,7 @@ function fakeSink() {
     powerHold: vi.fn(),
     fireAt: vi.fn(),
     holdCancel: vi.fn(),
-    face: vi.fn((dir: 1 | -1) => { aim = { ...aim, facing: dir }; }),
+    face: vi.fn((dir: 1 | -1) => { if (walking === 0) aim = { ...aim, facing: dir }; }),
     pan: vi.fn(),
     zoom: vi.fn(),
     aim: vi.fn(() => aim),
@@ -380,18 +385,59 @@ describe('installTouch: the slingshot pull', () => {
 
   test('holding a walk button does not cancel a pull', () => {
     const left = q('[data-walk="-1"]');
-    on(left, 'pointerdown', 0, 0, 3);
+    on(left, 'pointerdown', 0, 0, 3); // walking left: the cat faces left
     on(canvas, 'pointerdown', CAT.x, CAT.y, 1);
-    at(0, () => on(canvas, 'pointermove', 100, 400, 1));
+    // Pulled down-right: the shot flies up-left, the way the cat faces.
+    at(0, () => on(canvas, 'pointermove', 300, 400, 1));
     on(left, 'pointermove', 2, 0, 3);
-    at(100, () => on(canvas, 'pointermove', 90, 410, 1));
+    at(100, () => on(canvas, 'pointermove', 310, 410, 1));
     on(left, 'pointerup', 2, 0, 3);
     on(left, 'pointerdown', 0, 0, 4); // pressed again mid-pull
-    at(200, () => on(canvas, 'pointerup', 90, 410, 1));
+    at(200, () => on(canvas, 'pointerup', 310, 410, 1));
+    const want = pullToShot(PIVOT, { x: 310, y: 410 }, -1, 10, 80)!;
+    expect(want.facing).toBe(-1);
     expect(sink.move.mock.calls).toEqual([[-1], [0], [-1]]);
     expect(sink.holdCancel).not.toHaveBeenCalled();
     expect(sink.zoom).not.toHaveBeenCalled();
-    expect(sink.fireAt.mock.calls).toEqual([[shotAt(90, 410).power]]);
+    expect(sink.setAngle).toHaveBeenLastCalledWith(want.angle);
+    expect(sink.fireAt.mock.calls).toEqual([[want.power]]);
+  });
+
+  test('a same-side pull while walking still fires', () => {
+    on(q('[data-walk="1"]'), 'pointerdown', 0, 0, 3); // walking right: the cat faces right
+    on(canvas, 'pointerdown', CAT.x, CAT.y, 1);
+    at(0, () => on(canvas, 'pointermove', 100, 400, 1)); // the shot flies up-right
+    at(100, () => on(canvas, 'pointerup', 100, 400, 1));
+    expect(sink.holdCancel).not.toHaveBeenCalled();
+    expect(sink.setAngle).toHaveBeenLastCalledWith(shotAt(100, 400).angle);
+    expect(sink.fireAt.mock.calls).toEqual([[shotAt(100, 400).power]]);
+  });
+
+  test('a flipped pull while walking does not fire', () => {
+    on(q('[data-walk="-1"]'), 'pointerdown', 0, 0, 3); // walking left: the cat faces left
+    on(canvas, 'pointerdown', CAT.x, CAT.y, 1);
+    // Pulled down-left: the shot wants to fly up-right, which the walking cat can't face.
+    at(0, () => on(canvas, 'pointermove', 100, 400, 1));
+    expect(shotAt(100, 400).facing).toBe(1);
+    expect(sink.powerHold).toHaveBeenLastCalledWith(0);
+    expect(feedback.show).toHaveBeenLastCalledWith({ kind: 'pull', pointer: { x: 100, y: 400 }, angle: 45, power: 0 });
+    at(100, () => on(canvas, 'pointerup', 100, 400, 1));
+    expect(sink.setAngle).not.toHaveBeenCalled();
+    expect(sink.fireAt).not.toHaveBeenCalled();
+    expect(sink.holdCancel).toHaveBeenCalledTimes(1);
+    expect(sink.aim().facing).toBe(-1);
+  });
+
+  test('a pull whose facing cannot be applied at release cancels', () => {
+    on(canvas, 'pointerdown', CAT.x, CAT.y, 1);
+    at(0, () => on(canvas, 'pointermove', 100, 400, 1)); // the lift-off sample: facing right
+    at(100, () => on(canvas, 'pointermove', 300, 400, 1)); // turned to face left
+    on(q('[data-walk="-1"]'), 'pointerdown', 0, 0, 3); // now walking left: can't turn back
+    at(120, () => on(canvas, 'pointerup', 300, 400, 1));
+    expect(sink.aim().facing).toBe(-1);
+    expect(sink.fireAt).not.toHaveBeenCalled();
+    expect(sink.holdCancel).toHaveBeenCalledTimes(1);
+    expect(feedback.show).toHaveBeenLastCalledWith(null);
   });
 
   test('the pull follows the cat while it walks', () => {

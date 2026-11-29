@@ -53,9 +53,10 @@ export class DirectDrag {
       this.cancel();
       return false;
     }
-    const shot = pullToShot(screen.pivot, p, aim.facing, aim.min, aim.max);
+    let shot = pullToShot(screen.pivot, p, aim.facing, aim.min, aim.max);
+    // A shot the cat can't face (it's walking the other way) counts as the dead zone.
+    if (shot && !this.turnTo(shot.facing)) shot = null;
     if (shot) {
-      if (shot.facing !== aim.facing) this.sink.face(shot.facing);
       this.sink.setAngle(shot.angle);
       this.sink.powerHold(shot.power);
     } else {
@@ -89,13 +90,10 @@ export class DirectDrag {
     const shot = this.samples.atLiftOff(this.now());
     const min = kind === 'pull' ? 1 : BAR_CANCEL_POWER;
     if (!this.sink.myTurn() || !shot || shot.power < min) return this.cancel();
+    // Fire the sampled aim, not the last move's; a facing the cat can't take now cancels.
+    if (kind === 'pull' && !this.turnTo(shot.facing)) return this.cancel();
     this.end();
-    if (kind === 'pull') {
-      // Fire the sampled aim, not the last move's.
-      const aim = this.sink.aim();
-      if (aim && aim.facing !== shot.facing) this.sink.face(shot.facing);
-      this.sink.setAngle(shot.angle);
-    }
+    if (kind === 'pull') this.sink.setAngle(shot.angle);
     this.sink.fireAt(shot.power);
   }
 
@@ -104,6 +102,12 @@ export class DirectDrag {
     if (this.current === null) return;
     this.end();
     this.sink.holdCancel();
+  }
+
+  /** Turns my cat to `facing` if needed; false if it doesn't face that way after (walking, no cat). */
+  private turnTo(facing: 1 | -1): boolean {
+    if (this.sink.aim()?.facing !== facing) this.sink.face(facing);
+    return this.sink.aim()?.facing === facing;
   }
 
   private end(): void {
