@@ -37,7 +37,7 @@ export interface InputSink {
   powerHold(power: number): void;
   /** Fires at `power` now (flushes the pending angle first; once per turn). */
   fireAt(power: number): void;
-  /** Drops a held power without firing. */
+  /** Drops a held power without firing (a FIRE or Space timer charge is left alone). */
   holdCancel(): void;
   /** Turns my cat in place (the aim handle dragged over to the other side). */
   face(dir: 1 | -1): void;
@@ -158,7 +158,8 @@ export class BattleControls implements InputSink {
   }
 
   holdCancel(): void {
-    if (!this.charging) return;
+    // Only a held power: a FIRE or Space charge running meanwhile is not this drag's to drop.
+    if (!this.held) return;
     this.charging = false;
     this.held = false;
     this.power = 0;

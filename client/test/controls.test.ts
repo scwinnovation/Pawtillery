@@ -271,6 +271,43 @@ describe('BattleControls', () => {
       expect(sent()).toEqual([]);
     });
 
+    test('holdCancel leaves a FIRE (or Space) timer charge alone: its release still fires', () => {
+      const { c, fires } = setup();
+      c.chargeStart();
+      vi.advanceTimersByTime(800);
+      c.holdCancel(); // a tap on my cat while FIRE is held
+      c.tick();
+      expect(c.charging).toBe(true);
+      expect(c.power).toBeCloseTo(powerAt(800));
+      c.chargeRelease();
+      expect(fires().map((f) => f.payload)).toEqual([{ power: Math.round(powerAt(800)) }]);
+    });
+
+    test('chargeRelease is ignored while a direct power is held', () => {
+      const { c, fires } = setup();
+      c.chargeStart();
+      c.powerHold(40);
+      c.chargeRelease();
+      expect(fires()).toEqual([]);
+      expect(c.charging).toBe(true);
+      expect(c.power).toBe(40);
+    });
+
+    test('fireAt clears the hold: after a refused fire, the next charge uses the timer', async () => {
+      const { c, sock, fires } = setup();
+      c.powerHold(30);
+      c.fireAt(30);
+      fires()[0]!.ack(null, { ok: false, error: 'not-your-turn' });
+      await Promise.resolve();
+      await Promise.resolve();
+      c.chargeStart();
+      vi.advanceTimersByTime(500);
+      c.tick();
+      expect(c.power).toBeCloseTo(powerAt(500));
+      c.chargeRelease();
+      expect(sock.sent.filter((s) => s.event === 'match.fire').map((f) => f.payload)).toEqual([{ power: 30 }, { power: Math.round(powerAt(500)) }]);
+    });
+
     test('powerHold and fireAt are ignored when it is not my turn', () => {
       const { c, state, sent } = setup();
       state.turn = null;
