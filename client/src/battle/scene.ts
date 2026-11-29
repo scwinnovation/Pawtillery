@@ -752,11 +752,13 @@ export class BattleScene implements DragFeedback {
 
   /**
    * E2E only: my unit's body and barrel pivot on screen (`"x,y"`, CSS px, rounded) on the canvas's
-   * `data-aim-body` and `data-aim-pivot`, on my turn; removed otherwise.
+   * `data-aim-body` and `data-aim-pivot`, on my turn; removed otherwise. The readout chip's rect
+   * (`"x,y,w,h"`) goes on `data-readout-chip` as it is drawn, and is removed here once none shows.
    */
   private exposeAim(): void {
     const s = this.aimScreen(this.cam);
     const d = this.canvas.dataset;
+    if (!this.readout) delete d.readoutChip;
     if (!s) {
       delete d.aimBody;
       delete d.aimPivot;
@@ -801,6 +803,7 @@ export class BattleScene implements DragFeedback {
       ? this.hud.center.getBoundingClientRect().top - this.canvas.getBoundingClientRect().top
       : null;
     const c = chipRect(r, s.body, g.measureText(text).width, this.viewW, this.viewH, hudTop);
+    if (this.e2e) this.canvas.dataset.readoutChip = [c.x, c.y, c.w, c.h].map(Math.round).join(',');
     g.beginPath();
     g.roundRect(c.x, c.y, c.w, c.h, 12);
     g.fillStyle = 'rgba(29, 26, 46, 0.85)';

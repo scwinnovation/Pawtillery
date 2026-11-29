@@ -17,7 +17,7 @@ and phone browsers.
 npm install
 npm run dev     # server on :3000 (tsx watch), client on http://localhost:5173 (Vite, proxies /socket.io)
 npm test        # unit tests: vitest, projects shared, server, client
-npm run e2e     # builds the client, then Chromium browsers play a guest 1v1 and a ranked 1v1 (Playwright)
+npm run e2e     # builds the client, then Chromium browsers play a guest 1v1 (desktop vs phone) and a ranked 1v1 (Playwright)
 ```
 
 To try accounts locally without Google, start the server with the dev sign-in provider:

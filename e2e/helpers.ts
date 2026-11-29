@@ -27,7 +27,8 @@ const ANGLE = 45;
 const VEHICLE = VEHICLES['box-tank'];
 const WEAPON = WEAPONS[VEHICLE.shots.s1];
 
-export interface Player { page: Page; nickname: string; team: TeamId }
+/** A player's browser; `touch` is a phone (a touch screen): its drags are fingers, not the mouse. */
+export interface Player { page: Page; nickname: string; team: TeamId; touch?: boolean }
 
 const spawnOf = (team: TeamId): number => E2E_MAP.spawnXs[team][0]!;
 const GROUND_Y = terrainFromMap(E2E_MAP).surfaceBelow(spawnOf('A'), 0)!;
@@ -156,38 +157,122 @@ async function aimPoints(page: Page): Promise<{ body: Vec2; pivot: Vec2 }> {
 }
 
 /**
+ * A drag from `from` to `to` (page px) in 6 steps: hold still past the 60 ms lift-off sample, run
+ * `held` (still pressed), and let go. The mouse, or on a touch player's page one finger, sent as
+ * real touch events over CDP (Playwright's touchscreen API can only tap).
+ */
+async function drag(p: Player, from: Vec2, to: Vec2, held: () => Promise<void>): Promise<void> {
+  const page = p.page;
+  const STEPS = 6;
+  if (!p.touch) {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: STEPS });
+    await page.waitForTimeout(80);
+    await held();
+    await page.mouse.up();
+    return;
+  }
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const touch = (type: 'touchStart' | 'touchMove', { x, y }: Vec2) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [{ x, y, id: 1 }] });
+    await touch('touchStart', from);
+    for (let i = 1; i <= STEPS; i++) {
+      await touch('touchMove', { x: from.x + ((to.x - from.x) * i) / STEPS, y: from.y + ((to.y - from.y) * i) / STEPS });
+    }
+    await page.waitForTimeout(80);
+    await held();
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } finally {
+    await cdp.detach();
+  }
+}
+
+/**
+ * While a drag is held: the readout chip (e2e mode puts its rect on the canvas) is on screen and
+ * no item button covers it; a bar chip sits above the HUD's centre column (the item bar).
+ */
+async function expectChipClear(page: Page, how: 'pull' | 'bar'): Promise<void> {
+  const seen = await page.evaluate(() => {
+    const canvas = document.querySelector<HTMLCanvasElement>('canvas.battle-canvas')!;
+    const chip = canvas.dataset.readoutChip?.split(',').map(Number);
+    if (!chip) return null;
+    const o = canvas.getBoundingClientRect();
+    const [x, y, w, h] = [o.left + chip[0]!, o.top + chip[1]!, chip[2]!, chip[3]!];
+    const points = [[x + 2, y + 2], [x + w - 2, y + 2], [x + 2, y + h - 2], [x + w - 2, y + h - 2], [x + w / 2, y + h / 2]];
+    const covered = points.filter(([px, py]) => document.elementFromPoint(px!, py!)?.closest('.hud-item'));
+    const centerTop = document.querySelector('.hud-center')!.getBoundingClientRect().top;
+    return { chip: { x, y, w, h }, covered, centerTop };
+  });
+  expect(seen, `the ${how} readout chip should show while the drag is held`).not.toBeNull();
+  expect(seen!.covered, `no item button should cover the ${how} chip at ${JSON.stringify(seen!.chip)}`).toEqual([]);
+  if (how === 'bar') expect(seen!.chip.y + seen!.chip.h).toBeLessThanOrEqual(seen!.centerTop - 8 + 1);
+}
+
+/** The power bar's grab area on a touch screen (CSS px), as `elementFromPoint` finds it. */
+interface GrabArea {
+  /** The rows (top, bottom exclusive, and how many) that hit the bar, down the bar's middle. */
+  top: number; bottom: number; height: number;
+  /** The drawn bar, and the item buttons' lowest edge (null: no items). */
+  barTop: number; barBottom: number; itemsBottom: number | null;
+  /** Rows of item buttons (summed over all of them, down each one's middle) that hit the bar. */
+  overItems: number;
+}
+
+async function barGrabArea(page: Page): Promise<GrabArea> {
+  return page.evaluate(() => {
+    const bar = document.querySelector('.hud-power[data-power-bar]')!.getBoundingClientRect();
+    const onBar = (x: number, y: number) => !!document.elementFromPoint(x, y)?.closest('[data-power-bar]');
+    const cx = bar.left + bar.width / 2;
+    const rows: number[] = [];
+    for (let y = Math.floor(bar.top - 60); y <= bar.bottom + 60; y++) if (onBar(cx, y + 0.5)) rows.push(y);
+    let overItems = 0;
+    let itemsBottom: number | null = null;
+    for (const item of Array.from(document.querySelectorAll('.hud-item'))) {
+      const r = item.getBoundingClientRect();
+      itemsBottom = Math.max(itemsBottom ?? -Infinity, r.bottom);
+      for (let y = Math.floor(r.top); y < r.bottom; y++) if (onBar(r.left + r.width / 2, y + 0.5)) overItems++;
+    }
+    return {
+      top: rows[0] ?? NaN, bottom: (rows.at(-1) ?? NaN) + 1, height: rows.length,
+      barTop: bar.top, barBottom: bar.bottom, itemsBottom, overItems,
+    };
+  });
+}
+
+/**
  * The slingshot pull: press on my cat's body, pull to `pivot − dir × (24 + power × 2)` (the shot
- * flies along `dir`, opposite the pull, at `angle` toward the other cat) in 6 steps, hold still
- * past the 60 ms lift-off sample, and let go.
+ * flies along `dir`, opposite the pull, at `angle` toward the other cat), hold still past the
+ * 60 ms lift-off sample, and let go.
  */
 async function pull(p: Player, angle: number, power: number): Promise<void> {
   const page = p.page;
   const { body, pivot } = await aimPoints(page);
   const onCanvas = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.matches('canvas.battle-canvas') ?? false, body);
-  expect(onCanvas, `the battlefield should be under the mouse at my cat (${body.x},${body.y})`).toBe(true);
+  expect(onCanvas, `the battlefield should be under the pointer at my cat (${body.x},${body.y})`).toBe(true);
   const facing = p.team === 'A' ? 1 : -1;
   const a = (angle * Math.PI) / 180;
   const dir = { x: Math.cos(a) * facing, y: -Math.sin(a) };
   const reach = 24 + power * 2;
-  await page.mouse.move(body.x, body.y);
-  await page.mouse.down();
-  await page.mouse.move(pivot.x - dir.x * reach, pivot.y - dir.y * reach, { steps: 6 });
-  await page.waitForTimeout(80);
-  await page.mouse.up();
+  await drag(p, body, { x: pivot.x - dir.x * reach, y: pivot.y - dir.y * reach }, () => expectChipClear(page, 'pull'));
 }
 
 /** The power-bar drag: press at the bar's left edge, drag to `power`, hold still, let go. */
-async function dragBar(page: Page, power: number): Promise<void> {
+async function dragBar(p: Player, power: number): Promise<void> {
+  const page = p.page;
   const box = await page.locator('.hud-power[data-power-bar]').boundingBox();
   if (!box) throw new Error('The power bar is not on screen');
+  if (p.touch) {
+    const grab = await barGrabArea(page);
+    console.log(`${p.nickname}: the power bar's grab area is ${JSON.stringify(grab)}`);
+    expect(grab.height, 'the power bar should be at least 44 px tall to a finger').toBeGreaterThanOrEqual(44);
+    expect(grab.overItems, 'the power bar should not take presses meant for the item buttons').toBe(0);
+  }
   const y = box.y + box.height / 2;
   const onBar = await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('[data-power-bar]'), { x: box.x + 1, y });
-  expect(onBar, `the power bar should take the mouse at its left edge (${box.x},${y})`).toBe(true);
-  await page.mouse.move(box.x, y);
-  await page.mouse.down();
-  await page.mouse.move(box.x + (box.width * power) / 100, y, { steps: 6 });
-  await page.waitForTimeout(80);
-  await page.mouse.up();
+  expect(onBar, `the power bar should take the pointer at its left edge (${box.x},${y})`).toBe(true);
+  await drag(p, { x: box.x, y }, { x: box.x + (box.width * power) / 100, y }, () => expectChipClear(page, 'bar'));
 }
 
 async function shoot(p: Player, how: ShotHow): Promise<void> {
@@ -204,7 +289,7 @@ async function shoot(p: Player, how: ShotHow): Promise<void> {
     return;
   }
   if (how === 'pull') await pull(p, angle, power);
-  else await dragBar(page, power);
+  else await dragBar(p, power);
   // Fired at once, not by the turn running out: the HUD goes idle within a few seconds, and the
   // last-power marker shows my shot's power (within one: the aim points are whole pixels).
   await expect(page.locator('.hud'), `the ${how} shot should fire`).toHaveClass(/\bidle\b/, { timeout: 5_000 });

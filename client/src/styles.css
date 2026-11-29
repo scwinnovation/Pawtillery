@@ -1634,14 +1634,17 @@ select {
   pointer-events: auto;
 }
 
-/* On touch screens the bar's grab area is at least 44 px tall, whatever the track draws. */
+/*
+ * On touch screens the bar's grab area is 44 px tall, whatever the track draws. It reaches only
+ * 8 px above the bar and the rest below (over the gauges), so it stays clear of the item buttons
+ * above it: on a phone they end about 12 px above the bar.
+ */
 @media (pointer: coarse) {
   .hud-power[data-power-bar]::before {
     content: '';
     position: absolute;
-    inset: 50% 0 auto;
+    inset: -8px 0 auto;
     height: 44px;
-    transform: translateY(-50%);
   }
 }
 

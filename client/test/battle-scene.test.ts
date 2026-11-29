@@ -794,12 +794,28 @@ describe('BattleScene', () => {
         expect(canvas.dataset.aimPivot).toBeUndefined();
       });
 
+      test('with ?e2e the canvas carries the readout chip (screen px) while one shows', () => {
+        query('?e2e');
+        const { scene } = myTurn();
+        const canvas = document.querySelector('canvas')!;
+        const { texts, chip } = drawn();
+        scene.show({ kind: 'bar', pointer: { x: 400, y: 700 }, angle: 45, power: 30 });
+        scene.tick(performance.now() + 16);
+        const [x, y, w, h] = chip(texts.find((t) => t.endsWith(' · 30'))!);
+        expect(canvas.dataset.readoutChip).toBe([x, y, w, h].map((v) => Math.round(v!)).join(','));
+        scene.show(null);
+        scene.tick(performance.now() + 32);
+        expect(canvas.dataset.readoutChip).toBeUndefined();
+      });
+
       test('without ?e2e the canvas carries nothing', () => {
         const { scene } = myTurn();
+        scene.show({ kind: 'bar', pointer: { x: 400, y: 700 }, angle: 45, power: 30 });
         scene.tick(performance.now() + 16);
         const canvas = document.querySelector('canvas')!;
         expect(canvas.dataset.aimBody).toBeUndefined();
         expect(canvas.dataset.aimPivot).toBeUndefined();
+        expect(canvas.dataset.readoutChip).toBeUndefined();
       });
     });
 
