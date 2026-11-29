@@ -214,6 +214,26 @@ describe('BattleControls', () => {
       expect(c.power).toBe(0);
     });
 
+    test('powerHold survives tick', () => {
+      const { c } = setup();
+      c.powerHold(37);
+      vi.advanceTimersByTime(1000);
+      c.tick();
+      expect(c.power).toBe(37);
+      expect(c.charging).toBe(true);
+    });
+
+    test('a timer charge after holdCancel uses the timer again', () => {
+      const { c } = setup();
+      c.powerHold(37);
+      c.holdCancel();
+      c.chargeStart();
+      vi.advanceTimersByTime(500);
+      c.tick();
+      expect(c.power).toBeCloseTo(powerAt(500));
+      expect(c.charging).toBe(true);
+    });
+
     test('fireAt sends match.fire with that power once per turn', () => {
       const { c, fires } = setup();
       c.powerHold(30);

@@ -71,6 +71,8 @@ export class BattleControls implements InputSink {
   power = 0;
   charging = false;
 
+  /** `powerHold` is on: the power is the held value, not the timer's. */
+  private held = false;
   private turn: number | null = null;
   private chargeAt = 0;
   private firedTurn: number | null = null;
@@ -89,7 +91,7 @@ export class BattleControls implements InputSink {
   /** Every frame: follows turn changes and the charge. */
   tick(): void {
     this.active();
-    if (this.charging) this.power = powerAt(this.now() - this.chargeAt);
+    if (this.charging && !this.held) this.power = powerAt(this.now() - this.chargeAt);
   }
 
   dispose(): void {
@@ -127,12 +129,13 @@ export class BattleControls implements InputSink {
   chargeStart(): void {
     if (this.charging || this.active() === null) return;
     this.charging = true;
+    this.held = false;
     this.chargeAt = this.now();
     this.power = 0;
   }
 
   chargeRelease(): void {
-    if (!this.charging) return;
+    if (!this.charging || this.held) return;
     this.charging = false;
     this.fire(Math.round(powerAt(this.now() - this.chargeAt)));
   }
@@ -144,22 +147,26 @@ export class BattleControls implements InputSink {
   powerHold(power: number): void {
     if (this.active() === null) return;
     this.charging = true;
+    this.held = true;
     this.power = clamp(Math.round(power), 0, 100);
   }
 
   fireAt(power: number): void {
     this.charging = false;
+    this.held = false;
     this.fire(clamp(Math.round(power), 0, 100));
   }
 
   holdCancel(): void {
     if (!this.charging) return;
     this.charging = false;
+    this.held = false;
     this.power = 0;
   }
 
   chargeCancel(): void {
     this.charging = false;
+    this.held = false;
     this.power = 0;
   }
 
@@ -212,6 +219,7 @@ export class BattleControls implements InputSink {
     if (turn !== this.turn) {
       this.turn = turn;
       this.charging = false;
+      this.held = false;
       this.power = 0;
       this.wantAngle = this.sentAngle = null;
       if (this.angleTimer) clearTimeout(this.angleTimer);
