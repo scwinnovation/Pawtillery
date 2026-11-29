@@ -98,7 +98,7 @@ const PROFILE_KEY = 'pawtillery.profile';
 
 export interface SavedProfile { nickname: string; look: CatLook }
 
-function read(key: string): string | null {
+export function read(key: string): string | null {
   try {
     return localStorage.getItem(key);
   } catch {
@@ -106,7 +106,7 @@ function read(key: string): string | null {
   }
 }
 
-function write(key: string, value: string | null): void {
+export function write(key: string, value: string | null): void {
   try {
     if (value === null) localStorage.removeItem(key);
     else localStorage.setItem(key, value);
