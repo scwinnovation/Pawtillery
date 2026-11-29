@@ -1,7 +1,7 @@
 /**
  * Desktop controls (spec 5.10): ← → walk, ↑ ↓ aim (1° per 50 ms held), hold Space to charge and
  * release to fire, 1 2 3 or Q W E pick a shot, Z X C V B N use the items in bar order. The mouse
- * wheel zooms at the pointer. On my turn a left drag from my cat is a slingshot pull (release
+ * wheel zooms at the pointer. On my turn a left drag from my unit is a slingshot pull (release
  * fires; ↑ ↓ and Space are ignored meanwhile, ← → still walk); any other left drag, and every
  * middle drag, pans the battlefield.
  *
@@ -54,7 +54,7 @@ export function installKeyboard(
   let charging = false;
   /** The mouse drag panning the view, and where it last was (client px). */
   let panning: { id: number; x: number; y: number } | null = null;
-  /** The mouse pulling from my cat, and the canvas it pulls on. */
+  /** The mouse pulling from my unit, and the canvas it pulls on. */
   let pull: { id: number; canvas: HTMLCanvasElement } | null = null;
 
   const walkDir = (): -1 | 0 | 1 => (walking.length ? WALK_KEYS[walking.at(-1)!]! : 0);
@@ -157,7 +157,7 @@ export function installKeyboard(
     const canvas = e.target;
     if (!(canvas instanceof HTMLCanvasElement) || pull) return;
     if (e.button === 0 && drag.startPull(onCanvas(canvas, e))) {
-      // Pulled back from my cat; the aim and power follow once the mouse moves.
+      // Pulled back from my unit; the aim and power follow once the mouse moves.
       pull = { id: e.pointerId, canvas };
       stopAim();
       stopCharge();

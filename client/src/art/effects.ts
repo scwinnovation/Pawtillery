@@ -1,4 +1,4 @@
-/** The zap strike. World units; `progress` runs 0 → 1 over the effect's life. (Blasts live in `fx/blast`.) */
+/** The beam strike. World units; `progress` runs 0 → 1 over the effect's life. (Blasts live in `fx/blast`.) */
 import { circle, clamp01, line, withAlpha } from './draw';
 
 type Ctx = CanvasRenderingContext2D;

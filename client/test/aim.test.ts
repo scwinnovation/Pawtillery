@@ -48,10 +48,10 @@ describe('angleFromDrag', () => {
 describe('guideSegment', () => {
   test('guideSegment is 80 units long and ignores wind', () => {
     expect(GUIDE_LENGTH).toBe(80);
-    const cat = { x: 500, y: 700, facing: 1 as const };
+    const unit = { x: 500, y: 700, facing: 1 as const };
     for (const angle of [0, 30, 45, 80]) {
       for (const facing of [1, -1] as const) {
-        const tip = barrelTip({ ...cat, facing }, angle);
+        const tip = barrelTip({ ...unit, facing }, angle);
         const [a, b] = guideSegment(tip, angle, facing);
         expect(a).toEqual(tip);
         expect(len(a, b)).toBeCloseTo(80);

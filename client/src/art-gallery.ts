@@ -171,7 +171,7 @@ addPanels([{
     ground(ctx, 0, 1320, 400, 'garden');
     EXPRESSIONS.forEach((s, i) => {
       const cx = 100 + i * 264;
-      // Large, with the same cat at phone size beside it.
+      // Large, with the same unit at phone size beside it.
       for (const [dx, zoom] of [[0, 1.6], [125, PHONE_ZOOM]] as const) {
         ctx.save();
         ctx.translate(cx + dx, 400);
@@ -253,7 +253,7 @@ addPanels([{
 }]);
 addPanels([{
   title: 'Strike and lettering',
-  note: 'The zap strike, and comic lettering at 40 / 80 / 120 / 400 ms (pop 0.4 → 1.25 → 1.0, then the fade).',
+  note: 'The beam strike, and comic lettering at 40 / 80 / 120 / 400 ms (pop 0.4 → 1.25 → 1.0, then the fade).',
   w: 1320,
   h: 220,
   draw(ctx, t) {

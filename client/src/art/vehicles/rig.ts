@@ -54,5 +54,5 @@ export interface VehicleArt {
   /** Barrel space without recoil: hubs and mounts drawn over the barrel's root. */
   mount?(ctx: Ctx, pose: UnitPose): void;
   /** Draw the barrel over the cat instead of under it (arms that swing up past the head). */
-  barrelOverCat?: boolean;
+  barrelOverUnit?: boolean;
 }

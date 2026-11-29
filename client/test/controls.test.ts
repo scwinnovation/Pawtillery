@@ -175,7 +175,7 @@ describe('BattleControls', () => {
     expect(fires()).toHaveLength(0);
   });
 
-  test('face turns my cat with a tap (move then stop), only when it changes', () => {
+  test('face turns my unit with a tap (move then stop), only when it changes', () => {
     const { c, sent, host } = setup();
     c.face(1);
     expect(sent()).toEqual([]);
@@ -275,7 +275,7 @@ describe('BattleControls', () => {
       const { c, fires } = setup();
       c.chargeStart();
       vi.advanceTimersByTime(800);
-      c.holdCancel(); // a tap on my cat while FIRE is held
+      c.holdCancel(); // a tap on my unit while FIRE is held
       c.tick();
       expect(c.charging).toBe(true);
       expect(c.power).toBeCloseTo(powerAt(800));

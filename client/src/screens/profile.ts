@@ -199,7 +199,7 @@ export function openProfile(ctx: AppContext, accountId: string, onClose?: () => 
 
     return h('section', { class: 'profile-own' },
       rename,
-      h('p', { class: 'muted rename-hint' }, 'You can rename your cat once every 30 days.'),
+      h('p', { class: 'muted rename-hint' }, 'You can rename your unit once every 30 days.'),
       h('div', { class: 'profile-actions' },
         h('button', { type: 'button', class: 'btn btn-plain', on: { click: () => { close(); void ctx.signOut?.(); } } }, 'Sign out'),
         h('button', { type: 'button', class: 'btn btn-red', on: { click: () => confirmDelete() } }, 'Delete account…')));
@@ -244,7 +244,7 @@ export function openProfile(ctx: AppContext, accountId: string, onClose?: () => 
       },
     },
     h('p', { id: 'delete-note', class: 'delete-note' },
-      'This deletes your cat for good: its name, gold, rank and match history. It can’t be undone.'),
+      'This deletes your unit for good: its name, gold, rank and match history. It can’t be undone.'),
     h('label', { class: 'field-label', for: 'delete-confirm' }, 'Type DELETE to confirm'),
     input,
     error,

@@ -6,18 +6,18 @@ import {
   SIM_DT, MAX_SIM_SECONDS, type Wind,
   barrelTip, isOutOfWorld, launchVelocity, stepBody,
 } from './physics';
-import { type CatState, CAT_HEIGHT, catCollisionBox, settleCat } from './cat';
-import { bounce, drill, explodeOnContact, rainAtApex, roll, splitAtApex, zap } from './shot-behaviors';
+import { type UnitState, UNIT_HEIGHT, unitCollisionBox, settleUnit } from './unit';
+import { bounce, drill, explodeOnContact, rainAtApex, roll, splitAtApex, beam } from './shot-behaviors';
 
 export type ShotEvent =
   | { t: number; type: 'projectile'; id: number; weapon: WeaponId; path: [number, number][] }
   | { t: number; type: 'explosion'; x: number; y: number; radius: number; weapon: WeaponId }
   | { t: number; type: 'terrain'; change: TerrainChange }
-  | { t: number; type: 'damage'; catId: string; amount: number; hpAfter: number; direct: boolean }
-  | { t: number; type: 'fall'; catId: string; fromY: number; toY: number | null }
-  | { t: number; type: 'death'; catId: string; cause: 'hp' | 'void' | 'forfeit' }
-  | { t: number; type: 'teleport'; catId: string; x: number; y: number }
-  | { t: number; type: 'heal'; catId: string; amount: number; hpAfter: number }
+  | { t: number; type: 'damage'; unitId: string; amount: number; hpAfter: number; direct: boolean }
+  | { t: number; type: 'fall'; unitId: string; fromY: number; toY: number | null }
+  | { t: number; type: 'death'; unitId: string; cause: 'hp' | 'void' | 'forfeit' }
+  | { t: number; type: 'teleport'; unitId: string; x: number; y: number }
+  | { t: number; type: 'heal'; unitId: string; amount: number; hpAfter: number }
   | { t: number; type: 'bounce'; x: number; y: number }
   | { t: number; type: 'strike'; x: number; fromY: number; toY: number; weapon: WeaponId };
 
@@ -33,15 +33,15 @@ export interface ShotInput {
   mods: { double: boolean; teleport: boolean; powerClaw: boolean };
 }
 
-export interface ShotContext { terrain: Terrain; cats: CatState[]; wind: Wind; suddenDeath: boolean }
+export interface ShotContext { terrain: Terrain; units: UnitState[]; wind: Wind; suddenDeath: boolean }
 
 export interface ShotOutcome {
   events: ShotEvent[];
   durationMs: number;
   terrainChanges: TerrainChange[];
   dealtToEnemies: number;
-  /** Applied damage per cat that took any (friend, foe or self). */
-  takenByCat: Record<string, number>;
+  /** Applied damage per unit that took any (friend, foe or self). */
+  takenByUnit: Record<string, number>;
 }
 
 export const DIRECT_HIT_BONUS = 1.2;
@@ -58,7 +58,7 @@ export const SETTLE_TAIL_MS = 900;
 const MAX_STEPS = Math.round(MAX_SIM_SECONDS / SIM_DT);
 
 /**
- * The teleport item for the current run. armed: the first projectile to land (terrain or cat)
+ * The teleport item for the current run. armed: the first projectile to land (terrain or unit)
  * moves the shooter there instead of acting. spent: after that, every projectile of the run is
  * inert and vanishes on contact. off: projectiles behave by their weapon.
  */
@@ -93,8 +93,8 @@ export interface Projectile {
 export type Mover = (sim: Sim, proj: Projectile) => void;
 
 export interface Contact {
-  kind: 'terrain' | 'cat';
-  catId?: string;
+  kind: 'terrain' | 'unit';
+  unitId?: string;
   /** The first sample that touched (inside the solid cell or the hitbox). */
   at: Vec2;
   /**
@@ -106,10 +106,10 @@ export interface Contact {
 export type ContactResult = 'remove' | 'continue';
 
 export interface ContactOptions {
-  /** Pass through terrain (drilling): only cats can be contacted. */
+  /** Pass through terrain (drilling): only units can be contacted. */
   ignoreTerrain?: boolean;
-  /** Cats that cannot be contacted (e.g. ones a drill already passed). */
-  ignoreCatIds?: ReadonlySet<string>;
+  /** Units that cannot be contacted (e.g. ones a drill already passed). */
+  ignoreUnitIds?: ReadonlySet<string>;
 }
 
 export interface SpawnOptions {
@@ -126,7 +126,7 @@ export interface SpawnOptions {
 export class Sim {
   readonly events: ShotEvent[] = [];
   readonly terrainChanges: TerrainChange[] = [];
-  readonly takenByCat: Record<string, number> = {};
+  readonly takenByUnit: Record<string, number> = {};
   dealtToEnemies = 0;
   /** Flying projectiles. */
   readonly projectiles: Projectile[] = [];
@@ -141,7 +141,7 @@ export class Sim {
   teleport: TeleportState = 'off';
   private nextId = 0;
 
-  constructor(readonly ctx: ShotContext, readonly shooter: CatState, readonly powerClaw: boolean) {}
+  constructor(readonly ctx: ShotContext, readonly shooter: UnitState, readonly powerClaw: boolean) {}
 
   now(): number {
     return Math.round(this.step * 1000 * SIM_DT) + this.runOffsetMs;
@@ -233,31 +233,31 @@ export class Sim {
   }
 
   /** Emits a damage event with the raw amount; stats count only the applied part. Does not kill. */
-  hurt(cat: CatState, amount: number, direct: boolean): void {
-    const applied = Math.min(amount, cat.hp);
-    cat.hp = Math.max(0, cat.hp - amount);
-    this.emit({ type: 'damage', catId: cat.id, amount, hpAfter: cat.hp, direct });
-    this.takenByCat[cat.id] = (this.takenByCat[cat.id] ?? 0) + applied;
-    if (cat.team !== this.shooter.team) {
+  hurt(unit: UnitState, amount: number, direct: boolean): void {
+    const applied = Math.min(amount, unit.hp);
+    unit.hp = Math.max(0, unit.hp - amount);
+    this.emit({ type: 'damage', unitId: unit.id, amount, hpAfter: unit.hp, direct });
+    this.takenByUnit[unit.id] = (this.takenByUnit[unit.id] ?? 0) + applied;
+    if (unit.team !== this.shooter.team) {
       this.shooter.stats.damageDealt += applied;
       this.dealtToEnemies += applied;
     }
   }
 
-  kill(cat: CatState, cause: 'hp' | 'void'): void {
-    cat.alive = false;
-    this.emit({ type: 'death', catId: cat.id, cause });
-    if (cat.team !== this.shooter.team) this.shooter.stats.kills += 1;
+  kill(unit: UnitState, cause: 'hp' | 'void'): void {
+    unit.alive = false;
+    this.emit({ type: 'death', unitId: unit.id, cause });
+    if (unit.team !== this.shooter.team) this.shooter.stats.kills += 1;
   }
 
-  /** Drops every alive cat onto the terrain; cats with nothing below die. */
+  /** Drops every alive unit onto the terrain; units with nothing below die. */
   settleAll(): void {
-    for (const cat of this.ctx.cats) {
-      if (!cat.alive) continue;
-      const { fromY, toY } = settleCat(cat, this.ctx.terrain);
+    for (const unit of this.ctx.units) {
+      if (!unit.alive) continue;
+      const { fromY, toY } = settleUnit(unit, this.ctx.terrain);
       if (toY === fromY) continue;
-      this.emit({ type: 'fall', catId: cat.id, fromY, toY });
-      if (toY === null) this.kill(cat, 'void');
+      this.emit({ type: 'fall', unitId: unit.id, fromY, toY });
+      if (toY === null) this.kill(unit, 'void');
     }
   }
 
@@ -267,7 +267,7 @@ export class Sim {
       durationMs: this.endT + SETTLE_TAIL_MS,
       terrainChanges: this.terrainChanges,
       dealtToEnemies: this.dealtToEnemies,
-      takenByCat: this.takenByCat,
+      takenByUnit: this.takenByUnit,
     };
   }
 
@@ -282,33 +282,33 @@ export class Sim {
 }
 
 /** Damage before the power claw and rounding. */
-export interface DamageHit { cat: CatState; raw: number; direct: boolean }
+export interface DamageHit { unit: UnitState; raw: number; direct: boolean }
 
 /**
- * Applies damage: × power claw, rounded, 0 skipped → damage events → hp deaths → settle cats.
+ * Applies damage: × power claw, rounded, 0 skipped → damage events → hp deaths → settle units.
  * Settles even when nothing is hit (the caller may have carved terrain).
  */
 export function applyDamage(sim: Sim, hits: readonly DamageHit[]): void {
   const claw = sim.powerClaw ? POWER_CLAW_FACTOR : 1;
-  const hurt: CatState[] = [];
-  for (const { cat, raw, direct } of hits) {
-    if (!cat.alive) continue;
+  const hurt: UnitState[] = [];
+  for (const { unit, raw, direct } of hits) {
+    if (!unit.alive) continue;
     const amount = Math.round(raw * claw);
     if (amount <= 0) continue;
-    sim.hurt(cat, amount, direct);
-    hurt.push(cat);
+    sim.hurt(unit, amount, direct);
+    hurt.push(unit);
   }
-  for (const cat of hurt) if (cat.alive && cat.hp <= 0) sim.kill(cat, 'hp');
+  for (const unit of hurt) if (unit.alive && unit.hp <= 0) sim.kill(unit, 'hp');
   sim.settleAll();
 }
 
 /**
- * Explosion at (x, y): explosion event → crater → damage → hp deaths → settle cats.
- * `damage` overrides the weapon's base damage; `directCatId` takes the full direct-hit damage.
+ * Explosion at (x, y): explosion event → crater → damage → hp deaths → settle units.
+ * `damage` overrides the weapon's base damage; `directUnitId` takes the full direct-hit damage.
  */
 export function explode(
   sim: Sim, x: number, y: number, weapon: WeaponDef,
-  opts: { damage?: number; directCatId?: string } = {},
+  opts: { damage?: number; directUnitId?: string } = {},
 ): void {
   const ex = Math.round(x);
   const ey = Math.round(y);
@@ -317,14 +317,14 @@ export function explode(
 
   const base = opts.damage ?? weapon.damage;
   const hits: DamageHit[] = [];
-  for (const cat of sim.ctx.cats) {
-    if (!cat.alive) continue;
-    if (cat.id === opts.directCatId) {
-      hits.push({ cat, raw: base * DIRECT_HIT_BONUS, direct: true });
+  for (const unit of sim.ctx.units) {
+    if (!unit.alive) continue;
+    if (unit.id === opts.directUnitId) {
+      hits.push({ unit, raw: base * DIRECT_HIT_BONUS, direct: true });
       continue;
     }
-    const dist = Math.hypot(cat.x - ex, cat.y - CAT_HEIGHT / 2 - ey);
-    if (dist < weapon.blastRadius) hits.push({ cat, raw: base * (1 - dist / weapon.blastRadius), direct: false });
+    const dist = Math.hypot(unit.x - ex, unit.y - UNIT_HEIGHT / 2 - ey);
+    if (dist < weapon.blastRadius) hits.push({ unit, raw: base * (1 - dist / weapon.blastRadius), direct: false });
   }
   applyDamage(sim, hits);
 }
@@ -345,7 +345,7 @@ function onStep(sim: Sim, proj: Projectile, prevVy: number): void {
 }
 
 /**
- * Called when a ballistic projectile touches terrain or a cat (and teleport did not take the
+ * Called when a ballistic projectile touches terrain or a unit (and teleport did not take the
  * contact). proj.pos is hit.at. To keep going ('continue'), a behavior either changes vel and
  * resumes from hit.free (bounce) or sets proj.move to take over movement (roll, drill).
  */
@@ -355,7 +355,7 @@ function onContact(sim: Sim, proj: Projectile, hit: Contact): ContactResult {
     case 'bounce': return bounce(sim, proj, hit, b);
     case 'roll': return roll(sim, proj, hit, b);
     case 'drill': return drill(sim, proj, hit, b);
-    case 'zap': return zap(sim, proj, hit, b);
+    case 'beam': return beam(sim, proj, hit, b);
     // explode, multi, and split/rain (and their children): explode on contact.
     default: return explodeOnContact(sim, proj, hit);
   }
@@ -365,21 +365,21 @@ function onContact(sim: Sim, proj: Projectile, hit: Contact): ContactResult {
 
 /**
  * Walks the segment from → to in ≤ 1-unit samples (from itself is not tested) and returns the
- * first contact, or null. A sample touches an alive cat inside its collision box (checked first), or
+ * first contact, or null. A sample touches an alive unit inside its collision box (checked first), or
  * terrain solid at the rounded point. The shooter is skipped during the run's launch grace.
  */
 export function findContact(sim: Sim, from: Vec2, to: Vec2, opts: ContactOptions = {}): Contact | null {
-  const { terrain, cats } = sim.ctx;
+  const { terrain, units } = sim.ctx;
   const n = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y)));
   const shooterGrace = sim.shooterGrace();
   let free = { x: from.x, y: from.y };
   for (let i = 1; i <= n; i++) {
     const at = { x: from.x + ((to.x - from.x) * i) / n, y: from.y + ((to.y - from.y) * i) / n };
-    for (const cat of cats) {
-      if (!cat.alive || (shooterGrace && cat === sim.shooter) || opts.ignoreCatIds?.has(cat.id)) continue;
-      const b = catCollisionBox(cat);
+    for (const unit of units) {
+      if (!unit.alive || (shooterGrace && unit === sim.shooter) || opts.ignoreUnitIds?.has(unit.id)) continue;
+      const b = unitCollisionBox(unit);
       if (at.x >= b.x0 && at.x <= b.x1 && at.y >= b.y0 && at.y <= b.y1) {
-        return { kind: 'cat', catId: cat.id, at, free };
+        return { kind: 'unit', unitId: unit.id, at, free };
       }
     }
     if (!opts.ignoreTerrain && terrain.isSolid(Math.round(at.x), Math.round(at.y))) {
@@ -394,8 +394,8 @@ function teleportShooter(sim: Sim, at: Vec2): void {
   const s = sim.shooter;
   s.x = Math.round(at.x);
   s.y = Math.round(at.y); // settles from impact y − 50
-  const { toY } = settleCat(s, sim.ctx.terrain);
-  sim.emit({ type: 'teleport', catId: s.id, x: s.x, y: s.y });
+  const { toY } = settleUnit(s, sim.ctx.terrain);
+  sim.emit({ type: 'teleport', unitId: s.id, x: s.x, y: s.y });
   if (toY === null) sim.kill(s, 'void');
 }
 
@@ -468,10 +468,10 @@ export function runSim(sim: Sim): void {
 }
 
 /**
- * Authoritative shot simulation. Mutates ctx.terrain and ctx.cats (hp, alive, x/y, angle, stats).
+ * Authoritative shot simulation. Mutates ctx.terrain and ctx.units (hp, alive, x/y, angle, stats).
  */
 export function simulateShot(ctx: ShotContext, input: ShotInput): ShotOutcome {
-  const shooter = ctx.cats.find((c) => c.id === input.shooterId);
+  const shooter = ctx.units.find((c) => c.id === input.shooterId);
   if (!shooter) throw new Error(`unknown shooter ${input.shooterId}`);
   shooter.angle = input.angle;
   shooter.stats.shotsFired += 1;

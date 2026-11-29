@@ -89,7 +89,7 @@ export function lobbyScreen(): Screen {
         s.add(close);
       };
 
-      /** A guest's "Change cat" ends the session; an account's picks a new look for it instead. */
+      /** A guest's "Change unit" ends the session; an account's picks a new look for it instead. */
       const changeCat = async () => {
         if (ctx.account) return openLookPicker(ctx.account);
         if (busy) return;
@@ -148,7 +148,7 @@ export function lobbyScreen(): Screen {
 
       /**
        * The signed-in "🐱 Me" menu: on narrow screens (phones) it stands in for the Profile,
-       * Change cat and Sign out buttons, which don't fit the top bar there.
+       * Change unit and Sign out buttons, which don't fit the top bar there.
        */
       let closeMenu: (() => void) | null = null;
       const toggleMenu = (anchor: HTMLButtonElement, items: Array<[string, () => void]>) => {
@@ -283,7 +283,7 @@ export function lobbyScreen(): Screen {
               h('table', { class: 'room-table' },
                 h('thead', null, h('tr', null,
                   h('th', null, 'Name'), h('th', null, 'Size'), h('th', { class: 'col-map' }, 'Map'),
-                  h('th', null, 'Cats'), h('th', null, 'Status'),
+                  h('th', null, 'Units'), h('th', null, 'Status'),
                   h('th', { class: 'col-lock' }, h('span', { 'aria-label': 'Password' }, '🔒')), h('th', null, ''))),
                 tbody),
               empty)),

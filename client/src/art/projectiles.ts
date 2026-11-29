@@ -139,10 +139,10 @@ function glow(ctx: Ctx, r: number, core: string, rim: string): void {
 
 const SPARKS = path('M8 0 l4 -3 l2 4 l5 -2 M-8 0 l-4 3 l-2 -4 l-5 2 M0 8 l3 4 l-4 2 l2 5 M0 -8 l-3 -4 l4 -2 l-2 -5');
 
-function redDot(ctx: Ctx, t: number, r: number, zap: boolean): void {
+function redDot(ctx: Ctx, t: number, r: number, beam: boolean): void {
   const pulse = 1 + 0.15 * Math.sin(t * 20);
   glow(ctx, r * 3 * pulse, 'rgba(255,255,255,.95)', 'rgba(255,50,70,.6)');
-  if (zap) {
+  if (beam) {
     ctx.save();
     ctx.rotate(t * 9);
     ctx.lineCap = 'round';

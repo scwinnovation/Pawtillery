@@ -5,18 +5,18 @@
  * (on resume) replaces it wholesale.
  *
  * It also keeps the terrain mask (the shared `Terrain`, carved as the events say), so the client
- * can predict its own cat's walk with the engine's `walkCat`.
+ * can predict its own unit's walk with the engine's `walkUnit`.
  */
 import {
   ITEMS, MAPS, MOVE_GAUGE, TIMEOUT_DELAY, VEHICLES, addSs, clamp, terrainFromMap, turnDelay,
-  type CatState, type ItemId, type MapId, type MatchAngleMessage, type MatchEventsMessage, type MatchItemMessage,
+  type UnitState, type ItemId, type MapId, type MatchAngleMessage, type MatchEventsMessage, type MatchItemMessage,
   type MatchResult, type MatchSelectShotMessage, type MatchShotMessage, type MatchSnapshot, type MatchWalkMessage,
   type ShotEvent, type ShotSlot, type Terrain, type TurnInfo,
 } from '@game/shared';
 
 export class MatchMirror {
   readonly mapId: MapId;
-  readonly cats: CatState[];
+  readonly units: UnitState[];
   readonly terrain: Terrain;
   turn: TurnInfo | null;
   moveLeft: number;
@@ -27,7 +27,7 @@ export class MatchMirror {
   constructor(snapshot: MatchSnapshot) {
     const s = structuredClone(snapshot);
     this.mapId = s.mapId;
-    this.cats = s.cats;
+    this.units = s.units;
     this.turn = s.turn;
     this.moveLeft = s.moveLeft;
     this.selectedSlot = s.selectedSlot;
@@ -37,13 +37,13 @@ export class MatchMirror {
     for (const c of s.terrainChanges) this.terrain.apply(c);
   }
 
-  cat(id: string): CatState | undefined {
-    return this.cats.find((c) => c.id === id);
+  unit(id: string): UnitState | undefined {
+    return this.units.find((c) => c.id === id);
   }
 
-  /** The cat whose turn it is. */
-  current(): CatState | undefined {
-    return this.turn ? this.cat(this.turn.catId) : undefined;
+  /** The unit whose turn it is. */
+  current(): UnitState | undefined {
+    return this.turn ? this.unit(this.turn.unitId) : undefined;
   }
 
   /** hp, deaths, falls, teleports and craters. */
@@ -53,15 +53,15 @@ export class MatchMirror {
 
   /**
    * A new turn was announced. A later turn arriving here (not through a shot) means the previous
-   * one ran out or was skipped: that cat gets the timeout delay, unless it died or left.
+   * one ran out or was skipped: that unit gets the timeout delay, unless it died or left.
    */
   onTurn(t: TurnInfo): void {
     const prev = this.turn;
     if (prev && t.turnNumber > prev.turnNumber) {
-      const cat = this.cat(prev.catId);
-      if (cat && cat.alive && !cat.forfeited) {
-        cat.delay += TIMEOUT_DELAY;
-        cat.lastTurnIndex = prev.turnNumber;
+      const unit = this.unit(prev.unitId);
+      if (unit && unit.alive && !unit.forfeited) {
+        unit.delay += TIMEOUT_DELAY;
+        unit.lastTurnIndex = prev.turnNumber;
       }
       this.resetTurnState();
     }
@@ -70,17 +70,17 @@ export class MatchMirror {
 
   /** Applies the shot's events, then the shooter's gauges and delay as the engine does. */
   onShot(msg: MatchShotMessage): void {
-    const shooter = this.cat(msg.catId);
+    const shooter = this.unit(msg.unitId);
     const turn = this.turn;
     let dealt = 0;
     const taken = new Map<string, number>();
     for (const e of msg.events) {
       if (e.type === 'damage') {
-        const cat = this.cat(e.catId);
-        if (cat) {
-          const applied = Math.max(0, cat.hp - e.hpAfter);
-          taken.set(cat.id, (taken.get(cat.id) ?? 0) + applied);
-          if (shooter && cat.team !== shooter.team) dealt += applied;
+        const unit = this.unit(e.unitId);
+        if (unit) {
+          const applied = Math.max(0, unit.hp - e.hpAfter);
+          taken.set(unit.id, (taken.get(unit.id) ?? 0) + applied);
+          if (shooter && unit.team !== shooter.team) dealt += applied;
         }
       }
       this.applyEvent(e);
@@ -88,7 +88,7 @@ export class MatchMirror {
     if (shooter && turn) {
       shooter.angle = msg.angle;
       if (msg.slot === 'ss') shooter.ss = 0;
-      for (const c of this.cats) addSs(c, c === shooter ? dealt : 0, taken.get(c.id) ?? 0);
+      for (const c of this.units) addSs(c, c === shooter ? dealt : 0, taken.get(c.id) ?? 0);
       shooter.delay += turnDelay({
         shotDelay: VEHICLES[shooter.vehicle].delay[msg.slot],
         itemDelay: this.itemUsed ? ITEMS[this.itemUsed].delay : 0,
@@ -102,28 +102,28 @@ export class MatchMirror {
   }
 
   onWalk(msg: MatchWalkMessage): void {
-    const cat = this.cat(msg.catId);
-    if (!cat) return;
-    cat.x = msg.x;
-    cat.y = msg.y;
-    cat.facing = msg.facing;
-    if (this.turn?.catId === msg.catId) this.moveLeft = msg.moveLeft;
+    const unit = this.unit(msg.unitId);
+    if (!unit) return;
+    unit.x = msg.x;
+    unit.y = msg.y;
+    unit.facing = msg.facing;
+    if (this.turn?.unitId === msg.unitId) this.moveLeft = msg.moveLeft;
   }
 
   onAngle(msg: MatchAngleMessage): void {
-    const cat = this.cat(msg.catId);
-    if (cat) cat.angle = msg.deg;
+    const unit = this.unit(msg.unitId);
+    if (unit) unit.angle = msg.deg;
   }
 
   onSelectShot(msg: MatchSelectShotMessage): void {
-    if (this.turn?.catId === msg.catId) this.selectedSlot = msg.slot;
+    if (this.turn?.unitId === msg.unitId) this.selectedSlot = msg.slot;
   }
 
   onItem(msg: MatchItemMessage): void {
-    const cat = this.cat(msg.catId);
-    if (cat) {
-      const i = cat.items.indexOf(msg.item);
-      if (i >= 0) cat.items.splice(i, 1);
+    const unit = this.unit(msg.unitId);
+    if (unit) {
+      const i = unit.items.indexOf(msg.item);
+      if (i >= 0) unit.items.splice(i, 1);
     }
     this.itemUsed = msg.item;
     this.applyEvents(msg.events);
@@ -138,10 +138,10 @@ export class MatchMirror {
     this.turn = null;
   }
 
-  /** Cats still in play: the current one first, then by delay (ties: who waited longer). */
-  order(): CatState[] {
-    const currentId = this.turn?.catId;
-    return this.cats
+  /** Units still in play: the current one first, then by delay (ties: who waited longer). */
+  order(): UnitState[] {
+    const currentId = this.turn?.unitId;
+    return this.units
       .filter((c) => c.alive && !c.forfeited)
       .sort((a, b) => {
         if (a.id === currentId) return -1;
@@ -154,27 +154,27 @@ export class MatchMirror {
     switch (e.type) {
       case 'damage':
       case 'heal': {
-        const cat = this.cat(e.catId);
-        if (cat) cat.hp = e.hpAfter;
+        const unit = this.unit(e.unitId);
+        if (unit) unit.hp = e.hpAfter;
         break;
       }
       case 'fall': {
-        const cat = this.cat(e.catId);
-        if (cat && e.toY !== null) cat.y = e.toY;
+        const unit = this.unit(e.unitId);
+        if (unit && e.toY !== null) unit.y = e.toY;
         break;
       }
       case 'death': {
-        const cat = this.cat(e.catId);
-        if (!cat) break;
-        cat.alive = false;
-        if (e.cause === 'forfeit') cat.forfeited = true;
+        const unit = this.unit(e.unitId);
+        if (!unit) break;
+        unit.alive = false;
+        if (e.cause === 'forfeit') unit.forfeited = true;
         break;
       }
       case 'teleport': {
-        const cat = this.cat(e.catId);
-        if (cat) {
-          cat.x = e.x;
-          cat.y = e.y;
+        const unit = this.unit(e.unitId);
+        if (unit) {
+          unit.x = e.x;
+          unit.y = e.y;
         }
         break;
       }

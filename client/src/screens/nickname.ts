@@ -80,7 +80,7 @@ export function nicknameScreen(): Screen {
         void hello(nickname, loadToken() ?? undefined);
       };
 
-      // Below Play (the primary action): sign in to a saved cat, carrying this browser's guest.
+      // Below Play (the primary action): sign in to a saved unit, carrying this browser's guest.
       const signIn = signInButtons(enabledProviders(), loadToken);
 
       setError(opts.error ?? '');
@@ -90,7 +90,7 @@ export function nicknameScreen(): Screen {
           h('div', { class: 'nickname-hero' },
             h('h1', { class: 'logo' }, GAME_NAME),
             preview,
-            h('p', { class: 'tagline' }, 'Cats. Cardboard tanks. Big booms.')),
+            h('p', { class: 'tagline' }, 'Units. Cardboard tanks. Big booms.')),
           h('div', { class: 'nickname-form' },
             h('label', { class: 'field-label', for: 'nickname' }, 'Your name'),
             input,

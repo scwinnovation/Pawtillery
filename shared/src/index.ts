@@ -8,7 +8,7 @@ export * from './weapons';
 export * from './vehicles';
 export * from './items';
 export * from './physics';
-export * from './cat';
+export * from './unit';
 // Sim, explode and the behavior hooks stay internal to shot.ts.
 export { simulateShot, SETTLE_TAIL_MS, type ShotEvent, type ShotInput, type ShotContext, type ShotOutcome } from './shot';
 export * from './turn';

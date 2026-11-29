@@ -109,7 +109,7 @@ describe('lobby: profile and leaderboard', () => {
     expect(document.querySelector('.lobby-screen header .me-name')!.textContent).toBe('Mochi');
   });
 
-  test('the Me menu holds Profile, Change cat and Sign out', async () => {
+  test('the Me menu holds Profile, Change unit and Sign out', async () => {
     const { sock } = await boot(account());
     const menuButton = document.querySelector<HTMLButtonElement>('.lobby-screen header .me-menu-btn')!;
     expect(menuButton.getAttribute('aria-expanded')).toBe('false');

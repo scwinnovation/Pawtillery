@@ -8,7 +8,7 @@ import type { Bend } from '../src/battle/time-warp';
 const boom = (t: number, weapon: WeaponId, x = 100, y = 50): ShotEvent =>
   ({ t, type: 'explosion', x, y, radius: 30, weapon });
 const dmg = (t: number, direct: boolean): ShotEvent =>
-  ({ t, type: 'damage', catId: 'c', amount: 10, hpAfter: 90, direct });
+  ({ t, type: 'damage', unitId: 'c', amount: 10, hpAfter: 90, direct });
 
 const imp = (t: number, weapon: WeaponId, x = 0, y = 0, direct = false): Impact =>
   ({ t, kind: 'explosion', x, y, radius: 30, weapon, ...weaponInfo(weapon), direct, index: 0 });
@@ -16,7 +16,7 @@ const imp = (t: number, weapon: WeaponId, x = 0, y = 0, direct = false): Impact 
 describe('findImpacts', () => {
   test('finds explosions and strikes with weapon, slot and direct', () => {
     const events: ShotEvent[] = [
-      { t: 10, type: 'fire', catId: 'c' } as unknown as ShotEvent,
+      { t: 10, type: 'fire', unitId: 'c' } as unknown as ShotEvent,
       boom(500, 'cannonball', 120, 40),
       dmg(500, true),
       { t: 900, type: 'strike', x: 300, fromY: 10, toY: 200, weapon: 'zap' },

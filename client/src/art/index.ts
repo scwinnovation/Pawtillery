@@ -42,7 +42,7 @@ export interface ArtKit {
   drawBlast(ctx: Ctx, x: number, y: number, radius: number, ageMs: number, style?: BlastStyle): void;
   /** Comic lettering on a starburst centred on (x, y) (screen px), `ageMs` into its life, `px` tall. */
   drawLettering(ctx: Ctx, text: string, x: number, y: number, ageMs: number, px: number): void;
-  /** The zap beam from the sky at column `x`. */
+  /** The beam from the sky at column `x`. */
   drawStrike(ctx: Ctx, x: number, fromY: number, toY: number, progress: number): void;
   /**
    * Fills a `w`×`h` viewport in screen space (call it before applying the camera transform).

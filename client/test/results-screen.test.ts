@@ -74,7 +74,7 @@ describe('results screen', () => {
     expect(q('.confetti')).toBeNull();
   });
 
-  test('the table lists every cat with team, damage, kills and shots; my row is highlighted', () => {
+  test('the table lists every unit with team, damage, kills and shots; my row is highlighted', () => {
     const { root } = mount({ result, looks });
     const rows = [...root.querySelectorAll<HTMLTableRowElement>('.results-table tbody tr')];
     expect(rows).toHaveLength(4);
@@ -89,7 +89,7 @@ describe('results screen', () => {
     expect(root.querySelector('.results-table b')).toBeNull();
   });
 
-  test('the top damage dealer gets the cat portrait', () => {
+  test('the top damage dealer gets the unit portrait', () => {
     const { q } = mount({ result, looks });
     const mvp = q('.results-mvp')!;
     expect(mvp.textContent).toMatch(/Tofu/);

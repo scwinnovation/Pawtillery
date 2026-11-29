@@ -58,7 +58,7 @@ describe('battle screen', () => {
     const onEnd = vi.spyOn(BattleScene.prototype, 'onEnd');
     const { root, sock } = mount(true);
     expect(root.querySelector('canvas.battle-canvas')).not.toBeNull();
-    const walk = { catId: 'p2', x: 1500, y: 900, facing: -1, moveLeft: 100 };
+    const walk = { unitId: 'p2', x: 1500, y: 900, facing: -1, moveLeft: 100 };
     sock.fire('match.walk', walk);
     expect(onWalk).toHaveBeenCalledWith(walk);
     sock.fire('match.end', { winner: 'A', turns: 3, players: [] });
@@ -73,7 +73,7 @@ describe('battle screen', () => {
     expect(onChat).toHaveBeenCalledWith(msg);
   });
 
-  test('once the scene has played out the end, it shows the results with every cat\'s look', () => {
+  test('once the scene has played out the end, it shows the results with every unit\'s look', () => {
     const frames: FrameRequestCallback[] = [];
     vi.mocked(window.requestAnimationFrame).mockImplementation((cb) => frames.push(cb));
     const { sock, shown } = mount(true);

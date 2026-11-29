@@ -81,7 +81,7 @@ function drawRig(ctx: Ctx, v: VehicleArt, coat: CatColors, scarf: string, pose: 
   v.body(ctx, pose);
   ctx.restore();
 
-  if (!v.barrelOverCat) drawBarrel(ctx, v, pose);
+  if (!v.barrelOverUnit) drawBarrel(ctx, v, pose);
 
   ctx.save();
   ctx.translate(v.seat.x, v.seat.y);
@@ -93,7 +93,7 @@ function drawRig(ctx: Ctx, v: VehicleArt, coat: CatColors, scarf: string, pose: 
   ctx.translate(dx, dy);
   drawCatHead(ctx, coat, scarf, pose);
   ctx.restore();
-  if (v.barrelOverCat) drawBarrel(ctx, v, pose);
+  if (v.barrelOverUnit) drawBarrel(ctx, v, pose);
 }
 
 function drawBarrel(ctx: Ctx, v: VehicleArt, pose: UnitPose): void {

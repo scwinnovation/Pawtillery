@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import {
   MAPS, MOVE_GAUGE, SS_INTRO_MS, SS_MAX, SUDDEN_DEATH_TURN, START_DELAY_MAX, TIMEOUT_DELAY, TURN_MS,
   Match, createRng, randInt, rollWind, simulateShot, terrainFromMap,
-  type CatState, type MatchConfig, type MatchPlayerConfig,
+  type UnitState, type MatchConfig, type MatchPlayerConfig,
 } from '../src/index';
 import { ofType } from './shot-helpers';
 
@@ -26,9 +26,9 @@ const cfg4: MatchConfig = {
 };
 
 /** Test-only path into engine state (to set up geometry or gauges the public API can't reach quickly). */
-const liveCats = (m: Match): CatState[] => m['cats'];
-const cat = (m: Match, id: string): CatState => m.snapshot().cats.find((c) => c.id === id)!;
-const current = (m: Match): string => m.currentCat()!.playerId;
+const liveUnits = (m: Match): UnitState[] => m['units'];
+const unit = (m: Match, id: string): UnitState => m.snapshot().units.find((c) => c.id === id)!;
+const current = (m: Match): string => m.currentUnit()!.playerId;
 const other = (m: Match): string => (current(m) === 'p1' ? 'p2' : 'p1');
 const turn = (m: Match) => m.snapshot().turn!;
 
@@ -39,15 +39,15 @@ function skipTo(m: Match, playerId: string, now = 0): void {
 }
 
 describe('Match', () => {
-  test('initial snapshot: cats on ground, turn 1 to lowest delay, wind in range', () => {
+  test('initial snapshot: units on ground, turn 1 to lowest delay, wind in range', () => {
     const m = new Match(cfg, 1000);
     const s = m.snapshot();
     expect(s.mapId).toBe('sunny-isles');
-    expect(s.cats.map((c) => [c.id, c.playerId, c.team, c.x])).toEqual([
+    expect(s.units.map((c) => [c.id, c.playerId, c.team, c.x])).toEqual([
       ['p1', 'p1', 'A', MAPS['sunny-isles'].spawnXs.A[0]],
       ['p2', 'p2', 'B', MAPS['sunny-isles'].spawnXs.B[0]],
     ]);
-    for (const c of s.cats) {
+    for (const c of s.units) {
       // Feet rest on the surface: solid at y, empty just above.
       expect(m.terrain.isSolid(c.x, c.y)).toBe(true);
       expect(m.terrain.isSolid(c.x, c.y - 1)).toBe(false);
@@ -61,22 +61,22 @@ describe('Match', () => {
       expect(c.delay).toBeLessThanOrEqual(START_DELAY_MAX);
     }
     // Facing toward the map center.
-    expect(s.cats.map((c) => c.facing)).toEqual([1, -1]);
+    expect(s.units.map((c) => c.facing)).toEqual([1, -1]);
 
     // RNG order: start delays in player order, then the turn-1 wind.
     const rng = createRng(1);
     const delays = [randInt(rng, 0, START_DELAY_MAX), randInt(rng, 0, START_DELAY_MAX)];
-    expect(s.cats.map((c) => c.delay)).toEqual(delays);
+    expect(s.units.map((c) => c.delay)).toEqual(delays);
     const first = delays[0]! <= delays[1]! ? 'p1' : 'p2';
     expect(s.turn).toEqual({
-      catId: first, wind: rollWind(rng), turnNumber: 1,
+      unitId: first, wind: rollWind(rng), turnNumber: 1,
       startsAt: 1000, deadline: 1000 + TURN_MS, suddenDeath: false,
     });
     expect(s.turn!.wind.angleDeg).toBeGreaterThanOrEqual(0);
     expect(s.turn!.wind.angleDeg).toBeLessThanOrEqual(359);
     expect(s.turn!.wind.strength).toBeGreaterThanOrEqual(0);
     expect(s.turn!.wind.strength).toBeLessThanOrEqual(12);
-    expect(m.currentCat()!.id).toBe(first);
+    expect(m.currentUnit()!.id).toBe(first);
     expect(s).toMatchObject({
       moveLeft: MOVE_GAUGE, selectedSlot: 's1', itemUsedThisTurn: null, result: null, terrainChanges: [],
     });
@@ -92,19 +92,19 @@ describe('Match', () => {
     expect(turn(m)).toMatchObject({ startsAt: 7000, deadline: 12000 });
   });
 
-  test('snapshot and currentCat are copies', () => {
+  test('snapshot and currentUnit are copies', () => {
     const m = new Match(cfg, 0);
     const s = m.snapshot();
-    s.cats[0]!.hp = 1;
-    s.cats[0]!.items.length = 0;
+    s.units[0]!.hp = 1;
+    s.units[0]!.items.length = 0;
     s.turn!.turnNumber = 99;
-    m.currentCat()!.hp = 2;
+    m.currentUnit()!.hp = 2;
     const again = m.snapshot();
-    expect(again.cats.map((c) => c.hp)).toEqual([1000, 1000]);
-    expect(again.cats[0]!.items).toHaveLength(4);
+    expect(again.units.map((c) => c.hp)).toEqual([1000, 1000]);
+    expect(again.units[0]!.items).toHaveLength(4);
     expect(again.turn!.turnNumber).toBe(1);
     // Config items are copied too.
-    liveCats(m)[0]!.items.pop();
+    liveUnits(m)[0]!.items.pop();
     expect(cfg.players[0]!.items).toHaveLength(4);
   });
 
@@ -129,7 +129,7 @@ describe('Match', () => {
 
   test('second fire in same turn is rejected', () => {
     const m = new Match(cfg, 0);
-    const p = m.currentCat()!.playerId;
+    const p = m.currentUnit()!.playerId;
     expect(m.fire(p, 60, 5000).ok).toBe(true);
     expect(m.fire(p, 60, 5001)).toEqual({ ok: false, error: 'not-your-turn' });
   });
@@ -147,8 +147,8 @@ describe('Match', () => {
     const m = new Match(cfg, 0);
     const a = current(m);
     const b = other(m);
-    const aDelay = cat(m, a).delay;
-    const bDelay = cat(m, b).delay;
+    const aDelay = unit(m, a).delay;
+    const bDelay = unit(m, b).delay;
 
     // a walks 10 units, uses power claw (+100) and fires s2 (850) after 5 s (+50).
     expect(m.walk(a, a === 'p1' ? 1 : -1, 10, 1000).ok).toBe(true);
@@ -156,13 +156,13 @@ describe('Match', () => {
     expect(m.useItem(a, 'power-claw', 1000).ok).toBe(true);
     const r1 = m.fire(a, 60, 5000);
     if (!r1.ok) throw new Error(r1.error);
-    expect(cat(m, a).delay).toBe(aDelay + 850 + 100 + 10 + 50);
-    expect(cat(m, a).lastTurnIndex).toBe(1);
+    expect(unit(m, a).delay).toBe(aDelay + 850 + 100 + 10 + 50);
+    expect(unit(m, a).lastTurnIndex).toBe(1);
     expect(r1.value.durationMs).toBeGreaterThan(0);
     expect(r1.value.result).toBeNull();
     expect(r1.value.next).toEqual(m.snapshot().turn);
     expect(r1.value.next).toMatchObject({
-      catId: b, turnNumber: 2, suddenDeath: false,
+      unitId: b, turnNumber: 2, suddenDeath: false,
       startsAt: 5000 + r1.value.durationMs, deadline: 5000 + r1.value.durationMs + TURN_MS,
     });
     // Per-turn state reset.
@@ -172,13 +172,13 @@ describe('Match', () => {
     const t2 = turn(m).startsAt;
     const r2 = m.fire(b, 60, t2 + 30_000);
     if (!r2.ok) throw new Error(r2.error);
-    expect(cat(m, b).delay).toBe(bDelay + 700 + 200);
-    expect(cat(m, b).lastTurnIndex).toBe(2);
+    expect(unit(m, b).delay).toBe(bDelay + 700 + 200);
+    expect(unit(m, b).lastTurnIndex).toBe(2);
     // Turn 3 goes to whoever now has the lowest delay.
     const s = m.snapshot();
-    const lowest = [...s.cats].sort((x, y) => x.delay - y.delay || x.lastTurnIndex - y.lastTurnIndex)[0]!;
-    expect(s.turn).toMatchObject({ catId: lowest.id, turnNumber: 3 });
-    expect(lowest.id).toBe(cat(m, a).delay < cat(m, b).delay ? a : b);
+    const lowest = [...s.units].sort((x, y) => x.delay - y.delay || x.lastTurnIndex - y.lastTurnIndex)[0]!;
+    expect(s.turn).toMatchObject({ unitId: lowest.id, turnNumber: 3 });
+    expect(lowest.id).toBe(unit(m, a).delay < unit(m, b).delay ? a : b);
   });
 
   test('angle clamps to vehicle range', () => {
@@ -186,15 +186,15 @@ describe('Match', () => {
     const p = current(m);
     // box-tank: 10–80
     expect(m.setAngle(p, 5, 0)).toEqual({ ok: true, value: 10 });
-    expect(cat(m, p).angle).toBe(10);
+    expect(unit(m, p).angle).toBe(10);
     expect(m.setAngle(p, 120, 0)).toEqual({ ok: true, value: 80 });
     expect(m.setAngle(p, 33.5, 0)).toEqual({ ok: true, value: 33.5 });
     expect(m.setAngle(p, NaN, 0)).toEqual({ ok: false, error: 'bad-angle' });
-    expect(cat(m, p).angle).toBe(33.5);
+    expect(unit(m, p).angle).toBe(33.5);
 
     // Other vehicles clamp to their own range (laser-pointer: 0–60).
     const laser = new Match({ ...cfg, players: [player('p1', 'A', { vehicle: 'laser-pointer' }), player('p2', 'B')] }, 0);
-    expect(cat(laser, 'p1').angle).toBe(45);
+    expect(unit(laser, 'p1').angle).toBe(45);
     skipTo(laser, 'p1');
     expect(laser.setAngle('p1', 75, 0)).toEqual({ ok: true, value: 60 });
   });
@@ -203,33 +203,33 @@ describe('Match', () => {
     const m = new Match(cfg, 0);
     const p = current(m);
     expect(m.selectShot(p, 'ss', 0)).toEqual({ ok: false, error: 'ss-not-ready' });
-    liveCats(m).find((c) => c.id === p)!.ss = SS_MAX - 0.5;
+    liveUnits(m).find((c) => c.id === p)!.ss = SS_MAX - 0.5;
     expect(m.selectShot(p, 'ss', 0)).toEqual({ ok: false, error: 'ss-not-ready' });
-    liveCats(m).find((c) => c.id === p)!.ss = SS_MAX;
+    liveUnits(m).find((c) => c.id === p)!.ss = SS_MAX;
     expect(m.selectShot(p, 'ss', 0)).toEqual({ ok: true, value: 'ss' });
     // Double shot is not allowed with the special shot selected.
     expect(m.useItem(p, 'double-shot', 0)).toEqual({ ok: false, error: 'item-not-allowed' });
-    const before = cat(m, p).delay;
+    const before = unit(m, p).delay;
     const r = m.fire(p, 60, 0);
     if (!r.ok) throw new Error(r.error);
     expect(ofType(r.value.events, 'projectile').map((e) => e.weapon)).toEqual(['mega-box']);
-    expect(cat(m, p).delay).toBe(before + 1100);
+    expect(unit(m, p).delay).toBe(before + 1100);
     // Emptied first, then this shot's own gauge gain (if any) is added.
-    const after = cat(m, p);
+    const after = unit(m, p);
     expect(after.ss).toBeCloseTo(Math.min(SS_MAX, after.stats.damageDealt / 10 + (1000 - after.hp) / 15));
-    expect(cat(m, p).ss).toBeLessThan(SS_MAX);
+    expect(unit(m, p).ss).toBeLessThan(SS_MAX);
   });
 
   test('ss shots start after the intro', () => {
     const m = new Match(cfg, 0);
     const p = current(m);
-    const c = liveCats(m).find((x) => x.id === p)!;
+    const c = liveUnits(m).find((x) => x.id === p)!;
     c.ss = SS_MAX;
     expect(m.selectShot(p, 'ss', 0)).toEqual({ ok: true, value: 'ss' });
     // The same shot simulated directly, on a copy of the pre-shot state.
     const snap = m.snapshot();
     const direct = simulateShot(
-      { terrain: m.terrain.clone(), cats: structuredClone(liveCats(m)), wind: snap.turn!.wind, suddenDeath: snap.turn!.suddenDeath },
+      { terrain: m.terrain.clone(), units: structuredClone(liveUnits(m)), wind: snap.turn!.wind, suddenDeath: snap.turn!.suddenDeath },
       { shooterId: c.id, slot: 'ss', angle: c.angle, power: 60, mods: { double: false, teleport: false, powerClaw: false } },
     );
     const now = 1500;
@@ -252,7 +252,7 @@ describe('Match', () => {
   test('selecting ss after double shot is not allowed', () => {
     const m = new Match(cfg, 0);
     const p = current(m);
-    liveCats(m).find((c) => c.id === p)!.ss = SS_MAX;
+    liveUnits(m).find((c) => c.id === p)!.ss = SS_MAX;
     expect(m.useItem(p, 'double-shot', 0).ok).toBe(true);
     expect(m.selectShot(p, 'ss', 0)).toEqual({ ok: false, error: 'item-not-allowed' });
     expect(m.snapshot().selectedSlot).toBe('s1');
@@ -270,17 +270,17 @@ describe('Match', () => {
       const target = other(m);
       const r = m.fire(shooter, power, 0);
       if (!r.ok) throw new Error(r.error);
-      if (ofType(r.value.events, 'damage').some((e) => e.catId === target)) hit = { m, shooter, target };
+      if (ofType(r.value.events, 'damage').some((e) => e.unitId === target)) hit = { m, shooter, target };
     }
     expect(hit).not.toBeNull();
     const { m, shooter, target } = hit!;
-    const dealt = cat(m, shooter).stats.damageDealt;
-    const taken = 1000 - cat(m, target).hp;
+    const dealt = unit(m, shooter).stats.damageDealt;
+    const taken = 1000 - unit(m, target).hp;
     expect(dealt).toBeGreaterThan(0);
     expect(taken).toBe(dealt);
-    const selfTaken = 1000 - cat(m, shooter).hp;
-    expect(cat(m, shooter).ss).toBeCloseTo(Math.min(SS_MAX, dealt / 10 + selfTaken / 15));
-    expect(cat(m, target).ss).toBeCloseTo(Math.min(SS_MAX, taken / 15));
+    const selfTaken = 1000 - unit(m, shooter).hp;
+    expect(unit(m, shooter).ss).toBeCloseTo(Math.min(SS_MAX, dealt / 10 + selfTaken / 15));
+    expect(unit(m, target).ss).toBeCloseTo(Math.min(SS_MAX, taken / 15));
   });
 
   test('terrainChanges accumulate every shot in order and rebuild the terrain', () => {
@@ -308,7 +308,7 @@ describe('Match', () => {
     expect(m.useItem(p, 'power-claw', 0)).toEqual({ ok: true, value: [] });
     expect(m.useItem(p, 'catnip-heal', 0)).toEqual({ ok: false, error: 'item-already-used' });
     expect(m.snapshot().itemUsedThisTurn).toBe('power-claw');
-    expect(cat(m, p).items).toEqual(['double-shot', 'catnip-heal', 'teleport']);
+    expect(unit(m, p).items).toEqual(['double-shot', 'catnip-heal', 'teleport']);
     m.timeout(0);
     // Each entry is a single use.
     skipTo(m, p);
@@ -319,7 +319,7 @@ describe('Match', () => {
     const q = current(m);
     expect(turn(m).suddenDeath).toBe(true);
     expect(m.useItem(q, 'double-shot', 0)).toEqual({ ok: false, error: 'item-not-allowed' });
-    expect(cat(m, q).items).toContain('double-shot');
+    expect(unit(m, q).items).toContain('double-shot');
     expect(m.snapshot().itemUsedThisTurn).toBeNull();
     // Another item is still fine.
     expect(m.useItem(q, 'teleport', 0).ok).toBe(true);
@@ -328,12 +328,12 @@ describe('Match', () => {
   test('heals apply immediately, capped at maxHp', () => {
     const m = new Match(cfg4, 0);
     const p = current(m);
-    const me = liveCats(m).find((c) => c.id === p)!;
+    const me = liveUnits(m).find((c) => c.id === p)!;
     me.hp = 500;
     expect(m.useItem(p, 'catnip-heal', 0)).toEqual({
-      ok: true, value: [{ t: 0, type: 'heal', catId: p, amount: 300, hpAfter: 800 }],
+      ok: true, value: [{ t: 0, type: 'heal', unitId: p, amount: 300, hpAfter: 800 }],
     });
-    expect(cat(m, p).hp).toBe(800);
+    expect(unit(m, p).hp).toBe(800);
     m.timeout(0);
 
     // Team heal: every alive teammate including self, capped at maxHp; enemies untouched.
@@ -342,8 +342,8 @@ describe('Match', () => {
       players: cfg4.players.map((pl) => ({ ...pl, items: ['team-heal', 'catnip-heal'] })),
     };
     const t = new Match(teamCfg, 0);
-    const healer = t.currentCat()!;
-    const live = liveCats(t);
+    const healer = t.currentUnit()!;
+    const live = liveUnits(t);
     const mates = live.filter((c) => c.team === healer.team);
     const enemy = live.find((c) => c.team !== healer.team)!;
     const mate = mates.find((c) => c.id !== healer.id)!;
@@ -354,30 +354,30 @@ describe('Match', () => {
     expect(r).toEqual({
       ok: true,
       value: mates.map((c) => ({
-        t: 0, type: 'heal', catId: c.id,
+        t: 0, type: 'heal', unitId: c.id,
         amount: c.id === healer.id ? 100 : 150, hpAfter: c.id === healer.id ? 1000 : 550,
       })),
     });
-    expect(cat(t, enemy.id).hp).toBe(400);
+    expect(unit(t, enemy.id).hp).toBe(400);
     expect(t.snapshot().itemUsedThisTurn).toBe('team-heal');
   });
 
   test('items set this turn\'s mods and add their delay', () => {
     const m = new Match(cfg, 0);
     const p = current(m);
-    const before = cat(m, p).delay;
+    const before = unit(m, p).delay;
     expect(m.useItem(p, 'double-shot', 0).ok).toBe(true);
     const r = m.fire(p, 60, 0);
     if (!r.ok) throw new Error(r.error);
     expect(ofType(r.value.events, 'projectile')).toHaveLength(2);
-    expect(cat(m, p).delay).toBe(before + 700 + 300);
+    expect(unit(m, p).delay).toBe(before + 700 + 300);
 
     const t = new Match(cfg, 0);
     const q = current(t);
     expect(t.useItem(q, 'teleport', 0).ok).toBe(true);
     const rt = t.fire(q, 60, 0);
     if (!rt.ok) throw new Error(rt.error);
-    expect(ofType(rt.value.events, 'teleport').map((e) => e.catId)).toEqual([q]);
+    expect(ofType(rt.value.events, 'teleport').map((e) => e.unitId)).toEqual([q]);
     expect(ofType(rt.value.events, 'explosion')).toHaveLength(0);
   });
 
@@ -385,14 +385,14 @@ describe('Match', () => {
     const m = new Match(cfg, 0);
     const p = current(m);
     const q = other(m);
-    const before = cat(m, p).delay;
+    const before = unit(m, p).delay;
     expect(m.walk(p, p === 'p1' ? 1 : -1, 30, 0).ok).toBe(true);
     expect(m.useItem(p, 'power-claw', 0).ok).toBe(true);
     const end = m.timeout(20_000);
-    expect(cat(m, p).delay).toBe(before + TIMEOUT_DELAY);
-    expect(cat(m, p).lastTurnIndex).toBe(1);
+    expect(unit(m, p).delay).toBe(before + TIMEOUT_DELAY);
+    expect(unit(m, p).lastTurnIndex).toBe(1);
     expect(end).toEqual({ events: [], durationMs: 0, next: m.snapshot().turn, result: null });
-    expect(end!.next).toMatchObject({ catId: q, turnNumber: 2, startsAt: 20_000, deadline: 20_000 + TURN_MS });
+    expect(end!.next).toMatchObject({ unitId: q, turnNumber: 2, startsAt: 20_000, deadline: 20_000 + TURN_MS });
     expect(m.snapshot()).toMatchObject({ moveLeft: MOVE_GAUGE, selectedSlot: 's1', itemUsedThisTurn: null });
     // A new wind is rolled from the match RNG every turn.
     const rng = createRng(1);
@@ -416,7 +416,7 @@ describe('Match', () => {
     const end = m.timeout(next.startsAt);
     expect(end).toMatchObject({ events: [], durationMs: 0, result: null });
     expect(end!.next).toMatchObject({ turnNumber: next.turnNumber + 1, startsAt: next.startsAt });
-    expect(cat(m, next.catId).delay).toBe(before.cats.find((c) => c.id === next.catId)!.delay + TIMEOUT_DELAY);
+    expect(unit(m, next.unitId).delay).toBe(before.units.find((c) => c.id === next.unitId)!.delay + TIMEOUT_DELAY);
   });
 
   test('TurnEnd events are copies: mutating them does not touch the terrain history', () => {
@@ -432,7 +432,7 @@ describe('Match', () => {
     // Off-turn forfeit that ends the match returns its own copy too.
     const solo = new Match(cfg, 0);
     const end = solo.forfeit(other(solo), 0)!;
-    end.events.push({ t: 0, type: 'death', catId: 'x', cause: 'void' });
+    end.events.push({ t: 0, type: 'death', unitId: 'x', cause: 'void' });
     end.result!.players.length = 0;
     expect(solo.snapshot().result!.players).toHaveLength(2);
   });
@@ -440,9 +440,9 @@ describe('Match', () => {
   test('walk deducts the move gauge and can only turn when it is empty', () => {
     const m = new Match(cfg, 0);
     skipTo(m, 'p1');
-    const x0 = cat(m, 'p1').x;
+    const x0 = unit(m, 'p1').x;
     const r = m.walk('p1', 1, 50, 0);
-    expect(r).toEqual({ ok: true, value: { x: x0 + 50, y: cat(m, 'p1').y, facing: 1, moveLeft: MOVE_GAUGE - 50 } });
+    expect(r).toEqual({ ok: true, value: { x: x0 + 50, y: unit(m, 'p1').y, facing: 1, moveLeft: MOVE_GAUGE - 50 } });
     // Asking for more than is left walks only what is left.
     const r2 = m.walk('p1', 1, 500, 0);
     expect(r2.ok && r2.value).toMatchObject({ x: x0 + MOVE_GAUGE, moveLeft: 0 });
@@ -450,7 +450,7 @@ describe('Match', () => {
     // Turning in place is always allowed.
     const r3 = m.walk('p1', -1, 0, 0);
     expect(r3.ok && r3.value).toMatchObject({ x: x0 + MOVE_GAUGE, facing: -1, moveLeft: 0 });
-    expect(cat(m, 'p1').facing).toBe(-1);
+    expect(unit(m, 'p1').facing).toBe(-1);
   });
 
   test('walking into the void kills and passes the turn', () => {
@@ -465,16 +465,16 @@ describe('Match', () => {
     expect(r.value.x).toBeLessThan(100);
     expect(r.value.y).toBeGreaterThan(m.terrain.height);
     expect(r.value.turnEnd).toEqual({
-      events: [{ t: 0, type: 'death', catId: 'p1', cause: 'void' }],
+      events: [{ t: 0, type: 'death', unitId: 'p1', cause: 'void' }],
       durationMs: 800,
       next: m.snapshot().turn,
       result: null,
     });
     expect(r.value.turnEnd!.next).toMatchObject({ turnNumber: turnNumber + 1, startsAt: 3800, deadline: 3800 + TURN_MS });
-    expect(r.value.turnEnd!.next!.catId).not.toBe('p1');
-    expect(cat(m, 'p1').alive).toBe(false);
+    expect(r.value.turnEnd!.next!.unitId).not.toBe('p1');
+    expect(unit(m, 'p1').alive).toBe(false);
 
-    // With one cat per team, the fall ends the match.
+    // With one unit per team, the fall ends the match.
     const solo = new Match(cfg, 0);
     skipTo(solo, 'p1');
     const rs = solo.walk('p1', -1, MOVE_GAUGE, 3000);
@@ -487,13 +487,13 @@ describe('Match', () => {
     const m = new Match(cfg, 0);
     const p = current(m);
     const q = other(m);
-    const pTeam = cat(m, p).team;
+    const pTeam = unit(m, p).team;
     expect(m.fire(p, 60, 0).ok).toBe(true);
     const turns = turn(m).turnNumber;
     // p forfeits during q's turn.
     const end = m.forfeit(p, 100);
     expect(end).toEqual({
-      events: [{ t: 0, type: 'death', catId: p, cause: 'forfeit' }],
+      events: [{ t: 0, type: 'death', unitId: p, cause: 'forfeit' }],
       durationMs: 0,
       next: null,
       result: {
@@ -501,17 +501,17 @@ describe('Match', () => {
         turns,
         players: cfg.players.map((pl) => ({
           playerId: pl.playerId, nickname: pl.nickname, team: pl.team,
-          damageDealt: cat(m, pl.playerId).stats.damageDealt,
-          kills: cat(m, pl.playerId).stats.kills,
+          damageDealt: unit(m, pl.playerId).stats.damageDealt,
+          kills: unit(m, pl.playerId).stats.kills,
           shotsFired: pl.playerId === p ? 1 : 0,
         })),
       },
     });
     const s = m.snapshot();
     expect(s.turn).toBeNull();
-    expect(m.currentCat()).toBeNull();
+    expect(m.currentUnit()).toBeNull();
     expect(s.result).toEqual(end!.result);
-    expect(cat(m, p)).toMatchObject({ alive: false, forfeited: true });
+    expect(unit(m, p)).toMatchObject({ alive: false, forfeited: true });
 
     // Everything is over now.
     const over = { ok: false, error: 'match-over' };
@@ -530,28 +530,28 @@ describe('Match', () => {
     const p = current(m);
     const end = m.forfeit(p, 4000);
     expect(end).toEqual({
-      events: [{ t: 0, type: 'death', catId: p, cause: 'forfeit' }],
+      events: [{ t: 0, type: 'death', unitId: p, cause: 'forfeit' }],
       durationMs: 0, next: m.snapshot().turn, result: null,
     });
     expect(end!.next).toMatchObject({ turnNumber: 2, startsAt: 4000, deadline: 4000 + TURN_MS });
-    expect(end!.next!.catId).not.toBe(p);
+    expect(end!.next!.unitId).not.toBe(p);
 
     // Someone else's turn, match goes on: no TurnEnd, the turn is unchanged.
-    const cur = m.currentCat()!;
+    const cur = m.currentUnit()!;
     const ids = cfg4.players.map((pl) => pl.playerId);
-    const curMate = ids.find((id) => id !== cur.id && cat(m, id).team === cur.team)!;
+    const curMate = ids.find((id) => id !== cur.id && unit(m, id).team === cur.team)!;
     const before = m.snapshot().turn;
     expect(m.forfeit(curMate, 5000)).toBeNull();
     expect(m.snapshot().turn).toEqual(before);
-    expect(cat(m, curMate)).toMatchObject({ alive: false, forfeited: true });
+    expect(unit(m, curMate)).toMatchObject({ alive: false, forfeited: true });
     // Forfeiting twice does nothing.
     expect(m.forfeit(curMate, 5500)).toBeNull();
 
-    // The last enemy of the current cat leaves during its turn: match over.
-    const lastEnemy = ids.find((id) => cat(m, id).team !== cur.team && cat(m, id).alive)!;
+    // The last enemy of the current unit leaves during its turn: match over.
+    const lastEnemy = ids.find((id) => unit(m, id).team !== cur.team && unit(m, id).alive)!;
     const end2 = m.forfeit(lastEnemy, 6000);
     expect(end2).toMatchObject({
-      events: [{ t: 0, type: 'death', catId: lastEnemy, cause: 'forfeit' }],
+      events: [{ t: 0, type: 'death', unitId: lastEnemy, cause: 'forfeit' }],
       next: null, result: { winner: cur.team, turns: 2 },
     });
   });
@@ -574,9 +574,9 @@ describe('Match', () => {
     const m = new Match(cfg, 0);
     const t = m.snapshot().turn;
     m.setConnected('p2', false);
-    expect(cat(m, 'p2').connected).toBe(false);
+    expect(unit(m, 'p2').connected).toBe(false);
     expect(m.snapshot().turn).toEqual(t);
     m.setConnected('p2', true);
-    expect(cat(m, 'p2').connected).toBe(true);
+    expect(unit(m, 'p2').connected).toBe(true);
   });
 });

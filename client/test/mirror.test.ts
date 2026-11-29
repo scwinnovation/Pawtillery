@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
-  MAPS, Match, terrainFromMap, type CatState, type MatchSnapshot, type Terrain, type ItemId, type MatchConfig, type MatchShotMessage, type ShotEvent, type TurnEnd,
+  MAPS, Match, terrainFromMap, type UnitState, type MatchSnapshot, type Terrain, type ItemId, type MatchConfig, type MatchShotMessage, type ShotEvent, type TurnEnd,
 } from '@game/shared';
 import { MatchMirror } from '../src/battle/mirror';
 
@@ -17,7 +17,7 @@ const config = (seed: number): MatchConfig => ({
 });
 
 /** The fields the mirror derives; stats and connected are left to snapshots and results. */
-const view = (c: CatState) => ({
+const view = (c: UnitState) => ({
   id: c.id, x: c.x, y: c.y, facing: c.facing, angle: c.angle, hp: c.hp, alive: c.alive,
   delay: c.delay, ss: c.ss, items: c.items, lastTurnIndex: c.lastTurnIndex, forfeited: c.forfeited,
 });
@@ -37,7 +37,7 @@ function harness(seed: number) {
   let damage = 0;
   const check = () => {
     const s = match.snapshot();
-    expect(mirror.cats.map(view)).toEqual(s.cats.map(view));
+    expect(mirror.units.map(view)).toEqual(s.units.map(view));
     expect(mirror.turn).toEqual(s.turn);
     expect(mirror.result).toEqual(s.result);
     if (s.result) return; // the engine leaves per-turn state as it was once the match is over
@@ -53,7 +53,7 @@ function harness(seed: number) {
     walk(pid: string, dir: 1 | -1, units: number, at: number) {
       const r = match.walk(pid, dir, units, at);
       if (!r.ok) return null;
-      mirror.onWalk({ catId: pid, x: r.value.x, y: r.value.y, facing: r.value.facing, moveLeft: r.value.moveLeft });
+      mirror.onWalk({ unitId: pid, x: r.value.x, y: r.value.y, facing: r.value.facing, moveLeft: r.value.moveLeft });
       if (r.value.turnEnd) {
         mirror.onEvents({ events: r.value.turnEnd.events });
         if (r.value.turnEnd.next) mirror.onTurn(r.value.turnEnd.next);
@@ -62,23 +62,23 @@ function harness(seed: number) {
     },
     angle(pid: string, deg: number, at: number) {
       const r = match.setAngle(pid, deg, at);
-      if (r.ok) mirror.onAngle({ catId: pid, deg: r.value });
+      if (r.ok) mirror.onAngle({ unitId: pid, deg: r.value });
     },
     item(pid: string, item: ItemId, at: number) {
       const r = match.useItem(pid, item, at);
-      if (r.ok) mirror.onItem({ catId: pid, item, events: r.value });
+      if (r.ok) mirror.onItem({ unitId: pid, item, events: r.value });
       return r.ok;
     },
     select(pid: string, at: number) {
       const r = match.selectShot(pid, 'ss', at);
-      if (r.ok) mirror.onSelectShot({ catId: pid, slot: r.value });
+      if (r.ok) mirror.onSelectShot({ unitId: pid, slot: r.value });
     },
     fire(pid: string, power: number, at: number): TurnEnd {
       const before = match.snapshot();
       const r = match.fire(pid, power, at);
       if (!r.ok) throw new Error(r.error);
       const msg: MatchShotMessage = {
-        catId: pid, slot: before.selectedSlot, angle: before.cats.find((c) => c.id === pid)!.angle, power,
+        unitId: pid, slot: before.selectedSlot, angle: before.units.find((c) => c.id === pid)!.angle, power,
         events: r.value.events, durationMs: r.value.durationMs, next: r.value.next, serverNow: at,
       };
       count(msg.events);
@@ -99,9 +99,9 @@ describe('MatchMirror', () => {
     const match = new Match(config(1), 0);
     const snap = match.snapshot();
     const mirror = new MatchMirror(snap);
-    expect(mirror.cats.map(view)).toEqual(snap.cats.map(view));
-    mirror.cats[0]!.hp = 1;
-    expect(snap.cats[0]!.hp).not.toBe(1);
+    expect(mirror.units.map(view)).toEqual(snap.units.map(view));
+    mirror.units[0]!.hp = 1;
+    expect(snap.units[0]!.hp).not.toBe(1);
   });
 
   test('derives the engine state from the broadcast messages, turn after turn', () => {
@@ -110,7 +110,7 @@ describe('MatchMirror', () => {
       h.check();
       for (let n = 0; n < 48 && !h.match.snapshot().result; n++) {
         const turn = h.turn();
-        const pid = turn.catId;
+        const pid = turn.unitId;
         const t0 = turn.startsAt;
         const kind = n % 4;
         if (kind === 3) {
@@ -139,7 +139,7 @@ describe('MatchMirror', () => {
   test('a resumed mirror starts from the snapshot terrain, craters included', () => {
     const h = harness(3);
     const t = h.turn();
-    h.fire(t.catId, 70, t.startsAt + 300);
+    h.fire(t.unitId, 70, t.startsAt + 300);
     const snap = h.match.snapshot();
     expect(snap.terrainChanges.length).toBeGreaterThan(0);
     const resumed = new MatchMirror(snap);
@@ -147,24 +147,24 @@ describe('MatchMirror', () => {
     expect(sameCells(resumed.terrain, terrainFromMap(MAPS[snap.mapId]))).toBe(false);
   });
 
-  test('a forfeit by the current cat ends its turn without a timeout delay', () => {
-    // A seed where a team A cat (which has a teammate, so the match goes on) starts.
-    const seed = [1, 2, 3, 4, 5, 6, 7, 8].find((n) => harness(n).turn().catId !== 'p2')!;
+  test('a forfeit by the current unit ends its turn without a timeout delay', () => {
+    // A seed where a team A unit (which has a teammate, so the match goes on) starts.
+    const seed = [1, 2, 3, 4, 5, 6, 7, 8].find((n) => harness(n).turn().unitId !== 'p2')!;
     const h = harness(seed);
     const turn = h.turn();
-    const end = h.match.forfeit(turn.catId, turn.startsAt + 100)!;
+    const end = h.match.forfeit(turn.unitId, turn.startsAt + 100)!;
     h.mirror.onEvents({ events: end.events });
     expect(end.next).not.toBeNull();
     h.mirror.onTurn(end.next!);
     h.check();
-    expect(h.mirror.cats.find((c) => c.id === turn.catId)).toMatchObject({ alive: false, forfeited: true });
+    expect(h.mirror.units.find((c) => c.id === turn.unitId)).toMatchObject({ alive: false, forfeited: true });
   });
 
-  test('order puts the current cat first, then the rest by delay; the dead are left out', () => {
+  test('order puts the current unit first, then the rest by delay; the dead are left out', () => {
     const h = harness(5);
-    const first = h.turn().catId;
+    const first = h.turn().unitId;
     expect(h.mirror.order()[0]!.id).toBe(first);
-    h.mirror.onEvents({ events: [{ t: 0, type: 'death', catId: 'p3', cause: 'hp' }] });
+    h.mirror.onEvents({ events: [{ t: 0, type: 'death', unitId: 'p3', cause: 'hp' }] });
     const order = h.mirror.order();
     expect(order.map((c) => c.id)).not.toContain('p3');
     const rest = order.slice(1);

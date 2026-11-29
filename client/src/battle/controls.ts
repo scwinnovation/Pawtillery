@@ -16,7 +16,7 @@ import { powerAt } from './charge';
 /** At most one angle send per this many ms. */
 export const ANGLE_SEND_MS = 100;
 
-/** My cat's aim as the controls see it: the local angle and facing, and the vehicle's range. */
+/** My unit's aim as the controls see it: the local angle and facing, and the vehicle's range. */
 export interface AimState { angle: number; facing: 1 | -1; min: number; max: number }
 
 export interface InputSink {
@@ -39,13 +39,13 @@ export interface InputSink {
   fireAt(power: number): void;
   /** Drops a held power without firing (a FIRE or Space timer charge is left alone). */
   holdCancel(): void;
-  /** Turns my cat in place (the aim handle dragged over to the other side). */
+  /** Turns my unit in place (the aim handle dragged over to the other side). */
   face(dir: 1 | -1): void;
   /** Moves the view by (dx, dy) screen px: the world follows the finger or mouse. */
   pan(dx: number, dy: number): void;
   /** Zooms by `factor`, keeping the world point under screen point `at` in place. */
   zoom(factor: number, at: Vec2): void;
-  /** My cat's aim, or null when I have no cat. */
+  /** My unit's aim, or null when I have no unit. */
   aim(): AimState | null;
   /** My items, in bar order (keys Z X C V B N). */
   items(): readonly ItemId[];
@@ -175,7 +175,7 @@ export class BattleControls implements InputSink {
     const aim = this.host.aim();
     if (this.active() === null || !aim || aim.facing === dir || this.moveDir !== 0) return;
     this.host.face(dir);
-    // A tap: the server turns the cat at once and the stop broadcasts it.
+    // A tap: the server turns the unit at once and the stop broadcasts it.
     this.send('match.move', { dir });
     this.send('match.move', { dir: 0 });
   }

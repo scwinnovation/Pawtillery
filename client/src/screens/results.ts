@@ -21,7 +21,7 @@ const CONFETTI_COLORS = ['var(--sun)', 'var(--pink)', 'var(--blue)', 'var(--gree
 
 export interface ResultsData {
   result: MatchResult;
-  /** Each cat's look, by player id (for the top damage dealer's portrait). */
+  /** Each unit's look, by player id (for the top damage dealer's portrait). */
   looks: Record<string, CatLook>;
   /** The signed-in players' accounts and rank badges, by player id (guests are absent). */
   accounts?: Record<string, { accountId: string; rank?: RankBadge }>;

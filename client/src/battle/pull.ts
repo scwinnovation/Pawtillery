@@ -1,5 +1,5 @@
 /**
- * Drag-to-fire maths: the slingshot pull (cat-relative), the power-bar position, and the lift-off
+ * Drag-to-fire maths: the slingshot pull (unit-relative), the power-bar position, and the lift-off
  * sampler that reads the aim a short moment before release so a flick of the finger off the screen
  * doesn't move the shot.
  */

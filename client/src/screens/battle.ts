@@ -21,9 +21,9 @@ export function battleScreen(): Screen {
         root.appendChild(joining(ctx, s));
         return;
       }
-      const looks = Object.fromEntries(m.snapshot.cats.map((c) => [c.id, c.look]));
+      const looks = Object.fromEntries(m.snapshot.units.map((c) => [c.id, c.look]));
       // Who plays signed in, with the badge they started with (the name plates show it; the
-      // results show any change next to it), noted while they are in the room: a cat that leaves
+      // results show any change next to it), noted while they are in the room: a unit that leaves
       // mid-match keeps its badge.
       const accounts: NonNullable<ResultsData['accounts']> = {};
       const noteAccounts = () => {

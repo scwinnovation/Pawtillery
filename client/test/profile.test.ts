@@ -115,7 +115,7 @@ describe('profile modal', () => {
     expect(modal().querySelector('.profile-rides')!.getAttribute('aria-label')).toBe('Matches per ride');
   });
 
-  test('a new cat: no win rate and no favourite yet, Unplaced, an empty history note', async () => {
+  test('a new unit: no win rate and no favourite yet, Unplaced, an empty history note', async () => {
     const { sock, ctx } = setup();
     openProfile(ctx, 'acc-2');
     const zero = stats({

@@ -337,7 +337,7 @@ describe('lobby header', () => {
     expect(button('Save progress ⭐')).toBeUndefined();
   });
 
-  test('Change cat for an account picks a new look with account.setLook, keeping the session', async () => {
+  test('Change unit for an account picks a new look with account.setLook, keeping the session', async () => {
     const a = account();
     stubAuthFetch([signedIn(a)]);
     const { sock, ctx } = await setup();
@@ -387,7 +387,7 @@ describe('sign out', () => {
     await flush();
     const logout = calls.find((c) => c.url === '/auth/logout')!;
     expect(logout.init).toMatchObject({ method: 'POST', credentials: 'same-origin' });
-    // Then the socket session ends the Change cat way.
+    // Then the socket session ends the Change unit way.
     expect(sock.sent).toHaveLength(1);
     expect(sock.sent[0]).toMatchObject({ event: 'session.end' });
     sock.sent[0]!.ack(null, { ok: true });
@@ -434,7 +434,7 @@ describe('sign out', () => {
     await flush();
     expect(document.querySelector('.nickname-screen')).not.toBeNull();
     expect(field.value).toBe('Bobcat');
-    expect(document.querySelector('#nickname-error')!.textContent).toBe('That name belongs to a saved cat — try another!');
+    expect(document.querySelector('#nickname-error')!.textContent).toBe('That name belongs to a saved unit — try another!');
     expect(document.activeElement).toBe(field);
   });
 

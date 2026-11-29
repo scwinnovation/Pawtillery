@@ -7,13 +7,13 @@ import { FakeSocket } from './fake-socket';
 
 /**
  * The returning-player flows on the real nickname and lobby screens: an expired session and
- * "Change cat" both land on a nickname form prefilled with the saved name and look.
+ * "Change unit" both land on a nickname form prefilled with the saved name and look.
  */
 
 const look: CatLook = { coat: 'grey', scarf: 'blue' };
 const you: PlayerProfile = { id: 'p1', nickname: 'Mochi', look };
 const welcome: WelcomeMessage = { token: 'tok-1', you, resume: 'lobby' };
-const EXPIRED_TEXT = 'Welcome back! Pick your cat and jump in.';
+const EXPIRED_TEXT = 'Welcome back! Pick your unit and jump in.';
 
 const flush = async () => {
   for (let i = 0; i < 5; i++) await Promise.resolve();

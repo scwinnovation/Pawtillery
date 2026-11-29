@@ -157,7 +157,7 @@ export async function createApp(
       if (res.error === 'timeout') clearProfile();
       return res;
     }
-    // Nothing of the cat stays behind: no token, no saved name or look, no cookie.
+    // Nothing of the unit stays behind: no token, no saved name or look, no cookie.
     saveToken(null);
     clearProfile();
     void signOut();
@@ -286,7 +286,7 @@ export async function createApp(
   const takeover = h('div', { class: 'takeover', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'takeover-title', hidden: true },
     h('div', { class: 'panel takeover-card' },
       h('h2', { id: 'takeover-title', class: 'modal-title' }, `${GAME_NAME} is open in another tab`),
-      h('p', { class: 'muted' }, 'Your cat can only play in one place at a time.'),
+      h('p', { class: 'muted' }, 'Your unit can only play in one place at a time.'),
       playHere));
   document.body.append(banner, takeover);
   /** While shown, the UI underneath is inert (no clicks, no focus) so stale intents can't queue. */

@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
-  Match, SS_INTRO_MS, SS_MAX, type CatState, type MatchConfig, type MatchResult, type MatchShotMessage, type MatchSnapshot, type PlayerProfile, type RankBadge, type RoomState,
+  Match, SS_INTRO_MS, SS_MAX, type UnitState, type MatchConfig, type MatchResult, type MatchShotMessage, type MatchSnapshot, type PlayerProfile, type RankBadge, type RoomState,
   type ShotEvent, type TurnEnd,
 } from '@game/shared';
 import { art } from '../src/art';
@@ -76,7 +76,7 @@ function setup(
   const sock = new FakeSocket();
   const root = document.createElement('div');
   document.body.appendChild(root);
-  const first = match.snapshot().turn!.catId;
+  const first = match.snapshot().turn!.unitId;
   const id = as === 'p1' ? 'p1' : as === 'current' ? first : first === 'p1' ? 'p2' : 'p1';
   const profile = { ...me, id, nickname: config.players.find((p) => p.playerId === id)!.nickname };
   const ctx: AppContext = {
@@ -89,10 +89,10 @@ function setup(
     const before = match.snapshot();
     const turn = before.turn!;
     const at = Math.max(Date.now(), turn.startsAt) + intoTurnMs;
-    const r = match.fire(turn.catId, power, at);
+    const r = match.fire(turn.unitId, power, at);
     if (!r.ok) throw new Error(r.error);
     const msg: MatchShotMessage = {
-      catId: turn.catId, slot: before.selectedSlot, angle: before.cats.find((c) => c.id === turn.catId)!.angle, power,
+      unitId: turn.unitId, slot: before.selectedSlot, angle: before.units.find((c) => c.id === turn.unitId)!.angle, power,
       events: r.value.events, durationMs: r.value.durationMs, next: r.value.next, serverNow: at,
     };
     return { msg, end: r.value };
@@ -116,7 +116,7 @@ describe('BattleScene', () => {
       })),
     });
 
-    test("signed-in cats' plates blit a cached 16 px badge; guests get none", () => {
+    test("signed-in units' plates blit a cached 16 px badge; guests get none", () => {
       const accounts = { p1: { rank: { tier: 'night-hunter' as const, unranked: false } } };
       const { scene } = setup(undefined, 'p1', { accounts });
       const images = canvasImages.at(-1)!;
@@ -245,7 +245,7 @@ describe('BattleScene', () => {
       for (let i = 1; i <= 30; i++) scene.tick(now + i * (1000 / 60));
       scene.tick(now + 600); // HUD refresh
       expect(sent('match.move')).toHaveLength(1);
-      // No match.walk has come back, yet the gauge (and the cat) moved: ~30 of 120 units.
+      // No match.walk has come back, yet the gauge (and the unit) moved: ~30 of 120 units.
       expect(parseFloat(gauge())).toBeLessThan(80);
       key('keyup', 'ArrowRight');
     });
@@ -264,7 +264,7 @@ describe('BattleScene', () => {
     test('a pan holds the camera until the next shot', () => {
       const { scene, fire } = setup();
       const now = performance.now();
-      for (let i = 0; i < 300; i++) scene.tick(now + i * 16); // settle on the first cat
+      for (let i = 0; i < 300; i++) scene.tick(now + i * 16); // settle on the first unit
       const settled = { ...cam(scene) };
       const canvas = document.querySelector('canvas')!;
       canvas.dispatchEvent(pointer('pointerdown', { x: 400, y: 300, kind: 'mouse' }));
@@ -354,7 +354,7 @@ describe('BattleScene', () => {
   test('my shot sets the last-power marker; the sudden-death banner shows when it first turns on', () => {
     const { scene, fire, match, root } = setup();
     let shot = fire(48);
-    while (shot.msg.catId !== 'p1') {
+    while (shot.msg.unitId !== 'p1') {
       scene.onShot(shot.msg);
       shot = fire(48);
     }
@@ -459,7 +459,7 @@ describe('BattleScene', () => {
       const onResult = vi.fn();
       const { scene } = setup(undefined, 'p1', { onResult });
       const now = performance.now();
-      scene.onEvents({ events: [{ t: 0, type: 'death', catId: 'p2', cause: 'forfeit' }] });
+      scene.onEvents({ events: [{ t: 0, type: 'death', unitId: 'p2', cause: 'forfeit' }] });
       scene.onEnd(result);
       scene.tick(now + 10);
       scene.tick(now + END_BEAT_MS + 20);
@@ -493,11 +493,11 @@ describe('BattleScene', () => {
       const { msg } = fire(70);
       const events: ShotEvent[] = [
         { t: 100, type: 'explosion', x: 1200, y: 600, radius: 60, weapon: 'cannonball' },
-        { t: 110, type: 'damage', catId: 'p2', amount: 120, hpAfter: 0, direct: true },
-        { t: 120, type: 'death', catId: 'p2', cause: 'hp' },
+        { t: 110, type: 'damage', unitId: 'p2', amount: 120, hpAfter: 0, direct: true },
+        { t: 120, type: 'death', unitId: 'p2', cause: 'hp' },
         { t: 130, type: 'bounce', x: 1000, y: 600 },
-        { t: 140, type: 'heal', catId: 'p1', amount: 50, hpAfter: 900 },
-        { t: 150, type: 'teleport', catId: 'p1', x: 900, y: 600 },
+        { t: 140, type: 'heal', unitId: 'p1', amount: 50, hpAfter: 900 },
+        { t: 150, type: 'teleport', unitId: 'p1', x: 900, y: 600 },
       ];
       const now = performance.now();
       scene.tick(now);
@@ -534,7 +534,7 @@ describe('BattleScene', () => {
       const { msg } = fire(70);
       const events: ShotEvent[] = [
         { t: 100, type: 'explosion', x: 1200, y: 600, radius: 60, weapon: 'cannonball' },
-        { t: 110, type: 'damage', catId: 'p2', amount: 120, hpAfter: 0, direct: true },
+        { t: 110, type: 'damage', unitId: 'p2', amount: 120, hpAfter: 0, direct: true },
         { t: 900, type: 'bounce', x: 1000, y: 600 },
       ];
       const now = performance.now();
@@ -582,7 +582,7 @@ describe('BattleScene', () => {
       expect(root.querySelector('.hud .match-chat')!.textContent).toMatch(/Tofu gg/);
     });
 
-    test('Space and the arrows typed into the chat never move the cat or fire', () => {
+    test('Space and the arrows typed into the chat never move the unit or fire', () => {
       const { scene, root, sent } = setup(undefined, 'current');
       scene.tick(performance.now());
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
@@ -763,7 +763,7 @@ describe('BattleScene', () => {
       expect(texts).not.toContain('33° · 57');
     });
 
-    test('a mouse pull from my cat is dropped when my turn ends; the release does not fire', () => {
+    test('a mouse pull from my unit is dropped when my turn ends; the release does not fire', () => {
       const { scene, fire, sent } = myTurn();
       const s = inner(scene).aimScreen(cam(scene))!;
       const canvas = document.querySelector('canvas')!;
@@ -839,7 +839,7 @@ describe('BattleScene', () => {
   });
 
   describe('impact presentation', () => {
-    interface UnitLike { cat: { id: string }; x: number; y: number; hp: number }
+    interface UnitLike { unit: { id: string }; x: number; y: number; hp: number }
     interface Internals {
       fx: BattleFx;
       shotMs: number;
@@ -848,7 +848,7 @@ describe('BattleScene', () => {
       units: UnitLike[];
     }
     const inner = (scene: BattleScene) => scene as unknown as Internals;
-    const unit = (scene: BattleScene, id: string) => inner(scene).units.find((u) => u.cat.id === id)!;
+    const unit = (scene: BattleScene, id: string) => inner(scene).units.find((u) => u.unit.id === id)!;
     /** p2's poses as drawn (the pose object is reused: copy what matters). */
     const watchPoses = () => {
       const poses: { x: number; y: number; expression: string; squashX: number; squashY: number; tint: number }[] = [];
@@ -964,7 +964,7 @@ describe('BattleScene', () => {
         ...msg,
         events: [
           ssBoom(p2.x, p2.y - 25),
-          { t: 100, type: 'damage', catId: 'p2', amount: 50, hpAfter: p2.hp - 50, direct: true },
+          { t: 100, type: 'damage', unitId: 'p2', amount: 50, hpAfter: p2.hp - 50, direct: true },
         ],
         durationMs: 9000,
       });
@@ -1030,7 +1030,7 @@ describe('BattleScene', () => {
         ...msg,
         events: [
           { t: 100, type: 'explosion', x: p2.x, y: p2.y - 25, radius: 40, weapon: 'cannonball' },
-          { t: 100, type: 'damage', catId: 'p2', amount: 50, hpAfter: p2.hp - 50, direct: true },
+          { t: 100, type: 'damage', unitId: 'p2', amount: 50, hpAfter: p2.hp - 50, direct: true },
         ],
         durationMs: 3000,
       });
@@ -1064,7 +1064,7 @@ describe('BattleScene', () => {
       push: number;
       renderCam: Camera;
       shot: { landed: boolean } | null;
-      units: { cat: { id: string }; facing: 1 | -1 }[];
+      units: { unit: { id: string }; facing: 1 | -1 }[];
       controls: { powerHold(power: number): void; holdCancel(): void };
     }
     const inner = (scene: BattleScene) => scene as unknown as Internals;
@@ -1090,7 +1090,7 @@ describe('BattleScene', () => {
 
     test("charging sets my unit's charge and focus face", () => {
       const t = setup(undefined, 'current');
-      const meId = t.match.snapshot().turn!.catId;
+      const meId = t.match.snapshot().turn!.unitId;
       vi.setSystemTime(t.match.snapshot().turn!.startsAt + 1);
       const poses = watchPoses();
       const last = (coat: string) => poses.filter((p) => p.coat === coat).at(-1)!;
@@ -1099,7 +1099,7 @@ describe('BattleScene', () => {
       const t0 = performance.now();
       t.scene.tick(t0);
       expect(last(mine)).toMatchObject({ charge: 0, expression: 'idle' });
-      // A slingshot pull holds an exact power: the barrel glows and the cat focuses.
+      // A slingshot pull holds an exact power: the barrel glows and the unit focuses.
       inner(t.scene).controls.powerHold(55);
       t.scene.tick(t0 + 16);
       expect(last(mine)).toMatchObject({ charge: 0.55, expression: 'focus' });
@@ -1124,7 +1124,7 @@ describe('BattleScene', () => {
           const shot = fire(70).msg;
           const msg = ss ? asSs(shot) : shot;
           const launch = ss ? SS_INTRO_MS : 0;
-          const coat = coatOf(msg.catId);
+          const coat = coatOf(msg.unitId);
           muzzle.mockClear();
           const t0 = performance.now();
           scene.tick(t0);
@@ -1178,7 +1178,7 @@ describe('BattleScene', () => {
       poses.length = 0;
       scene.tick(t0 + 10);
       expect(muzzle).not.toHaveBeenCalled();
-      const shooter = poses.find((p) => p.coat === coatOf(msg.catId))!;
+      const shooter = poses.find((p) => p.coat === coatOf(msg.unitId))!;
       expect(shooter).toMatchObject({ recoil: 0, squashX: 1, squashY: 1 });
       expect(shooter.expression).not.toBe('shout');
     });
@@ -1195,7 +1195,7 @@ describe('BattleScene', () => {
         const t0 = performance.now();
         scene.tick(t0);
         scene.onShot({ ...msg, angle: 30 });
-        inner(scene).units.find((u) => u.cat.id === msg.catId)!.facing = facing;
+        inner(scene).units.find((u) => u.unit.id === msg.unitId)!.facing = facing;
         scene.tick(t0 + 10); // the release
         const s = inner(scene);
         const c = cam(scene);
@@ -1288,9 +1288,9 @@ describe('BattleScene', () => {
     /** A real Special Shot: the shooter's gauge filled, the SS picked, fired. */
     const fireSs = (t: ReturnType<typeof setup>) => {
       const turn = t.match.snapshot().turn!;
-      const cats: CatState[] = t.match['cats'];
-      cats.find((c) => c.id === turn.catId)!.ss = SS_MAX;
-      const picked = t.match.selectShot(turn.catId, 'ss', Math.max(Date.now(), turn.startsAt));
+      const units: UnitState[] = t.match['units'];
+      units.find((c) => c.id === turn.unitId)!.ss = SS_MAX;
+      const picked = t.match.selectShot(turn.unitId, 'ss', Math.max(Date.now(), turn.startsAt));
       if (!picked.ok) throw new Error(picked.error);
       const shot = t.fire(70);
       expect(shot.msg.slot).toBe('ss');
@@ -1324,7 +1324,7 @@ describe('BattleScene', () => {
       for (const as of ['current', 'other'] as const) {
         const t = setup(undefined, as);
         const { msg } = fireSs(t);
-        const shooter = watchShooter(coatOf(msg.catId));
+        const shooter = watchShooter(coatOf(msg.unitId));
         portrait.mockClear();
         const t0 = performance.now();
         t.scene.tick(t0);
@@ -1385,7 +1385,7 @@ describe('BattleScene', () => {
       const t = setup();
       const { msg } = fireSs(t);
       const cutIns = watchCutIns();
-      const shooter = watchShooter(coatOf(msg.catId));
+      const shooter = watchShooter(coatOf(msg.unitId));
       const portrait = vi.spyOn(art, 'drawPortrait');
       const t0 = performance.now();
       t.scene.tick(t0);
@@ -1400,7 +1400,7 @@ describe('BattleScene', () => {
       const t = setup();
       const { msg, end } = fireSs(t);
       const cutIns = watchCutIns();
-      const shooter = watchShooter(coatOf(msg.catId));
+      const shooter = watchShooter(coatOf(msg.unitId));
       const t0 = performance.now();
       t.scene.tick(t0);
       t.scene.onShot(msg);
@@ -1424,7 +1424,7 @@ describe('BattleScene', () => {
         const t = setup();
         const first = fireSs(t).msg;
         const second = next === 'ss' ? fireSs(t).msg : t.fire(70).msg;
-        expect(second.catId, next).not.toBe(first.catId);
+        expect(second.unitId, next).not.toBe(first.unitId);
         const cutIns = watchCutIns();
         const t0 = performance.now();
         t.scene.tick(t0);

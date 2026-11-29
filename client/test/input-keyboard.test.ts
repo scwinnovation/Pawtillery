@@ -11,7 +11,7 @@ function fakeSink() {
   let walking: -1 | 0 | 1 = 0;
   const items: ItemId[] = ['teleport', 'catnip-heal', 'double-shot'];
   const sink = {
-    // As the real controls: a walk turns the cat its way, and it can't be turned while walking.
+    // As the real controls: a walk turns the unit its way, and it can't be turned while walking.
     move: vi.fn((dir: -1 | 0 | 1) => {
       walking = dir;
       if (dir !== 0) aim = { ...aim, facing: dir };
@@ -59,7 +59,7 @@ beforeEach(() => {
   canvas = document.createElement('canvas');
   document.body.appendChild(canvas);
   sink = fakeSink();
-  // My cat: pivot and body at (200, 300) on the canvas (jsdom's canvas sits at 0, 0).
+  // My unit: pivot and body at (200, 300) on the canvas (jsdom's canvas sits at 0, 0).
   aimScreen = { pivot: { x: 200, y: 300 }, handle: { x: 235, y: 265 }, body: { x: 200, y: 300 } };
   feedback = { show: vi.fn() };
   clock = 0;
@@ -219,7 +219,7 @@ describe('installKeyboard: the mouse slingshot pull', () => {
   const shotAt = (x: number, y: number) => pullToShot({ x: 200, y: 300 }, { x, y }, 1, 10, 80)!;
   const terminators = () => sink.fireAt.mock.calls.length + sink.holdCancel.mock.calls.length;
 
-  test('left drag from my cat fires at the lift-off sample', () => {
+  test('left drag from my unit fires at the lift-off sample', () => {
     const capture = vi.fn();
     canvas.setPointerCapture = capture;
     mouse(canvas, 'pointerdown', 210, 290); // 14 px from the body
@@ -268,7 +268,7 @@ describe('installKeyboard: the mouse slingshot pull', () => {
     expect(feedback.show).not.toHaveBeenCalled();
   });
 
-  test('middle drag from my cat pans', () => {
+  test('middle drag from my unit pans', () => {
     const down = mouse(canvas, 'pointerdown', 200, 300, 1);
     expect(down.defaultPrevented).toBe(true);
     mouse(window, 'pointermove', 150, 330);
@@ -291,7 +291,7 @@ describe('installKeyboard: the mouse slingshot pull', () => {
     expect(feedback.show).not.toHaveBeenCalled();
   });
 
-  test('a click on my cat without moving neither fires nor pans', () => {
+  test('a click on my unit without moving neither fires nor pans', () => {
     mouse(canvas, 'pointerdown', 200, 300);
     clock = 300;
     mouse(window, 'pointerup', 200, 300);
@@ -350,7 +350,7 @@ describe('installKeyboard: the mouse slingshot pull', () => {
     mouse(window, 'pointermove', 120, 340);
     key('keydown', 'ArrowRight');
     expect(sink.move.mock.calls).toEqual([[1]]);
-    // The cat walks: the pull follows it.
+    // The unit walks: the pull follows it.
     aimScreen = { pivot: { x: 210, y: 300 }, handle: { x: 245, y: 265 }, body: { x: 210, y: 300 } };
     clock = 50;
     mouse(window, 'pointermove', 110, 350);
@@ -432,7 +432,7 @@ describe('installKeyboard: the mouse slingshot pull', () => {
     expect(sink.holdCancel).toHaveBeenCalledTimes(2);
   });
 
-  test('not my turn, or another drag running: a left press on my cat pans', () => {
+  test('not my turn, or another drag running: a left press on my unit pans', () => {
     sink.myTurn.mockReturnValue(false);
     mouse(canvas, 'pointerdown', 200, 300);
     mouse(window, 'pointermove', 190, 300);

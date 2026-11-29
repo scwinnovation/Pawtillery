@@ -1,5 +1,5 @@
 /**
- * Aiming geometry (spec 5.10): the touch aim handle that orbits the cat, and the short dotted
+ * Aiming geometry (spec 5.10): the touch aim handle that orbits the unit, and the short dotted
  * guide line that leaves the barrel. The guide confirms the angle only: it ignores wind and
  * power, and never shows the arc or the landing point.
  */

@@ -41,9 +41,9 @@ describe('Playback', () => {
     const events: ShotEvent[] = [
       proj(0, 0, [[0, 0], [5, 5]]),
       boom(50, 1, 1),
-      { t: 50, type: 'damage', catId: 'a', amount: 10, hpAfter: 90, direct: false },
+      { t: 50, type: 'damage', unitId: 'a', amount: 10, hpAfter: 90, direct: false },
       { t: 200, type: 'bounce', x: 3, y: 4 },
-      { t: 700, type: 'heal', catId: 'a', amount: 5, hpAfter: 95 },
+      { t: 700, type: 'heal', unitId: 'a', amount: 5, hpAfter: 95 },
     ];
     const pb = new Playback(events, 1000);
     const fired: ShotEvent[] = [];
@@ -56,7 +56,7 @@ describe('Playback', () => {
   });
 
   test('events at t = 0 fire on the first frame', () => {
-    const pb = new Playback([{ t: 0, type: 'death', catId: 'a', cause: 'void' }], 800);
+    const pb = new Playback([{ t: 0, type: 'death', unitId: 'a', cause: 'void' }], 800);
     expect(pb.at(0).newlyFired).toHaveLength(1);
   });
 

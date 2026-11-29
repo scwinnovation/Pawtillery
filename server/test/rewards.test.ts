@@ -127,13 +127,13 @@ async function finishWith(
   const result: MatchResult = {
     winner,
     turns,
-    players: snap.cats.map((c) => ({
+    players: snap.units.map((c) => ({
       playerId: c.playerId, nickname: c.nickname, team: c.team,
       damageDealt: 0, kills: 0, shotsFired: 0, ...lines[c.playerId],
     })),
   };
   vi.spyOn(runner.match, 'fire').mockReturnValueOnce({ ok: true, value: { events: [], durationMs: 0, next: null, result } });
-  const shooter = ps.find((p) => p.id === snap.turn!.catId)!;
+  const shooter = ps.find((p) => p.id === snap.turn!.unitId)!;
   expect(await shooter.c.emit('match.fire', { power: 50 })).toEqual({ ok: true });
   return result;
 }

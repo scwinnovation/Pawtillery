@@ -12,7 +12,7 @@ function fakeSink() {
   let aim: AimState = { angle: 45, facing: 1, min: 10, max: 80 };
   let walking: -1 | 0 | 1 = 0;
   return {
-    // As the real controls: a walk turns the cat its way, and it can't be turned while walking.
+    // As the real controls: a walk turns the unit its way, and it can't be turned while walking.
     move: vi.fn((dir: -1 | 0 | 1) => {
       walking = dir;
       if (dir !== 0) aim = { ...aim, facing: dir };
@@ -85,7 +85,7 @@ describe('installTouch: the battlefield', () => {
     expect(sink.pan).not.toHaveBeenCalled();
   });
 
-  test('a second finger while aiming turns it into a pinch (pinching near your own cat)', () => {
+  test('a second finger while aiming turns it into a pinch (pinching near your own unit)', () => {
     on(canvas, 'pointerdown', 230, 270, 1); // on the handle
     on(canvas, 'pointerdown', 330, 270, 2);
     on(canvas, 'pointermove', 380, 270, 2); // 100 → 150 px apart
@@ -95,7 +95,7 @@ describe('installTouch: the battlefield', () => {
     expect(sink.setAngle).not.toHaveBeenCalled();
   });
 
-  test('dragging the handle over to the other side turns the cat', () => {
+  test('dragging the handle over to the other side turns the unit', () => {
     on(canvas, 'pointerdown', 235, 265);
     on(canvas, 'pointermove', 150, 250);
     expect(sink.face).toHaveBeenCalledWith(-1);
@@ -213,14 +213,14 @@ describe('installTouch: the HUD buttons', () => {
   });
 });
 
-// On my cat (35 px from the body) but 85 px from the handle, so a press here starts a pull.
+// On my unit (35 px from the body) but 85 px from the handle, so a press here starts a pull.
 const CAT = { x: 175, y: 325 };
 const PIVOT = { x: 200, y: 300 };
 const shotAt = (x: number, y: number, pivot = PIVOT) => pullToShot(pivot, { x, y }, 1, 10, 80)!;
 const at = (t: number, fn: () => void) => { clock = t; fn(); };
 
 describe('installTouch: the slingshot pull', () => {
-  test('pull from the cat fires once at the lift-off sample', () => {
+  test('pull from the unit fires once at the lift-off sample', () => {
     on(canvas, 'pointerdown', CAT.x, CAT.y);
     at(0, () => on(canvas, 'pointermove', 170, 330));
     at(50, () => on(canvas, 'pointermove', 130, 370));
@@ -271,7 +271,7 @@ describe('installTouch: the slingshot pull', () => {
     expect(sink.fireAt).not.toHaveBeenCalled();
   });
 
-  test('tap on the cat does not fire or pan', () => {
+  test('tap on the unit does not fire or pan', () => {
     on(canvas, 'pointerdown', CAT.x, CAT.y);
     at(200, () => on(canvas, 'pointerup', CAT.x, CAT.y));
     expect(sink.fireAt).not.toHaveBeenCalled();
@@ -281,7 +281,7 @@ describe('installTouch: the slingshot pull', () => {
     expect(feedback.show).toHaveBeenLastCalledWith(null);
   });
 
-  test('press off the cat pans as before', () => {
+  test('press off the unit pans as before', () => {
     on(canvas, 'pointerdown', 120, 380); // 113 px from the body
     on(canvas, 'pointermove', 110, 390);
     on(canvas, 'pointerup', 110, 390);
@@ -310,7 +310,7 @@ describe('installTouch: the slingshot pull', () => {
   });
 
   describe('at the phone zoom (the handle 35 px from the body centre)', () => {
-    // defaultZoom(844, 390) = 0.54: the handle, 70 world units out, lands inside the cat.
+    // defaultZoom(844, 390) = 0.54: the handle, 70 world units out, lands inside the unit.
     const body = { x: 300, y: 200 };
     const pivot = { x: 300, y: 195 };
     const knob = { x: 325, y: 175 };
@@ -347,7 +347,7 @@ describe('installTouch: the slingshot pull', () => {
       expect(sink.fireAt).not.toHaveBeenCalled();
     });
 
-    test('a press in the handle zone but outside the cat aims, as before', () => {
+    test('a press in the handle zone but outside the unit aims, as before', () => {
       on(canvas, 'pointerdown', 375, 150); // 56 px from the knob, 90 px from the body
       on(canvas, 'pointermove', 380, 140);
       expect(sink.setAngle).toHaveBeenCalled();
@@ -415,7 +415,7 @@ describe('installTouch: the slingshot pull', () => {
     expect(feedback.show).toHaveBeenLastCalledWith(null);
   });
 
-  test('not my turn: pressing the cat pans', () => {
+  test('not my turn: pressing the unit pans', () => {
     sink.myTurn.mockReturnValue(false);
     on(canvas, 'pointerdown', CAT.x, CAT.y);
     on(canvas, 'pointermove', CAT.x + 5, CAT.y);
@@ -440,9 +440,9 @@ describe('installTouch: the slingshot pull', () => {
 
   test('holding a walk button does not cancel a pull', () => {
     const left = q('[data-walk="-1"]');
-    on(left, 'pointerdown', 0, 0, 3); // walking left: the cat faces left
+    on(left, 'pointerdown', 0, 0, 3); // walking left: the unit faces left
     on(canvas, 'pointerdown', CAT.x, CAT.y, 1);
-    // Pulled down-right: the shot flies up-left, the way the cat faces.
+    // Pulled down-right: the shot flies up-left, the way the unit faces.
     at(0, () => on(canvas, 'pointermove', 300, 400, 1));
     on(left, 'pointermove', 2, 0, 3);
     at(100, () => on(canvas, 'pointermove', 310, 410, 1));
@@ -459,7 +459,7 @@ describe('installTouch: the slingshot pull', () => {
   });
 
   test('a same-side pull while walking still fires', () => {
-    on(q('[data-walk="1"]'), 'pointerdown', 0, 0, 3); // walking right: the cat faces right
+    on(q('[data-walk="1"]'), 'pointerdown', 0, 0, 3); // walking right: the unit faces right
     on(canvas, 'pointerdown', CAT.x, CAT.y, 1);
     at(0, () => on(canvas, 'pointermove', 100, 400, 1)); // the shot flies up-right
     at(100, () => on(canvas, 'pointerup', 100, 400, 1));
@@ -469,9 +469,9 @@ describe('installTouch: the slingshot pull', () => {
   });
 
   test('a flipped pull while walking does not fire', () => {
-    on(q('[data-walk="-1"]'), 'pointerdown', 0, 0, 3); // walking left: the cat faces left
+    on(q('[data-walk="-1"]'), 'pointerdown', 0, 0, 3); // walking left: the unit faces left
     on(canvas, 'pointerdown', CAT.x, CAT.y, 1);
-    // Pulled down-left: the shot wants to fly up-right, which the walking cat can't face.
+    // Pulled down-left: the shot wants to fly up-right, which the walking unit can't face.
     at(0, () => on(canvas, 'pointermove', 100, 400, 1));
     expect(shotAt(100, 400).facing).toBe(1);
     expect(sink.powerHold).toHaveBeenLastCalledWith(0);
@@ -495,7 +495,7 @@ describe('installTouch: the slingshot pull', () => {
     expect(feedback.show).toHaveBeenLastCalledWith(null);
   });
 
-  test('the pull follows the cat while it walks', () => {
+  test('the pull follows the unit while it walks', () => {
     on(canvas, 'pointerdown', CAT.x, CAT.y);
     at(0, () => on(canvas, 'pointermove', 100, 400));
     const moved = { x: 160, y: 300 };

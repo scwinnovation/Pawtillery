@@ -1,5 +1,5 @@
 /**
- * A direct-power drag, from pointer samples to its one ending: the slingshot pull from my cat
+ * A direct-power drag, from pointer samples to its one ending: the slingshot pull from my unit
  * (angle, facing and power) or the power-bar drag (power only). The touch and mouse controllers
  * feed it positions; it holds the power on the bar, shows the readout, and on release fires the
  * lift-off sample or cancels.
@@ -25,8 +25,8 @@ export interface DragReadout { kind: DragKind; pointer: Vec2; angle: number; pow
 /** Where the readout goes; null clears it. */
 export interface DragFeedback { show(r: DragReadout | null): void }
 
-/** A press at `p` (screen px) is on my cat, where a pull starts. */
-export function onMyCat(p: Vec2, screen: AimScreen | null): boolean {
+/** A press at `p` (screen px) is on my unit, where a pull starts. */
+export function onMyUnit(p: Vec2, screen: AimScreen | null): boolean {
   return screen !== null && Math.hypot(p.x - screen.body.x, p.y - screen.body.y) <= PULL_GRAB_PX;
 }
 
@@ -54,23 +54,23 @@ export class DirectDrag {
     return true;
   }
 
-  /** A press at `p` (screen px): starts a pull if it's on my cat; false if it didn't start. */
+  /** A press at `p` (screen px): starts a pull if it's on my unit; false if it didn't start. */
   startPull(p: Vec2): boolean {
-    return onMyCat(p, this.getAim()) && this.start('pull');
+    return onMyUnit(p, this.getAim()) && this.start('pull');
   }
 
   /** The pull's pointer is at `p` (screen px). False if the drag ended instead (the turn is over). */
   pullTo(p: Vec2): boolean {
     if (this.current !== 'pull') return false;
     const aim = this.sink.aim();
-    // Read fresh: the cat may be walking.
+    // Read fresh: the unit may be walking.
     const screen = this.getAim();
     if (!this.sink.myTurn() || !aim || !screen) {
       this.cancel();
       return false;
     }
     let shot = pullToShot(screen.pivot, p, aim.facing, aim.min, aim.max);
-    // A shot the cat can't face (it's walking the other way) counts as the dead zone.
+    // A shot the unit can't face (it's walking the other way) counts as the dead zone.
     if (shot && !this.turnTo(shot.facing)) shot = null;
     if (shot) {
       this.sink.setAngle(shot.angle);
@@ -113,7 +113,7 @@ export class DirectDrag {
     const shot = this.samples.atLiftOff(this.now());
     const min = kind === 'pull' ? 1 : BAR_CANCEL_POWER;
     if (!this.sink.myTurn() || !shot || shot.power < min) return this.cancel();
-    // Fire the sampled aim, not the last move's; a facing the cat can't take now cancels.
+    // Fire the sampled aim, not the last move's; a facing the unit can't take now cancels.
     if (kind === 'pull' && !this.turnTo(shot.facing)) return this.cancel();
     this.end();
     if (kind === 'pull') this.sink.setAngle(shot.angle);
@@ -136,7 +136,7 @@ export class DirectDrag {
     return { angle, facing: aim?.facing ?? 1, power };
   }
 
-  /** Turns my cat to `facing` if needed; false if it doesn't face that way after (walking, no cat). */
+  /** Turns my unit to `facing` if needed; false if it doesn't face that way after (walking, no unit). */
   private turnTo(facing: 1 | -1): boolean {
     if (this.sink.aim()?.facing !== facing) this.sink.face(facing);
     return this.sink.aim()?.facing === facing;

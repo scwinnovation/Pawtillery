@@ -155,7 +155,7 @@ describe('signup step', () => {
     sock.sent[1]!.ack(null, { ok: false, error: 'nickname-reserved' });
     await flush();
     expect(ctx.router.current).toBe('signup');
-    expect(formError()).toBe('That name belongs to a saved cat — try another!');
+    expect(formError()).toBe('That name belongs to a saved unit — try another!');
     expect(document.querySelector<HTMLButtonElement>('.signup-screen button[type="submit"]')!.disabled).toBe(false);
 
     nameInput().value = 'Tabitha';
@@ -192,7 +192,7 @@ describe('signup step', () => {
     submit();
     sock.sent[0]!.ack(null, { ok: false, error: 'nickname-reserved' });
     await flush();
-    expect(formError()).toBe('That name belongs to a saved cat — try another!');
+    expect(formError()).toBe('That name belongs to a saved unit — try another!');
     expect(sock.sent).toHaveLength(1);
   });
 

@@ -1,7 +1,7 @@
 /**
  * Touch controls, "drag to aim" (spec 5.10) and "drag to fire": on the battlefield a touch within
  * 70 px of the yellow aim handle drags the aim (a second finger turns that into a pinch); on my
- * turn a touch within 60 px of my cat's body centre starts a slingshot pull (release fires; a
+ * turn a touch within 60 px of my unit's body centre starts a slingshot pull (release fires; a
  * second finger cancels it and pinches). A touch in both ranges goes to the nearer centre: the
  * handle's knob aims, the body pulls. Anywhere else one finger pans and two fingers pinch-zoom.
  * HUD: ◀ ▶ walk while held, FIRE charges while held and fires on release, dragging the power bar
@@ -45,7 +45,7 @@ export function installTouch(
   /** The finger on the aim handle, and where it is. */
   let aimId: number | null = null;
   let aimAt: Vec2 = { x: 0, y: 0 };
-  /** The finger pulling from my cat, and where it is. */
+  /** The finger pulling from my unit, and where it is. */
   let pullId: number | null = null;
   let pullAt: Vec2 = { x: 0, y: 0 };
 
@@ -66,7 +66,7 @@ export function installTouch(
     if (e.pointerType === 'mouse') return;
     const p = at(e);
     if (aimId !== null) {
-      // A second finger: that was the start of a pinch near my cat, not an aim.
+      // A second finger: that was the start of a pinch near my unit, not an aim.
       fingers.set(aimId, aimAt);
       aimId = null;
     } else if (pullId !== null) {
@@ -80,13 +80,13 @@ export function installTouch(
       const toBody = aim ? dist(p, aim.body) : Infinity;
       const pull = () => {
         if (!drag.startPull(p)) return false;
-        // Pulled back from my cat; the aim and power follow once the finger moves.
+        // Pulled back from my unit; the aim and power follow once the finger moves.
         pullId = e.pointerId;
         pullAt = p;
         capture(canvas, e.pointerId);
         return true;
       };
-      // On both the handle and my cat (zoomed out, the handle sits on the cat): the nearer centre.
+      // On both the handle and my unit (zoomed out, the handle sits on the unit): the nearer centre.
       if (toBody < toHandle && pull()) return;
       if (toHandle <= HANDLE_GRAB_PX) {
         // Grabbed; the aim follows once the finger moves.

@@ -214,7 +214,7 @@ export class BattleFx {
     }
   }
 
-  /** The zap beam down column `x`. */
+  /** The beam down column `x`. */
   strike(x: number, fromY: number, toY: number, now: number): void {
     const s = acquire(this.strikes, MAX_STRIKES, () => ({ live: false, x: 0, fromY: 0, toY: 0, start: 0 }));
     s.live = true;

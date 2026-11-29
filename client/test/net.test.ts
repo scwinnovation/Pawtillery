@@ -77,7 +77,7 @@ describe('errorText', () => {
   });
 
   test('session-expired welcomes the player back', () => {
-    expect(errorText('session-expired')).toBe('Welcome back! Pick your cat and jump in.');
+    expect(errorText('session-expired')).toBe('Welcome back! Pick your unit and jump in.');
   });
 
   test('has a message for every server error code', () => {

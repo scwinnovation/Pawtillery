@@ -120,7 +120,7 @@ async function signUp(browser: Browser, user: string, nickname: string): Promise
   await page.getByRole('button', { name: 'Dev sign-in' }).click();
   await expect(page.locator('.signup-screen')).toBeVisible();
   await page.locator('#signup-nickname').fill(nickname);
-  await page.getByRole('button', { name: 'Save my cat!' }).click();
+  await page.getByRole('button', { name: 'Save my unit!' }).click();
   await expect(page.locator('.lobby-screen')).toBeVisible();
   await expect(page.locator('.me-badge .me-name')).toHaveText(nickname);
   await page.goto('/?e2e');

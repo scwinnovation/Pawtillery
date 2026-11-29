@@ -6,11 +6,11 @@ import type { CatLook } from './look';
 import { VEHICLES, type ShotSlot, type VehicleId } from './vehicles';
 import { ITEMS, type ItemId } from './items';
 import type { Wind } from './physics';
-import { type CatState, type TeamId, settleCat, walkCat } from './cat';
+import { type UnitState, type TeamId, settleUnit, walkUnit } from './unit';
 import { type ShotEvent, simulateShot } from './shot';
 import {
   MOVE_GAUGE, SS_MAX, START_DELAY_MAX, SUDDEN_DEATH_TURN, TIMEOUT_DELAY, TURN_MS,
-  addSs, checkWinner, pickNextCat, rollWind, turnDelay,
+  addSs, checkWinner, pickNextUnit, rollWind, turnDelay,
 } from './turn';
 
 // A global in browsers and Node; not in the ES2022 lib this package compiles against.
@@ -33,7 +33,7 @@ export interface MatchConfig {
 }
 
 export interface TurnInfo {
-  catId: string;
+  unitId: string;
   wind: Wind;
   turnNumber: number;
   startsAt: number;
@@ -52,7 +52,7 @@ export interface MatchResult {
 
 export interface MatchSnapshot {
   mapId: MapId;
-  cats: CatState[];
+  units: UnitState[];
   /** null once the match is over. */
   turn: TurnInfo | null;
   /** Every terrain change since the start, in order (replay onto terrainFromMap to rebuild). */
@@ -77,7 +77,7 @@ export interface TurnEnd {
   result: MatchResult | null;
 }
 
-/** Turn-end animation time after a cat walks into the void. */
+/** Turn-end animation time after a unit walks into the void. */
 /** Every ss shot is delayed this long, so each client can play the cut-in in the gap. */
 export const SS_INTRO_MS = 500;
 const WALK_DEATH_MS = 800;
@@ -94,7 +94,7 @@ const fail = (error: MatchError): { ok: false; error: MatchError } => ({ ok: fal
 export class Match {
   readonly terrain: Terrain;
   private readonly mapId: MapId;
-  private readonly cats: CatState[];
+  private readonly units: UnitState[];
   private readonly rng: Rng;
   private readonly turnMs: number;
   private turn: TurnInfo | null;
@@ -113,11 +113,11 @@ export class Match {
     this.rng = createRng(config.seed);
 
     const placed: Record<TeamId, number> = { A: 0, B: 0 };
-    this.cats = config.players.map((p) => {
+    this.units = config.players.map((p) => {
       const x = map.spawnXs[p.team][placed[p.team]++];
       if (x === undefined) throw new Error(`no spawn left for team ${p.team}`);
       const v = VEHICLES[p.vehicle];
-      const cat: CatState = {
+      const unit: UnitState = {
         id: p.playerId, playerId: p.playerId, nickname: p.nickname, team: p.team,
         vehicle: p.vehicle, look: { ...p.look },
         x, y: 0, facing: x < map.width / 2 ? 1 : -1,
@@ -128,19 +128,19 @@ export class Match {
         stats: { damageDealt: 0, kills: 0, shotsFired: 0 },
         connected: true, forfeited: false,
       };
-      settleCat(cat, this.terrain);
-      return cat;
+      settleUnit(unit, this.terrain);
+      return unit;
     });
 
-    const first = pickNextCat(this.cats);
-    if (!first) throw new Error('match needs at least one cat');
+    const first = pickNextUnit(this.units);
+    if (!first) throw new Error('match needs at least one unit');
     this.turn = this.makeTurn(first, 1, now);
   }
 
   snapshot(): MatchSnapshot {
     return structuredClone({
       mapId: this.mapId,
-      cats: this.cats,
+      units: this.units,
       turn: this.turn,
       terrainChanges: this.terrainChanges,
       moveLeft: this.moveLeft,
@@ -150,10 +150,10 @@ export class Match {
     });
   }
 
-  /** A copy of the cat whose turn it is (null once the match is over). */
-  currentCat(): CatState | null {
-    const cat = this.current();
-    return cat ? structuredClone(cat) : null;
+  /** A copy of the unit whose turn it is (null once the match is over). */
+  currentUnit(): UnitState | null {
+    const unit = this.current();
+    return unit ? structuredClone(unit) : null;
   }
 
   /** Clamps to the vehicle's angle range. */
@@ -177,87 +177,87 @@ export class Match {
     return ok(slot);
   }
 
-  /** Heals apply now and return `heal` events (only for cats actually healed); other items set this turn's mods. */
+  /** Heals apply now and return `heal` events (only for units actually healed); other items set this turn's mods. */
   useItem(playerId: string, item: ItemId, now: number): R<ShotEvent[]> {
     const g = this.guard(playerId, now);
     if (!g.ok) return g;
-    const cat = g.value;
+    const unit = g.value;
     if (this.itemUsedThisTurn !== null) return fail('item-already-used');
-    const idx = cat.items.indexOf(item);
+    const idx = unit.items.indexOf(item);
     if (idx < 0) return fail('item-unavailable');
     if (item === 'double-shot' && (this.turn!.suddenDeath || this.selectedSlot === 'ss')) {
       return fail('item-not-allowed');
     }
-    cat.items.splice(idx, 1);
+    unit.items.splice(idx, 1);
     this.itemUsedThisTurn = item;
 
     const events: ShotEvent[] = [];
-    const heal = (target: CatState, amount: number): void => {
+    const heal = (target: UnitState, amount: number): void => {
       const applied = Math.min(amount, target.maxHp - target.hp);
       if (applied <= 0) return;
       target.hp += applied;
-      events.push({ t: 0, type: 'heal', catId: target.id, amount: applied, hpAfter: target.hp });
+      events.push({ t: 0, type: 'heal', unitId: target.id, amount: applied, hpAfter: target.hp });
     };
-    if (item === 'catnip-heal') heal(cat, CATNIP_HEAL);
+    if (item === 'catnip-heal') heal(unit, CATNIP_HEAL);
     if (item === 'team-heal') {
-      for (const c of this.cats) if (c.alive && c.team === cat.team) heal(c, TEAM_HEAL);
+      for (const c of this.units) if (c.alive && c.team === unit.team) heal(c, TEAM_HEAL);
     }
     return ok(events);
   }
 
   /**
    * Walks up to min(units, moveLeft) whole units and deducts what was walked. units = 0 only
-   * turns the cat (always allowed). Walking into the void kills the cat and ends the turn.
+   * turns the unit (always allowed). Walking into the void kills the unit and ends the turn.
    */
   walk(
     playerId: string, dir: 1 | -1, units: number, now: number,
   ): R<{ x: number; y: number; facing: 1 | -1; moveLeft: number; turnEnd?: TurnEnd }> {
     const g = this.guard(playerId, now);
     if (!g.ok) return g;
-    const cat = g.value;
+    const unit = g.value;
     const want = Number.isFinite(units) && units > 0 ? units : 0;
     if (want > 0 && this.moveLeft === 0) return fail('no-move-left');
-    const { moved, fell } = walkCat(cat, this.terrain, dir, Math.min(want, this.moveLeft));
+    const { moved, fell } = walkUnit(unit, this.terrain, dir, Math.min(want, this.moveLeft));
     this.moveLeft -= moved;
-    const value = { x: cat.x, y: cat.y, facing: cat.facing, moveLeft: this.moveLeft };
+    const value = { x: unit.x, y: unit.y, facing: unit.facing, moveLeft: this.moveLeft };
     if (!fell) return ok(value);
 
-    cat.alive = false;
-    const events: ShotEvent[] = [{ t: 0, type: 'death', catId: cat.id, cause: 'void' }];
+    unit.alive = false;
+    const events: ShotEvent[] = [{ t: 0, type: 'death', unitId: unit.id, cause: 'void' }];
     return ok({ ...value, turnEnd: this.endTurn(events, WALK_DEATH_MS, now + WALK_DEATH_MS) });
   }
 
-  /** Fires the selected slot at the cat's angle. Ends the turn; the next starts after the animation. */
+  /** Fires the selected slot at the unit's angle. Ends the turn; the next starts after the animation. */
   fire(playerId: string, power: number, now: number): R<TurnEnd> {
     const g = this.guard(playerId, now);
     if (!g.ok) return g;
-    const cat = g.value;
+    const unit = g.value;
     if (!Number.isFinite(power) || power < 0 || power > 100) return fail('bad-power');
     const turn = this.turn!;
     const slot = this.selectedSlot;
     const item = this.itemUsedThisTurn;
 
     const out = simulateShot(
-      { terrain: this.terrain, cats: this.cats, wind: turn.wind, suddenDeath: turn.suddenDeath },
+      { terrain: this.terrain, units: this.units, wind: turn.wind, suddenDeath: turn.suddenDeath },
       {
-        shooterId: cat.id, slot, angle: cat.angle, power,
+        shooterId: unit.id, slot, angle: unit.angle, power,
         mods: { double: item === 'double-shot', teleport: item === 'teleport', powerClaw: item === 'power-claw' },
       },
     );
     this.terrainChanges.push(...out.terrainChanges);
 
-    if (slot === 'ss') cat.ss = 0;
-    for (const c of this.cats) {
-      addSs(c, c === cat ? out.dealtToEnemies : 0, out.takenByCat[c.id] ?? 0);
+    if (slot === 'ss') unit.ss = 0;
+    for (const c of this.units) {
+      addSs(c, c === unit ? out.dealtToEnemies : 0, out.takenByUnit[c.id] ?? 0);
     }
     // Applies even if the shooter died from its own shot.
-    cat.delay += turnDelay({
-      shotDelay: VEHICLES[cat.vehicle].delay[slot],
+    unit.delay += turnDelay({
+      shotDelay: VEHICLES[unit.vehicle].delay[slot],
       itemDelay: item ? ITEMS[item].delay : 0,
       movedUnits: MOVE_GAUGE - this.moveLeft,
       secondsUsed: clamp((now - turn.startsAt) / 1000, 0, this.turnMs / 1000),
     });
-    cat.lastTurnIndex = turn.turnNumber;
+    unit.lastTurnIndex = turn.turnNumber;
     let { events, durationMs } = out;
     if (slot === 'ss') {
       events = events.map((e) => ({ ...e, t: e.t + SS_INTRO_MS }));
@@ -267,16 +267,16 @@ export class Match {
   }
 
   /**
-   * The turn ran out (or is skipped): the current cat gets +TIMEOUT_DELAY and the next turn
+   * The turn ran out (or is skipped): the current unit gets +TIMEOUT_DELAY and the next turn
    * starts now. A no-op (null) before the turn has started, so a stale timer can't cut into the
    * previous turn's animation; from `startsAt` on it works even before the deadline.
    */
   timeout(now: number): TurnEnd | null {
     if (this.turn && now < this.turn.startsAt) return null;
-    const cat = this.current();
-    if (!cat) return { events: [], durationMs: 0, next: null, result: structuredClone(this.result) };
-    cat.delay += TIMEOUT_DELAY;
-    cat.lastTurnIndex = this.turn!.turnNumber;
+    const unit = this.current();
+    if (!unit) return { events: [], durationMs: 0, next: null, result: structuredClone(this.result) };
+    unit.delay += TIMEOUT_DELAY;
+    unit.lastTurnIndex = this.turn!.turnNumber;
     return this.endTurn([], 0, now);
   }
 
@@ -287,13 +287,13 @@ export class Match {
    */
   forfeit(playerId: string, now: number): TurnEnd | null {
     if (this.result || !this.turn) return null;
-    const cat = this.cats.find((c) => c.playerId === playerId);
-    if (!cat || cat.forfeited) return null;
-    const events: ShotEvent[] = cat.alive ? [{ t: 0, type: 'death', catId: cat.id, cause: 'forfeit' }] : [];
-    cat.forfeited = true;
-    cat.alive = false;
-    if (this.turn.catId === cat.id) return this.endTurn(events, 0, Math.max(now, this.turn.startsAt));
-    const w = checkWinner(this.cats);
+    const unit = this.units.find((c) => c.playerId === playerId);
+    if (!unit || unit.forfeited) return null;
+    const events: ShotEvent[] = unit.alive ? [{ t: 0, type: 'death', unitId: unit.id, cause: 'forfeit' }] : [];
+    unit.forfeited = true;
+    unit.alive = false;
+    if (this.turn.unitId === unit.id) return this.endTurn(events, 0, Math.max(now, this.turn.startsAt));
+    const w = checkWinner(this.units);
     if (!w.over) return null;
     this.finish(w.winner);
     return { events: structuredClone(events), durationMs: 0, next: null, result: structuredClone(this.result) };
@@ -301,21 +301,21 @@ export class Match {
 
   /** Only flips the flag; the server decides what a disconnect means for timing. */
   setConnected(playerId: string, connected: boolean): void {
-    const cat = this.cats.find((c) => c.playerId === playerId);
-    if (cat) cat.connected = connected;
+    const unit = this.units.find((c) => c.playerId === playerId);
+    if (unit) unit.connected = connected;
   }
 
-  private current(): CatState | null {
+  private current(): UnitState | null {
     if (!this.turn) return null;
-    return this.cats.find((c) => c.id === this.turn!.catId) ?? null;
+    return this.units.find((c) => c.id === this.turn!.unitId) ?? null;
   }
 
-  /** The current cat, if `playerId` owns it, the turn has started and the match isn't over. */
-  private guard(playerId: string, now: number): R<CatState> {
+  /** The current unit, if `playerId` owns it, the turn has started and the match isn't over. */
+  private guard(playerId: string, now: number): R<UnitState> {
     if (this.result) return fail('match-over');
-    const cat = this.current();
-    if (!cat || cat.playerId !== playerId || now < this.turn!.startsAt) return fail('not-your-turn');
-    return ok(cat);
+    const unit = this.current();
+    if (!unit || unit.playerId !== playerId || now < this.turn!.startsAt) return fail('not-your-turn');
+    return ok(unit);
   }
 
   /**
@@ -324,12 +324,12 @@ export class Match {
    */
   private endTurn(shotEvents: ShotEvent[], durationMs: number, startsAt: number): TurnEnd {
     const events = structuredClone(shotEvents);
-    const w = checkWinner(this.cats);
+    const w = checkWinner(this.units);
     if (w.over) {
       this.finish(w.winner);
       return { events, durationMs, next: null, result: structuredClone(this.result) };
     }
-    const next = pickNextCat(this.cats)!; // not over, so some cat can act
+    const next = pickNextUnit(this.units)!; // not over, so some unit can act
     this.turn = this.makeTurn(next, this.turn!.turnNumber + 1, startsAt);
     this.moveLeft = MOVE_GAUGE;
     this.selectedSlot = 's1';
@@ -337,9 +337,9 @@ export class Match {
     return { events, durationMs, next: structuredClone(this.turn), result: null };
   }
 
-  private makeTurn(cat: CatState, turnNumber: number, startsAt: number): TurnInfo {
+  private makeTurn(unit: UnitState, turnNumber: number, startsAt: number): TurnInfo {
     return {
-      catId: cat.id,
+      unitId: unit.id,
       wind: rollWind(this.rng),
       turnNumber,
       startsAt,
@@ -352,7 +352,7 @@ export class Match {
     this.result = {
       winner,
       turns: this.turn!.turnNumber,
-      players: this.cats.map((c) => ({
+      players: this.units.map((c) => ({
         playerId: c.playerId, nickname: c.nickname, team: c.team,
         damageDealt: c.stats.damageDealt, kills: c.stats.kills, shotsFired: c.stats.shotsFired,
       })),

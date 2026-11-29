@@ -41,13 +41,13 @@ export function signupScreen(): Screen {
         'aria-describedby': 'signup-error',
       });
       const error = h('p', { id: 'signup-error', class: 'form-error', role: 'alert' });
-      const save = h('button', { type: 'submit', class: 'btn btn-yellow btn-big' }, 'Save my cat!');
+      const save = h('button', { type: 'submit', class: 'btn btn-yellow btn-big' }, 'Save my unit!');
       const notNow = h('button', { type: 'button', class: 'btn btn-plain btn-small', on: { click: () => void cancel() } }, 'Not now');
 
       const setBusy = (busy: boolean) => {
         save.disabled = busy;
         notNow.disabled = busy;
-        save.textContent = busy ? 'Saving…' : 'Save my cat!';
+        save.textContent = busy ? 'Saving…' : 'Save my unit!';
       };
 
       const submit = async (e: Event) => {

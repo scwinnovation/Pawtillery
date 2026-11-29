@@ -2,7 +2,7 @@ import type { CatLook } from './look';
 import type { MapId } from './maps';
 import type { VehicleId, ShotSlot } from './vehicles';
 import type { ItemId } from './items';
-import type { TeamId } from './cat';
+import type { TeamId } from './unit';
 import type { ShotEvent } from './shot';
 import type { MatchSnapshot, TurnInfo, MatchResult, MatchError } from './match';
 import type { RankBadge } from './progression';
@@ -196,12 +196,12 @@ export interface LobbyStateMessage { rooms: RoomSummary[]; online: number }
 export interface MatchStartMessage { snapshot: MatchSnapshot; serverNow: number }
 export interface MatchSnapshotMessage { snapshot: MatchSnapshot; serverNow: number }
 export type MatchTurnMessage = TurnInfo & { serverNow: number };
-export interface MatchWalkMessage { catId: string; x: number; y: number; facing: -1 | 1; moveLeft: number }
-export interface MatchAngleMessage { catId: string; deg: number }
-export interface MatchSelectShotMessage { catId: string; slot: ShotSlot }
-export interface MatchItemMessage { catId: string; item: ItemId; events: ShotEvent[] }
+export interface MatchWalkMessage { unitId: string; x: number; y: number; facing: -1 | 1; moveLeft: number }
+export interface MatchAngleMessage { unitId: string; deg: number }
+export interface MatchSelectShotMessage { unitId: string; slot: ShotSlot }
+export interface MatchItemMessage { unitId: string; item: ItemId; events: ShotEvent[] }
 export interface MatchShotMessage {
-  catId: string; slot: ShotSlot; angle: number; power: number;
+  unitId: string; slot: ShotSlot; angle: number; power: number;
   events: ShotEvent[]; durationMs: number; next: TurnInfo | null; serverNow: number;
 }
 export interface MatchEventsMessage { events: ShotEvent[] }

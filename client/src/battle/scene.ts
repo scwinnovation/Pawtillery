@@ -1,5 +1,5 @@
 /**
- * The battle scene: a full-viewport canvas (map, terrain, cats, shots, effects) under a DOM HUD.
+ * The battle scene: a full-viewport canvas (map, terrain, units, shots, effects) under a DOM HUD.
  *
  * Two copies of the match are kept. The mirror (`MatchMirror`) is the best-known truth, updated
  * the moment a message arrives. The views (`UnitView`) are what is on screen: they lag behind
@@ -15,8 +15,8 @@
  * hands the result to `onResult` (the battle screen shows the results).
  */
 import {
-  CAT_HEIGHT, MAPS, MOVE_GAUGE, VEHICLES, WEAPONS, barrelPivot, barrelTip, clamp,
-  type CatState, type ChatMessage, type MapDef, type MatchAngleMessage, type MatchEventsMessage, type MatchItemMessage,
+  UNIT_HEIGHT, MAPS, MOVE_GAUGE, VEHICLES, WEAPONS, barrelPivot, barrelTip, clamp,
+  type UnitState, type ChatMessage, type MapDef, type MatchAngleMessage, type MatchEventsMessage, type MatchItemMessage,
   type MatchResult, type MatchSelectShotMessage, type MatchShotMessage, type MatchSnapshot, type MatchTurnMessage,
   type MatchWalkMessage, type RankBadge, type RoomState, type ShotEvent, type ShotSlot, type TeamId, type TurnInfo, type Vec2,
   type WeaponId,
@@ -62,8 +62,8 @@ const HURT_MS = 700;
 const HUD_EVERY_MS = 100;
 /** Extra time to let item and forfeit events (all at t = 0) finish animating. */
 const EVENTS_TAIL_MS = 900;
-/** Where the camera looks on a cat: about the middle of the drawn unit. */
-const CAT_FOCUS_DY = -60;
+/** Where the camera looks on a unit: about the middle of the drawn unit. */
+const UNIT_FOCUS_DY = -60;
 const LEAVE_CONFIRM_MS = 3000;
 /** After the last shot of the match has played out: a moment to see it land before the results. */
 export const END_BEAT_MS = 1200;
@@ -111,7 +111,7 @@ export interface SceneOptions {
 }
 
 interface UnitView {
-  cat: CatState;
+  unit: UnitState;
   seed: number;
   x: number;
   y: number;
@@ -176,7 +176,7 @@ const hashSeed = (s: string): number => {
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 
-/** A comfortable zoom for the viewport: a cat about a sixth of the height on phones. */
+/** A comfortable zoom for the viewport: a unit about a sixth of the height on phones. */
 export function defaultZoom(viewW: number, viewH: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.min(viewW / 1300, viewH / 720)));
 }
@@ -260,7 +260,7 @@ export class BattleScene implements DragFeedback {
   private activeTurn: number | null = null;
   /** The drag readout (band and chip) being shown, until it is cleared or my turn ends. */
   private readout: DragReadout | null = null;
-  /** E2E mode (`?e2e`, the room form's test): the canvas tells the drag tests where my cat is. */
+  /** E2E mode (`?e2e`, the room form's test): the canvas tells the drag tests where my unit is. */
   private readonly e2e = new URLSearchParams(location.search).has('e2e');
 
   private shot: ShotRun | null = null;
@@ -318,7 +318,7 @@ export class BattleScene implements DragFeedback {
     this.map = MAPS[snapshot.mapId];
     this.mirror = new MatchMirror(snapshot);
     // The resume snapshot is taken before the server marks us back: we are here, so connected.
-    const mine = this.meId ? this.mirror.cat(this.meId) : undefined;
+    const mine = this.meId ? this.mirror.unit(this.meId) : undefined;
     if (mine) mine.connected = true;
 
     this.terrain = new TerrainLayer(this.map, art);
@@ -332,15 +332,15 @@ export class BattleScene implements DragFeedback {
     });
     this.fx.onScorch = (x, y, r) => this.terrain.scorch(x, y, r);
 
-    this.units = this.mirror.cats.map((cat) => {
+    this.units = this.mirror.units.map((unit) => {
       const u: UnitView = {
-        cat, seed: hashSeed(cat.id), x: cat.x, y: cat.y, hp: cat.hp, alive: cat.alive,
-        angle: cat.angle, angleTarget: cat.angle, facing: cat.facing,
-        fromX: cat.x, fromY: cat.y, toX: cat.x, toY: cat.y, moveStart: 0, moveDur: 0, easeIn: false,
-        deathAt: cat.alive ? -1 : -Infinity, hurtUntil: 0, firedAt: -Infinity, hitAt: -Infinity, knockDir: 1, dizzyUntil: 0,
+        unit, seed: hashSeed(unit.id), x: unit.x, y: unit.y, hp: unit.hp, alive: unit.alive,
+        angle: unit.angle, angleTarget: unit.angle, facing: unit.facing,
+        fromX: unit.x, fromY: unit.y, toX: unit.x, toY: unit.y, moveStart: 0, moveDur: 0, easeIn: false,
+        deathAt: unit.alive ? -1 : -Infinity, hurtUntil: 0, firedAt: -Infinity, hitAt: -Infinity, knockDir: 1, dizzyUntil: 0,
         tintFrames: 0, plateW: 0, nameW: -1, awayW: -1, badge: null, badgeKey: '',
       };
-      this.byId.set(cat.id, u);
+      this.byId.set(unit.id, u);
       return u;
     });
     this.resolveBadges();
@@ -369,7 +369,7 @@ export class BattleScene implements DragFeedback {
     this.controls = new BattleControls(ctx.socket, {
       myTurn: () => this.myTurn(),
       aim: () => this.myAim(),
-      items: () => (this.meId ? (this.mirror.cat(this.meId)?.items ?? []) : []),
+      items: () => (this.meId ? (this.mirror.unit(this.meId)?.items ?? []) : []),
       showAngle: (deg) => {
         const u = this.mine();
         if (u) u.angleTarget = deg;
@@ -395,7 +395,7 @@ export class BattleScene implements DragFeedback {
 
     this.resize();
     this.s.on(window, 'resize', () => this.resize());
-    // Start wide on the whole map, then settle on the first cat.
+    // Start wide on the whole map, then settle on the first unit.
     this.cam = clampCamera(
       { x: this.map.width / 2, y: this.map.height / 2, zoom: fitWorldZoom(this.viewW, this.viewH, this.map.width, this.map.height) },
       this.viewW, this.viewH, this.map.width, this.map.height,
@@ -421,13 +421,13 @@ export class BattleScene implements DragFeedback {
     this.fastForward();
     const fired = this.mirror.turn;
     // The time bends come from the events and where the shooter's enemies stood as it fired.
-    const team = this.mirror.cat(msg.catId)?.team;
-    const enemies = this.mirror.cats.filter((c) => c.alive && c.team !== team);
+    const team = this.mirror.unit(msg.unitId)?.team;
+    const enemies = this.mirror.units.filter((c) => c.alive && c.team !== team);
     const impacts = findImpacts(msg.events);
     const bends = planBends(impacts, enemies);
     this.mirror.onShot(msg);
-    if (msg.catId === this.meId) this.lastPower = msg.power;
-    const u = this.byId.get(msg.catId);
+    if (msg.unitId === this.meId) this.lastPower = msg.power;
+    const u = this.byId.get(msg.unitId);
     if (u) u.angle = u.angleTarget = msg.angle;
     // Synced to the server clock, so every window shows the same moment of the shot. A late
     // joiner starts level with real time: the bends behind it are not replayed.
@@ -439,7 +439,7 @@ export class BattleScene implements DragFeedback {
       ss: msg.slot === 'ss', released: false, cutIn: msg.slot === 'ss' && elapsed < CUT_IN_MS ? this.cutInFor(msg) : null,
     };
     for (const vehicle of new Set(impacts.map((i) => i.vehicle))) FAMILY_FX[vehicle].onShotStart?.(this.fx, impacts, this.fxNow);
-    this.shooterId = msg.catId;
+    this.shooterId = msg.unitId;
     this.shotFrame = null;
     this.shotTurn = fired ? { turn: fired, secondsLeft: secondsLeft(fired, msg.serverNow) } : null;
     this.freeLook = false;
@@ -448,10 +448,10 @@ export class BattleScene implements DragFeedback {
 
   onWalk(msg: MatchWalkMessage): void {
     this.mirror.onWalk(msg);
-    const u = this.byId.get(msg.catId);
+    const u = this.byId.get(msg.unitId);
     if (!u) return;
     const p = this.predictor;
-    if (p.cat && msg.catId === this.meId) {
+    if (p.unit && msg.unitId === this.meId) {
       // My own walk is predicted: the server only corrects it (the frame applies the result).
       p.onServer(msg, this.perfNow());
       if (!p.walking) p.face(msg.facing);
@@ -465,8 +465,8 @@ export class BattleScene implements DragFeedback {
   onAngle(msg: MatchAngleMessage): void {
     this.mirror.onAngle(msg);
     // While I aim, my local angle leads (echoes of older sends would pull it back).
-    if (msg.catId === this.meId && this.activeTurn !== null) return;
-    const u = this.byId.get(msg.catId);
+    if (msg.unitId === this.meId && this.activeTurn !== null) return;
+    const u = this.byId.get(msg.unitId);
     if (u) u.angleTarget = msg.deg;
   }
 
@@ -495,16 +495,16 @@ export class BattleScene implements DragFeedback {
   /** Live connection flags (the snapshot's go stale); we ourselves are always here. */
   onRoomState(room: RoomState): void {
     for (const m of room.members) {
-      const cat = this.mirror.cat(m.playerId);
-      if (cat) cat.connected = m.playerId === this.meId || m.connected;
+      const unit = this.mirror.unit(m.playerId);
+      if (unit) unit.connected = m.playerId === this.meId || m.connected;
     }
     this.resolveBadges();
   }
 
-  /** Each cat's plate badge, from the starting badges (fixed for the match once known). */
+  /** Each unit's plate badge, from the starting badges (fixed for the match once known). */
   private resolveBadges(): void {
     for (const u of this.units) {
-      const rank = this.opts.accounts?.[u.cat.playerId]?.rank;
+      const rank = this.opts.accounts?.[u.unit.playerId]?.rank;
       const key = rank ? `${rank.unranked ? 'unranked' : rank.tier}` : '';
       if (key === u.badgeKey) continue;
       u.badgeKey = key;
@@ -646,7 +646,7 @@ export class BattleScene implements DragFeedback {
   /** The views take the mirror's values (anything the events didn't say is settled here). */
   private snap(): void {
     for (const u of this.units) {
-      const c = u.cat;
+      const c = u.unit;
       u.hp = c.hp;
       u.facing = c.facing;
       u.angleTarget = c.angle;
@@ -685,7 +685,7 @@ export class BattleScene implements DragFeedback {
         if (live && e.change.kind === 'column') this.fx.dust(e.change.x, e.change.fromY, now);
         break;
       case 'damage': {
-        const u = this.byId.get(e.catId);
+        const u = this.byId.get(e.unitId);
         if (!u) break;
         u.hp = e.hpAfter;
         u.hurtUntil = now + HURT_MS;
@@ -694,26 +694,26 @@ export class BattleScene implements DragFeedback {
         break;
       }
       case 'heal': {
-        const u = this.byId.get(e.catId);
+        const u = this.byId.get(e.unitId);
         if (!u) break;
         u.hp = e.hpAfter;
         this.fx.number(u.x, u.y + UNIT_VISUAL_TOP, e.amount, 'heal', now);
         break;
       }
       case 'fall': {
-        const u = this.byId.get(e.catId);
+        const u = this.byId.get(e.unitId);
         if (!u) break;
         if (e.toY === null) this.moveTo(u, u.x, this.map.height + 320, VOID_FALL_MS, true);
         else this.moveTo(u, u.x, e.toY, FALL_MS, true);
         break;
       }
       case 'death': {
-        const u = this.byId.get(e.catId);
+        const u = this.byId.get(e.unitId);
         if (u) this.kill(u, e.cause === 'void');
         break;
       }
       case 'teleport': {
-        const u = this.byId.get(e.catId);
+        const u = this.byId.get(e.unitId);
         if (!u) break;
         if (live) this.fx.dust(u.x, u.y, now);
         u.moveDur = 0;
@@ -748,7 +748,7 @@ export class BattleScene implements DragFeedback {
 
   /** A Special Shot's cut-in: the shooter's portrait (drawn once, into the reused canvas) and the SS name. */
   private cutInFor(msg: MatchShotMessage): CutIn | null {
-    const u = this.byId.get(msg.catId);
+    const u = this.byId.get(msg.unitId);
     if (!u) return null;
     if (!this.portrait) {
       const canvas = document.createElement('canvas');
@@ -758,12 +758,12 @@ export class BattleScene implements DragFeedback {
     const { canvas, g } = this.portrait;
     if (g) {
       g.clearRect(0, 0, PORTRAIT_PX, PORTRAIT_PX);
-      art.drawPortrait(g, u.cat.look, PORTRAIT_PX, 'focus');
+      art.drawPortrait(g, u.unit.look, PORTRAIT_PX, 'focus');
     }
     const launch = msg.events.find((e) => e.type === 'projectile');
-    const weapon = launch?.type === 'projectile' ? launch.weapon : VEHICLES[u.cat.vehicle].shots.ss;
+    const weapon = launch?.type === 'projectile' ? launch.weapon : VEHICLES[u.unit.vehicle].shots.ss;
     // The banner comes in from behind the shooter, sweeping the way it fires.
-    return new CutIn(canvas, WEAPONS[weapon].name, u.cat.team, u.facing === 1 ? 'left' : 'right');
+    return new CutIn(canvas, WEAPONS[weapon].name, u.unit.team, u.facing === 1 ? 'left' : 'right');
   }
 
   /** The planned impact for an explosion or strike event (matched by t, x and y). */
@@ -786,7 +786,7 @@ export class BattleScene implements DragFeedback {
   private blastTint(x: number, y: number, r: number): void {
     if (MOTION[this.motion].flash <= 0) return;
     for (const u of this.units) {
-      if (u.alive && Math.hypot(u.x - x, u.y - CAT_HEIGHT / 2 - y) < r) u.tintFrames = BLAST_TINT_FRAMES;
+      if (u.alive && Math.hypot(u.x - x, u.y - UNIT_HEIGHT / 2 - y) < r) u.tintFrames = BLAST_TINT_FRAMES;
     }
   }
 
@@ -840,14 +840,14 @@ export class BattleScene implements DragFeedback {
   private myTurn(): number | null {
     const t = this.mirror.turn;
     const u = this.mine();
-    if (!t || !u || !u.alive || t.catId !== this.meId || this.shot || this.mirror.result) return null;
+    if (!t || !u || !u.alive || t.unitId !== this.meId || this.shot || this.mirror.result) return null;
     return this.clock.now() >= t.startsAt ? t.turnNumber : null;
   }
 
   private myAim(): AimState | null {
     const u = this.mine();
     if (!u) return null;
-    const v = VEHICLES[u.cat.vehicle];
+    const v = VEHICLES[u.unit.vehicle];
     return { angle: u.angleTarget, facing: u.facing, min: v.angleMin, max: v.angleMax };
   }
 
@@ -859,8 +859,8 @@ export class BattleScene implements DragFeedback {
     if (this.activeTurn !== null) this.drag.cancel();
     this.activeTurn = t;
     if (t === null) this.readout = null;
-    const cat = this.meId ? this.mirror.cat(this.meId) : undefined;
-    if (t !== null && cat) this.predictor.begin(cat, this.mirror.moveLeft);
+    const unit = this.meId ? this.mirror.unit(this.meId) : undefined;
+    if (t !== null && unit) this.predictor.begin(unit, this.mirror.moveLeft);
     else this.predictor.end();
   }
 
@@ -880,20 +880,20 @@ export class BattleScene implements DragFeedback {
   private updatePrediction(now: number, dt: number): void {
     const p = this.predictor;
     const u = this.mine();
-    if (!p.cat || !u) return;
+    if (!p.unit || !u) return;
     p.step(dt);
-    const server = this.mirror.cat(u.cat.id);
+    const server = this.mirror.unit(u.unit.id);
     if (server && p.shouldSettle(now)) {
-      const off = Math.hypot(server.x - p.cat.x, server.y - p.cat.y);
+      const off = Math.hypot(server.x - p.unit.x, server.y - p.unit.y);
       p.syncTo({ x: server.x, y: server.y, moveLeft: this.mirror.moveLeft });
       if (off > SNAP_UNITS) u.moveDur = 0;
       else if (off > 0) this.moveTo(u, server.x, server.y, WALK_LERP_MS, false);
     }
-    u.facing = p.cat.facing;
+    u.facing = p.unit.facing;
     if (p.walking || u.moveDur === 0) {
       u.moveDur = 0;
-      u.x = p.cat.x;
-      u.y = p.cat.y;
+      u.x = p.unit.x;
+      u.y = p.unit.y;
     }
   }
 
@@ -945,7 +945,7 @@ export class BattleScene implements DragFeedback {
     return {
       pivot: worldToScreen(cam, w, hgt, pivot),
       handle: worldToScreen(cam, w, hgt, { x: pivot.x + d.x * HANDLE_DISTANCE, y: pivot.y + d.y * HANDLE_DISTANCE }),
-      body: worldToScreen(cam, w, hgt, { x: u.x, y: u.y + CAT_FOCUS_DY }),
+      body: worldToScreen(cam, w, hgt, { x: u.x, y: u.y + UNIT_FOCUS_DY }),
     };
   }
 
@@ -973,7 +973,7 @@ export class BattleScene implements DragFeedback {
     if (this.activeTurn === null || !u) return;
     const s = this.aimScreen(cam);
     if (s && this.touch) {
-      const v = VEHICLES[u.cat.vehicle];
+      const v = VEHICLES[u.unit.vehicle];
       drawHandle(g, s.pivot, s.handle, u.facing, u.angleTarget, v.angleMin, v.angleMax);
     }
     // Over the handle: on phones the knob sits on the guide's line.
@@ -1050,7 +1050,7 @@ export class BattleScene implements DragFeedback {
         stiffness = 7;
       } else if (shooter) {
         this.target.x = shooter.x;
-        this.target.y = shooter.y + CAT_FOCUS_DY;
+        this.target.y = shooter.y + UNIT_FOCUS_DY;
         has = true;
       }
     } else {
@@ -1058,7 +1058,7 @@ export class BattleScene implements DragFeedback {
       const u = cur ? this.byId.get(cur.id) : undefined;
       if (u && u.alive) {
         this.target.x = u.x;
-        this.target.y = u.y + CAT_FOCUS_DY;
+        this.target.y = u.y + UNIT_FOCUS_DY;
         has = true;
       }
     }
@@ -1161,7 +1161,7 @@ export class BattleScene implements DragFeedback {
       const fired = wnow - u.firedAt;
       hullSquashAt(fired, squash);
       // Charging is mine alone (the others see only the release), but an SS intro is for all.
-      const build = intro > 0 && u.cat.id === this.shooterId;
+      const build = intro > 0 && u.unit.id === this.shooterId;
       const focus = (charging && u === me) || build;
       pose.x = u.x + react.knock * u.knockDir - slideAt(fired) * u.facing;
       pose.y = u.y;
@@ -1177,7 +1177,7 @@ export class BattleScene implements DragFeedback {
       pose.charge = build ? intro : focus ? charge : 0;
       pose.tint = tint;
       g.globalAlpha = alpha;
-      art.drawUnit(g, u.cat.vehicle, u.cat.look, pose);
+      art.drawUnit(g, u.unit.vehicle, u.unit.look, pose);
     }
     g.globalAlpha = 1;
 
@@ -1244,7 +1244,7 @@ export class BattleScene implements DragFeedback {
   private drawPlates(g: CanvasRenderingContext2D, now: number, cam: Camera): void {
     const w = this.viewW;
     const hgt = this.viewH;
-    const current = this.shot ? null : this.mirror.turn?.catId;
+    const current = this.shot ? null : this.mirror.turn?.unitId;
     g.font = `800 12px ${FONT}`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
@@ -1255,7 +1255,7 @@ export class BattleScene implements DragFeedback {
       const s = worldToScreen(cam, w, hgt, { x: u.x, y: u.y + UNIT_VISUAL_TOP });
       const cy = s.y - 16;
       if (s.x < -60 || s.x > w + 60 || cy < -30 || cy > hgt + 30) continue;
-      const c = u.cat;
+      const c = u.unit;
       const away = !c.connected && c.id !== this.meId;
       const label = away ? `${c.nickname} 💤` : c.nickname;
       // Widths are measured once (measureText allocates): the plate never resizes mid-match.
@@ -1298,7 +1298,7 @@ export class BattleScene implements DragFeedback {
         g.fillStyle = frac > 0.5 ? '#6ee36e' : frac > 0.25 ? '#ffb03a' : '#ff5a64';
         g.fill();
       }
-      // The cat whose turn it is: a bobbing arrow.
+      // The unit whose turn it is: a bobbing arrow.
       if (u.alive && c.id === current) {
         const ay = cy - 22 + Math.sin(now / 160) * 3;
         g.beginPath();
@@ -1340,9 +1340,9 @@ export class BattleScene implements DragFeedback {
     const m = this.mirror;
     const turn = m.turn;
     const serverNow = this.clock.now();
-    const mine = this.meId ? m.cat(this.meId) : undefined;
+    const mine = this.meId ? m.unit(this.meId) : undefined;
     const started = !!turn && turn.startsAt <= serverNow;
-    const myTurn = started && turn!.catId === this.meId && !this.shot;
+    const myTurn = started && turn!.unitId === this.meId && !this.shot;
     const vehicle = mine ? VEHICLES[mine.vehicle] : null;
     // While a shot plays: the turn it was fired in, its timer frozen.
     const shown = this.shotTurn?.turn ?? turn;
@@ -1352,15 +1352,15 @@ export class BattleScene implements DragFeedback {
       angle: mine ? (this.byId.get(mine.id)?.angleTarget ?? mine.angle) : 0,
       power: this.controls.power,
       lastPower: this.lastPower,
-      moveLeft: myTurn ? (this.predictor.cat ? this.predictor.moveLeft : m.moveLeft) : MOVE_GAUGE,
+      moveLeft: myTurn ? (this.predictor.unit ? this.predictor.moveLeft : m.moveLeft) : MOVE_GAUGE,
       ss: mine?.ss ?? 0,
       slot: myTurn ? m.selectedSlot : 's1',
       items: mine?.items ?? [],
       itemUsed: myTurn ? m.itemUsed : null,
       myTurn,
       suddenDeath: shown?.suddenDeath ?? false,
-      order: m.order().map((c) => ({ catId: c.id, nickname: c.nickname, team: c.team, delay: c.delay })),
-      minimap: this.units.map((u) => ({ x: u.x, team: u.cat.team, alive: u.alive })),
+      order: m.order().map((c) => ({ unitId: c.id, nickname: c.nickname, team: c.team, delay: c.delay })),
+      minimap: this.units.map((u) => ({ x: u.x, team: u.unit.team, alive: u.alive })),
       shotNames: vehicle ? slotNames(vehicle.shots) : undefined,
       charging: this.controls.charging,
       freeLook: this.freeLook || this.userZoom !== null,
@@ -1370,13 +1370,13 @@ export class BattleScene implements DragFeedback {
     // Announce each turn once it starts (after the previous shot has played out).
     if (turn && started && !this.shot && turn.turnNumber !== this.announced) {
       this.announced = turn.turnNumber;
-      this.freeLook = false; // a new turn: the camera goes to its cat
-      const cat = m.cat(turn.catId);
-      if (turn.catId === this.meId) {
+      this.freeLook = false; // a new turn: the camera goes to its unit
+      const unit = m.unit(turn.unitId);
+      if (turn.unitId === this.meId) {
         this.hud.callout('Your turn!', 'mine');
         this.ctx.sound?.play('turn');
-      } else if (cat) {
-        this.hud.callout(`${cat.nickname}'s turn`, 'turn');
+      } else if (unit) {
+        this.hud.callout(`${unit.nickname}'s turn`, 'turn');
       }
     }
   }

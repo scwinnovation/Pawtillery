@@ -5,7 +5,7 @@ import {
   VEHICLES,
   WEAPONS,
   barrelTip,
-  catCollisionBox,
+  unitCollisionBox,
   launchVelocity,
   stepBody,
   terrainFromMap,
@@ -17,7 +17,7 @@ import { CHARGE_MS } from '../client/src/battle/charge';
 
 /**
  * Playing a match through the real UI on the flat `e2e-flat` map (the server allows it in e2e
- * mode, GAME_E2E=1): the two cats stand 300 units apart on level dirt, so the shooter can work out
+ * mode, GAME_E2E=1): the two units stand 300 units apart on level dirt, so the shooter can work out
  * its shot from the wind shown in the HUD.
  */
 
@@ -34,12 +34,12 @@ const spawnOf = (team: TeamId): number => E2E_MAP.spawnXs[team][0]!;
 const GROUND_Y = terrainFromMap(E2E_MAP).surfaceBelow(spawnOf('A'), 0)!;
 
 /**
- * The whole power (0–100) whose shot at `angle` lands closest to the other cat, flying the
- * shared physics over the level ground. Craters move the cats a little; the blast covers that.
+ * The whole power (0–100) whose shot at `angle` lands closest to the other unit, flying the
+ * shared physics over the level ground. Craters move the units a little; the blast covers that.
  */
 function powerFor(team: TeamId, wind: Wind, angle: number): number {
   const shooter = { x: spawnOf(team), y: GROUND_Y, facing: team === 'A' ? 1 as const : -1 as const };
-  const target = catCollisionBox({ x: spawnOf(team === 'A' ? 'B' : 'A'), y: GROUND_Y });
+  const target = unitCollisionBox({ x: spawnOf(team === 'A' ? 'B' : 'A'), y: GROUND_Y });
   const targetX = (target.x0 + target.x1) / 2;
   let best = { power: 50, miss: Infinity };
   for (let power = 1; power <= 100; power++) {
@@ -118,7 +118,7 @@ async function nextTurn(players: Player[]): Promise<Player | 'over'> {
   throw new Error('No turn started and no results screen');
 }
 
-/** How a shot is fired: hold Space (keys), pull back from my cat (pull), or drag the power bar (bar). */
+/** How a shot is fired: hold Space (keys), pull back from my unit (pull), or drag the power bar (bar). */
 export type ShotHow = 'keys' | 'pull' | 'bar';
 
 /** The HUD's last-power marker: where my last fired shot's power sits along the bar (0–100). */
@@ -130,7 +130,7 @@ async function lastPower(page: Page): Promise<number | null> {
 }
 
 /**
- * Where my cat is on screen in e2e mode: the body (where a pull grabs) and the barrel pivot, in
+ * Where my unit is on screen in e2e mode: the body (where a pull grabs) and the barrel pivot, in
  * page px, once the camera has stopped following it (the same on two reads a few frames apart).
  * The scene only writes them on my turn, so this also waits for the turn to have started.
  */
@@ -150,7 +150,7 @@ async function aimPoints(page: Page): Promise<{ body: Vec2; pivot: Vec2 }> {
       const at = ([x, y]: [number, number]): Vec2 => ({ x: origin![0] + x, y: origin![1] + y });
       return { body: at(body!), pivot: at(pivot!) };
     }
-    if (Date.now() > deadline) throw new Error(`My cat never settled on screen (last read: ${now ?? 'no aim on the canvas'})`);
+    if (Date.now() > deadline) throw new Error(`My unit never settled on screen (last read: ${now ?? 'no aim on the canvas'})`);
     last = now;
     await page.waitForTimeout(150);
   }
@@ -242,15 +242,15 @@ async function barGrabArea(page: Page): Promise<GrabArea> {
 }
 
 /**
- * The slingshot pull: press on my cat's body, pull to `pivot − dir × (24 + power × 2)` (the shot
- * flies along `dir`, opposite the pull, at `angle` toward the other cat), hold still past the
+ * The slingshot pull: press on my unit's body, pull to `pivot − dir × (24 + power × 2)` (the shot
+ * flies along `dir`, opposite the pull, at `angle` toward the other unit), hold still past the
  * 60 ms lift-off sample, and let go.
  */
 async function pull(p: Player, angle: number, power: number): Promise<void> {
   const page = p.page;
   const { body, pivot } = await aimPoints(page);
   const onCanvas = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.matches('canvas.battle-canvas') ?? false, body);
-  expect(onCanvas, `the battlefield should be under the pointer at my cat (${body.x},${body.y})`).toBe(true);
+  expect(onCanvas, `the battlefield should be under the pointer at my unit (${body.x},${body.y})`).toBe(true);
   const facing = p.team === 'A' ? 1 : -1;
   const a = (angle * Math.PI) / 180;
   const dir = { x: Math.cos(a) * facing, y: -Math.sin(a) };
@@ -302,7 +302,7 @@ async function shoot(p: Player, how: ShotHow): Promise<void> {
 
 /**
  * Plays the started match on `players`' pages until a results screen is up: whoever's HUD is
- * live aims at 45° and fires at the other cat. Each player's n-th shot is fired the way
+ * live aims at 45° and fires at the other unit. Each player's n-th shot is fired the way
  * `opening[n]` says, and every shot after those with the keys. Returns how many shots were taken.
  */
 export async function playToTheEnd(players: Player[], opening: ShotHow[] = []): Promise<number> {

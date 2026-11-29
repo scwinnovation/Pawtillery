@@ -8,7 +8,7 @@ import { playToTheEnd, type Player } from './helpers';
  * The host plays on a desktop with the mouse; the guest on a phone in landscape, with touch.
  */
 
-/** A phone in landscape: at its default zoom the aim handle sits on the cat. */
+/** A phone in landscape: at its default zoom the aim handle sits on the unit. */
 const PHONE = { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true };
 
 async function enterLobby(browser: Browser, nickname: string, phone = false): Promise<Page> {
@@ -47,8 +47,8 @@ test('two browsers play a 1v1 to the end', async ({ browser }) => {
     { page: host, nickname: 'Mochi', team: 'A' },
     { page: guest, nickname: 'Tofu', team: 'B', touch: true },
   ];
-  // Each cat's first shot is a slingshot pull and its second a power-bar drag (Mochi's with the
-  // mouse, Tofu's with a finger, pressing the middle of the cat); the rest use the keys.
+  // Each unit's first shot is a slingshot pull and its second a power-bar drag (Mochi's with the
+  // mouse, Tofu's with a finger, pressing the middle of the unit); the rest use the keys.
   await playToTheEnd(players, ['pull', 'bar']);
 
   // Both browsers end on the results screen with the same winner, one won and one lost.

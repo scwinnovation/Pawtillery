@@ -284,7 +284,7 @@ export class CutIn {
     ctx.lineWidth = ink;
     ctx.stroke();
 
-    // A deeper sun ring, then the team disc with the cat in it.
+    // A deeper sun ring, then the team disc with the unit in it.
     ctx.beginPath();
     ctx.arc(cx, cy, disc + H * 0.035, 0, Math.PI * 2);
     ctx.fillStyle = SUN_DEEP;
@@ -293,7 +293,7 @@ export class CutIn {
     ctx.arc(cx, cy, disc, 0, Math.PI * 2);
     ctx.fillStyle = this.color;
     ctx.fill();
-    // Paled, so a cat whose coat matches its team still stands out.
+    // Paled, so a unit whose coat matches its team still stands out.
     ctx.save();
     ctx.globalAlpha *= 0.55;
     ctx.fillStyle = '#ffffff';
@@ -305,7 +305,7 @@ export class CutIn {
     if (this.side === 'left') {
       ctx.drawImage(this.portrait, cx - size / 2, cy - size * 0.47, size, size);
     } else {
-      // Mirrored, so the cat faces into the screen.
+      // Mirrored, so the unit faces into the screen.
       ctx.scale(-1, 1);
       ctx.drawImage(this.portrait, -cx - size / 2, cy - size * 0.47, size, size);
     }

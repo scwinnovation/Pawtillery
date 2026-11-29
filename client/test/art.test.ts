@@ -84,7 +84,7 @@ describe('drawUnit', () => {
     expect(balanced(calls)).toBe(true);
   });
 
-  test('isBlinking: about 120 ms of closed eyes every 3-5 s, out of step between cats', async () => {
+  test('isBlinking: about 120 ms of closed eyes every 3-5 s, out of step between units', async () => {
     const { isBlinking } = await import('../src/art');
     const closed = (seed: number) => {
       const hits: number[] = [];
@@ -333,8 +333,8 @@ describe('backgrounds and terrain', () => {
 
   test('UNIT_VISUAL_TOP sits at the ear tips, above the collision box', async () => {
     const { UNIT_VISUAL_TOP } = await import('../src/art');
-    const { CAT_COLLISION_HEIGHT } = await import('@game/shared');
-    expect(UNIT_VISUAL_TOP).toBeLessThan(-CAT_COLLISION_HEIGHT);
+    const { UNIT_COLLISION_HEIGHT } = await import('@game/shared');
+    expect(UNIT_VISUAL_TOP).toBeLessThan(-UNIT_COLLISION_HEIGHT);
     expect(UNIT_VISUAL_TOP).toBeGreaterThanOrEqual(-125);
     expect(UNIT_VISUAL_TOP).toBeLessThanOrEqual(-115);
   });
@@ -359,7 +359,7 @@ describe('backgrounds and terrain', () => {
     expect(el.getAttribute('aria-label')).toBe('Tuxedo cat');
   });
 
-  test('drawPortrait paints a cat head', () => {
+  test('drawPortrait paints a unit head', () => {
     const { ctx, calls } = mockContext();
     art.drawPortrait(ctx, { coat: 'cream', scarf: 'purple' }, 64);
     expect(paintCount(calls)).toBeGreaterThan(25);

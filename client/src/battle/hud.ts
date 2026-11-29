@@ -11,7 +11,7 @@ import { ITEMS, MOVE_GAUGE, SS_MAX, type ItemId, type ShotSlot, type TeamId, typ
 import { h } from '../dom';
 import { ITEM_ICON } from '../items-ui';
 
-export interface HudOrderEntry { catId: string; nickname: string; team: TeamId; delay: number }
+export interface HudOrderEntry { unitId: string; nickname: string; team: TeamId; delay: number }
 export interface HudMinimapEntry { x: number; team: TeamId; alive: boolean }
 
 export interface HudState {
@@ -27,7 +27,7 @@ export interface HudState {
   itemUsed: ItemId | null;
   myTurn: boolean;
   suddenDeath: boolean;
-  /** Cats in turn order, the current one first. */
+  /** Units in turn order, the current one first. */
   order: HudOrderEntry[];
   minimap: HudMinimapEntry[];
   /** My vehicle's weapon names (shown next to S1/S2/SS where there is room). */
@@ -262,7 +262,7 @@ export class Hud {
 
   private renderOrder(order: HudOrderEntry[]): void {
     const shown = order.slice(0, ORDER_CHIPS);
-    const key = shown.map((o) => `${o.catId}:${o.delay}`).join('|');
+    const key = shown.map((o) => `${o.unitId}:${o.delay}`).join('|');
     if (key === this.orderKey) return;
     this.orderKey = key;
     const base = shown[0]?.delay ?? 0;
@@ -271,14 +271,14 @@ export class Hud {
       i === 0 ? null : h('span', { class: 'hud-order-delay' }, `+${Math.max(0, o.delay - base)}`))));
   }
 
-  private renderMinimap(cats: HudMinimapEntry[]): void {
-    while (this.dots.length < cats.length) {
+  private renderMinimap(units: HudMinimapEntry[]): void {
+    while (this.dots.length < units.length) {
       const dot = h('span', { class: 'hud-minimap-dot' });
       this.dots.push(dot);
       this.minimap.appendChild(dot);
     }
-    while (this.dots.length > cats.length) this.dots.pop()!.remove();
-    cats.forEach((c, i) => {
+    while (this.dots.length > units.length) this.dots.pop()!.remove();
+    units.forEach((c, i) => {
       const dot = this.dots[i]!;
       set(dot.style, 'left', `${pct(c.x, this.worldWidth)}%`);
       set(dot, 'className', `hud-minimap-dot team-${c.team}${c.alive ? '' : ' down'}`);

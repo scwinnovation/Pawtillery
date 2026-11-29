@@ -44,8 +44,8 @@ test('barrelTip', () => {
 test('barrelPivot is where the barrel turns: the tip is 40 units out from it', () => {
   expect(barrelPivot({ x: 100, y: 500, facing: 1 })).toEqual({ x: 112, y: 466 });
   expect(barrelPivot({ x: 100, y: 500, facing: -1 })).toEqual({ x: 88, y: 466 });
-  const cat = { x: 100, y: 500, facing: -1 as const };
-  const p = barrelPivot(cat);
-  const t = barrelTip(cat, 37);
+  const unit = { x: 100, y: 500, facing: -1 as const };
+  const p = barrelPivot(unit);
+  const t = barrelTip(unit, 37);
   expect(Math.hypot(t.x - p.x, t.y - p.y)).toBeCloseTo(40);
 });

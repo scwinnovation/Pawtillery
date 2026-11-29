@@ -72,7 +72,7 @@ const TOES = path('M-17 -58 v-3 M-11 -58 v-3 M11 -58 v-3 M17 -58 v-3');
 
 /**
  * Idle blink timing for `UnitPose.blink`: each cat blinks for 120 ms once per 3–5 s period, the
- * period and phase set by `seed` (any number, e.g. a hash of the player id) so cats don't sync.
+ * period and phase set by `seed` (any number, e.g. a hash of the player id) so units don't sync.
  */
 export function isBlinking(t: number, seed: number): boolean {
   const k = Math.abs(Math.sin(seed * 12.9898) * 43758.5453) % 1;

@@ -4,7 +4,7 @@ import type { Bend } from './time-warp';
 /**
  * The impact plan: a shot's server events become a list of impacts and the time bends (hit-stops,
  * one slow-motion window) the presentation clock plays. Pure and deterministic: it depends only
- * on the events and the enemy cats' positions at shot start. Times are presentation ms, which
+ * on the events and the enemy units' positions at shot start. Times are presentation ms, which
  * equal the event `t`.
  */
 export interface Impact {
@@ -52,7 +52,7 @@ export function findImpacts(events: readonly ShotEvent[]): Impact[] {
 /**
  * A freeze per impact (slot length, +DIRECT_STOP_MS on a direct hit), skipping any within
  * FREEZE_GAP_MS of the previous kept freeze; plus one slow window [t - SLOW_LEAD_MS, t] before
- * the first impact point within SLOW_RANGE of an enemy cat's position at shot start.
+ * the first impact point within SLOW_RANGE of an enemy unit's position at shot start.
  */
 export function planBends(
   impacts: readonly Impact[],

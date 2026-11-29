@@ -2,13 +2,13 @@ import { test, expect } from 'vitest';
 import { MAT, type Terrain } from '../src/terrain';
 import { WEAPONS, type WeaponDef } from '../src/weapons';
 import type { Vec2 } from '../src/math';
-import { type CatState, CAT_COLLISION_HEIGHT } from '../src/cat';
+import { type UnitState, UNIT_COLLISION_HEIGHT } from '../src/unit';
 import { type ShotContext, Sim, runSim, simulateShot } from '../src/shot';
-import { GROUND, SLAB, input, makeCat, makeCtx, ofType } from './shot-helpers';
+import { GROUND, SLAB, input, makeUnit, makeCtx, ofType } from './shot-helpers';
 
-/** Spawns one projectile by hand (shooter = first cat) and runs it to the end. */
+/** Spawns one projectile by hand (shooter = first unit) and runs it to the end. */
 function fire(ctx: ShotContext, weapon: WeaponDef, pos: Vec2, vel: Vec2, opts: { powerClaw?: boolean; teleport?: boolean } = {}): Sim {
-  const sim = new Sim(ctx, ctx.cats[0]!, opts.powerClaw ?? false);
+  const sim = new Sim(ctx, ctx.units[0]!, opts.powerClaw ?? false);
   if (opts.teleport) sim.teleport = 'armed';
   sim.spawn(weapon, pos, vel);
   runSim(sim);
@@ -24,7 +24,7 @@ function slabWith(...polys: { pts: [number, number][]; mat: 0 | 1 | 2 }[]): Terr
 const rect = (x0: number, y0: number, x1: number, y1: number, mat: 0 | 1 | 2) =>
   ({ pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] as [number, number][], mat });
 
-const far = () => makeCat('a', 'A', 200); // a shooter well away from the action
+const far = () => makeUnit('a', 'A', 200); // a shooter well away from the action
 
 // --- bounce -----------------------------------------------------------------
 
@@ -83,12 +83,12 @@ test('a grazing bounce resumes from the last free point, not inside the ground',
   expect(path.slice(0, -1).every(([, y]) => y < GROUND)).toBe(true); // only the final point touches
 });
 
-test('a bouncing weapon explodes on a cat at once', () => {
-  const ctx = makeCtx([far(), makeCat('b', 'B', 1000)]);
+test('a bouncing weapon explodes on a unit at once', () => {
+  const ctx = makeCtx([far(), makeUnit('b', 'B', 1000)]);
   const sim = fire(ctx, WEAPONS['yarn-ball'], { x: 1000, y: 650 }, { x: 0, y: 0 });
   expect(ofType(sim.events, 'bounce')).toEqual([]);
   expect(ofType(sim.events, 'explosion')).toHaveLength(1);
-  expect(ofType(sim.events, 'damage')).toEqual([expect.objectContaining({ catId: 'b', amount: 252, direct: true })]); // 210 × 1.2
+  expect(ofType(sim.events, 'damage')).toEqual([expect.objectContaining({ unitId: 'b', amount: 252, direct: true })]); // 210 × 1.2
 });
 
 test('giant-yarn explodes on each of 3 contacts', () => {
@@ -135,7 +135,7 @@ test('tangle-roll rolls up to 150 units then explodes', () => {
   expect(ex2!.y).toBeLessThanOrEqual(GROUND - 56);
 });
 
-test('tangle-roll stops at a steep step and at a cat', () => {
+test('tangle-roll stops at a steep step and at a unit', () => {
   // A vertical wall 80 units ahead.
   const wall = fire(makeCtx([far()], slabWith(rect(1080, 700, 1200, GROUND, MAT.Dirt))), WEAPONS['tangle-roll'], ROLL_START.pos, ROLL_START.vel);
   const [w] = ofType(wall.events, 'explosion');
@@ -154,14 +154,14 @@ test('tangle-roll stops at a steep step and at a cat', () => {
   expect(cx!.x).toBeGreaterThanOrEqual(1140);
   expect(cx!.y).toBeLessThan(GROUND - 80);
 
-  // A cat 80 units ahead: direct hit when the ball reaches its hitbox (x 1050).
-  const ctx = makeCtx([far(), makeCat('b', 'B', 1080)]);
-  const cat = fire(ctx, WEAPONS['tangle-roll'], ROLL_START.pos, ROLL_START.vel);
-  const [hit] = ofType(cat.events, 'explosion');
-  expect(ofType(cat.events, 'explosion')).toHaveLength(1);
+  // A unit 80 units ahead: direct hit when the ball reaches its hitbox (x 1050).
+  const ctx = makeCtx([far(), makeUnit('b', 'B', 1080)]);
+  const unit = fire(ctx, WEAPONS['tangle-roll'], ROLL_START.pos, ROLL_START.vel);
+  const [hit] = ofType(unit.events, 'explosion');
+  expect(ofType(unit.events, 'explosion')).toHaveLength(1);
   expect(hit!.x).toBeGreaterThanOrEqual(1049);
   expect(hit!.x).toBeLessThanOrEqual(1051);
-  expect(ofType(cat.events, 'damage')).toEqual([expect.objectContaining({ catId: 'b', amount: 336, direct: true })]); // 280 × 1.2
+  expect(ofType(unit.events, 'damage')).toEqual([expect.objectContaining({ unitId: 'b', amount: 336, direct: true })]); // 280 × 1.2
 });
 
 test('tangle-roll falls off a ledge and explodes on the next contact', () => {
@@ -188,7 +188,7 @@ test('tangle-roll falls off a ledge and explodes on the next contact', () => {
 test('hairball splits into 3 at apex, mega into 5, storm into 8', () => {
   const cases = [['s1', 'hairball', 3, 60], ['s2', 'mega-hairball', 5, 90], ['ss', 'hairball-storm', 8, 140]] as const;
   for (const [slot, id, count, spreadSpeed] of cases) {
-    const ctx = makeCtx([makeCat('a', 'A', 400, { vehicle: 'hairball-mortar' }), makeCat('b', 'B', 2300)]);
+    const ctx = makeCtx([makeUnit('a', 'A', 400, { vehicle: 'hairball-mortar' }), makeUnit('b', 'B', 2300)]);
     const out = simulateShot(ctx, input({ slot, angle: 60, power: 50 }));
     const projs = ofType(out.events, 'projectile');
     expect(projs).toHaveLength(1 + count);
@@ -220,7 +220,7 @@ test('hairball splits into 3 at apex, mega into 5, storm into 8', () => {
 });
 
 test('fish-rain drops 5 bones spread over 200 units', () => {
-  const ctx = makeCtx([makeCat('a', 'A', 400, { vehicle: 'fishbone-catapult' }), makeCat('b', 'B', 2300)]);
+  const ctx = makeCtx([makeUnit('a', 'A', 400, { vehicle: 'fishbone-catapult' }), makeUnit('b', 'B', 2300)]);
   ctx.wind = { angleDeg: 0, strength: 12 }; // full wind: the bones ignore it
   const out = simulateShot(ctx, input({ slot: 'ss', angle: 60, power: 50 }));
   const [parent, ...bones] = ofType(out.events, 'projectile');
@@ -286,12 +286,12 @@ test('drill stops at hard terrain', () => {
  */
 function pitCtx(): ShotContext {
   const t = slabWith(rect(995, GROUND, 1005, 880, MAT.Empty));
-  return makeCtx([far(), makeCat('b', 'B', 1000)], t);
+  return makeCtx([far(), makeUnit('b', 'B', 1000)], t);
 }
 
-test('deep drill damages cats it passes', () => {
+test('deep drill damages units it passes', () => {
   const ctx = pitCtx();
-  const b = ctx.cats[1]!;
+  const b = ctx.units[1]!;
   expect(b.y).toBe(880);
   // Straight down at x 968: dirt from 800, beside b's hitbox (830–880), to 940.
   const sim = fire(ctx, WEAPONS['deep-drill'], { x: 968, y: 790 }, { x: 0, y: 400 });
@@ -302,7 +302,7 @@ test('deep drill damages cats it passes', () => {
   expect(blasts[0]!.y).toBeLessThanOrEqual(941);
   // passDamage once (not once per unit inside the hitbox), not direct; the end blast is out of reach.
   const dmg = ofType(sim.events, 'damage');
-  expect(dmg).toEqual([{ t: dmg[0]!.t, type: 'damage', catId: 'b', amount: 120, hpAfter: 880, direct: false }]);
+  expect(dmg).toEqual([{ t: dmg[0]!.t, type: 'damage', unitId: 'b', amount: 120, hpAfter: 880, direct: false }]);
   expect(dmg[0]!.t).toBeLessThan(blasts[0]!.t);
   expect(b.y).toBe(880);
   expect(sim.dealtToEnemies).toBe(120);
@@ -313,19 +313,19 @@ test('deep drill damages cats it passes', () => {
 
   // drill-bit has no pass damage: the same path (60 units, ends at 860 beside the hitbox) only splashes.
   const bit = fire(pitCtx(), WEAPONS['drill-bit'], { x: 968, y: 790 }, { x: 0, y: 400 });
-  expect(ofType(bit.events, 'damage')).toEqual([expect.objectContaining({ catId: 'b', direct: false })]);
+  expect(ofType(bit.events, 'damage')).toEqual([expect.objectContaining({ unitId: 'b', direct: false })]);
   expect(ofType(bit.events, 'explosion')).toHaveLength(1);
 });
 
-test('deep drill damages a cat when its tunnel passes just under the feet', () => {
+test('deep drill damages a unit when its tunnel passes just under the feet', () => {
   // A pit on the left exposes a dirt wall at x 1100; the drill enters it almost horizontally at
   // y ≈ 810, 10 units under b's feet, so the tunnel circles (r 14) reach into b's hitbox.
   const t = slabWith(rect(900, GROUND, 1100, 900, MAT.Empty));
-  const ctx = makeCtx([far(), makeCat('b', 'B', 1150)], t);
-  const b = ctx.cats[1]!;
+  const ctx = makeCtx([far(), makeUnit('b', 'B', 1150)], t);
+  const b = ctx.units[1]!;
   const sim = fire(ctx, WEAPONS['deep-drill'], { x: 1090, y: 810 }, { x: 600, y: 0 });
   const dmg = ofType(sim.events, 'damage');
-  expect(dmg).toEqual([expect.objectContaining({ catId: 'b', amount: 120, hpAfter: 880, direct: false })]);
+  expect(dmg).toEqual([expect.objectContaining({ unitId: 'b', amount: 120, hpAfter: 880, direct: false })]);
   const blasts = ofType(sim.events, 'explosion');
   expect(blasts).toHaveLength(1);
   // 140 units of dirt from the wall at 1100; the blast is out of reach of b.
@@ -338,48 +338,48 @@ test('deep drill damages a cat when its tunnel passes just under the feet', () =
   expect(b.hp).toBe(880);
 
   // drill-bit (no pass damage) on the same line: b only takes the end blast's splash (60 units in).
-  const ctx2 = makeCtx([far(), makeCat('b', 'B', 1150)], slabWith(rect(900, GROUND, 1100, 900, MAT.Empty)));
+  const ctx2 = makeCtx([far(), makeUnit('b', 'B', 1150)], slabWith(rect(900, GROUND, 1100, 900, MAT.Empty)));
   const bit = fire(ctx2, WEAPONS['drill-bit'], { x: 1090, y: 810 }, { x: 600, y: 0 });
   const [bitBlast] = ofType(bit.events, 'explosion');
-  expect(ofType(bit.events, 'damage')).toEqual([expect.objectContaining({ t: bitBlast!.t, catId: 'b', direct: false })]);
+  expect(ofType(bit.events, 'damage')).toEqual([expect.objectContaining({ t: bitBlast!.t, unitId: 'b', direct: false })]);
 });
 
-test('a drill that never touches terrain explodes on its first cat', () => {
-  const ctx = makeCtx([far(), makeCat('b', 'B', 1500)]);
+test('a drill that never touches terrain explodes on its first unit', () => {
+  const ctx = makeCtx([far(), makeUnit('b', 'B', 1500)]);
   const sim = fire(ctx, WEAPONS['drill-bit'], { x: 1500, y: 650 }, { x: 0, y: 100 });
   const [ex] = ofType(sim.events, 'explosion');
   expect(ofType(sim.events, 'explosion')).toHaveLength(1);
-  expect([GROUND - CAT_COLLISION_HEIGHT, GROUND - CAT_COLLISION_HEIGHT + 1]).toContain(ex!.y); // the collision box top
-  expect(ofType(sim.events, 'damage')).toEqual([expect.objectContaining({ catId: 'b', amount: 276, direct: true })]); // 230 × 1.2
+  expect([GROUND - UNIT_COLLISION_HEIGHT, GROUND - UNIT_COLLISION_HEIGHT + 1]).toContain(ex!.y); // the collision box top
+  expect(ofType(sim.events, 'damage')).toEqual([expect.objectContaining({ unitId: 'b', amount: 276, direct: true })]); // 230 × 1.2
   expect(sim.terrainChanges).toEqual([{ kind: 'circle', x: 1500, y: ex!.y, r: 36 }]);
 });
 
-// --- zap --------------------------------------------------------------------
+// --- beam --------------------------------------------------------------------
 
 /**
- * Under x 1000: dirt from 800, then a cave (815–910) deep enough that the cats' collision boxes
+ * Under x 1000: dirt from 800, then a cave (815–910) deep enough that the units' collision boxes
  * (105 tall) stay underground. b stands on its dirt floor at 910; c, a step further right, stands
  * on the hard layer at 920–940, so its box top is 10 lower than b's. Below the hard layer, dirt,
  * then cave 3 (960–1080, d stands on its dirt floor). The hard layer is 120 below the surface,
  * the full shaft depth.
  */
-function zapWorld(): { ctx: ShotContext; t: Terrain; b: CatState; c: CatState; d: CatState } {
+function beamWorld(): { ctx: ShotContext; t: Terrain; b: UnitState; c: UnitState; d: UnitState } {
   const t = slabWith(
     rect(940, 815, 1060, 910, MAT.Empty),
     rect(1005, 910, 1060, 920, MAT.Empty),
     rect(900, 920, 1100, 940, MAT.Hard),
     rect(940, 960, 1060, 1080, MAT.Empty),
   );
-  const b = makeCat('b', 'B', 1000);
-  const c = makeCat('c', 'B', 1010);
-  const d = makeCat('d', 'B', 995);
+  const b = makeUnit('b', 'B', 1000);
+  const c = makeUnit('c', 'B', 1010);
+  const d = makeUnit('d', 'B', 995);
   const ctx = makeCtx([far(), b, c, d], t);
   b.y = 910; c.y = 920; d.y = 1080; // place them in their caves (settle drops from the hitbox top)
   return { ctx, t, b, c, d };
 }
 
-test('zap carves a shaft that stops at hard and strikes the first cat below', () => {
-  const { ctx, t, b, c, d } = zapWorld();
+test('beam carves a shaft that stops at hard and strikes the first unit below', () => {
+  const { ctx, t, b, c, d } = beamWorld();
   const sim = fire(ctx, WEAPONS.zap, { x: 1000, y: 790 }, { x: 0, y: 100 });
   const kinds = sim.events.map((e) => e.type);
   expect(kinds).toEqual(['projectile', 'strike', 'terrain', 'damage', 'fall']);
@@ -394,17 +394,17 @@ test('zap carves a shaft that stops at hard and strikes the first cat below', ()
   expect(t.get(1000, 920)).toBe(MAT.Hard);
   expect(t.get(987, 805)).toBe(MAT.Dirt); // narrow: only halfWidth 12 either side
   expect(t.get(987, 915)).toBe(MAT.Dirt);
-  // b is the nearest cat below the impact; c (farther) and d (under the hard layer) are not hit.
-  expect(ofType(sim.events, 'damage')).toEqual([expect.objectContaining({ catId: 'b', amount: 450, hpAfter: 550, direct: false })]);
+  // b is the nearest unit below the impact; c (farther) and d (under the hard layer) are not hit.
+  expect(ofType(sim.events, 'damage')).toEqual([expect.objectContaining({ unitId: 'b', amount: 450, hpAfter: 550, direct: false })]);
   expect(c.hp).toBe(1000);
   expect(d.hp).toBe(1000);
   // b's floor was in the shaft: it falls to the hard floor.
-  expect(ofType(sim.events, 'fall')).toEqual([expect.objectContaining({ catId: 'b', fromY: 910, toY: 920 })]);
+  expect(ofType(sim.events, 'fall')).toEqual([expect.objectContaining({ unitId: 'b', fromY: 910, toY: 920 })]);
   expect([b.hp, b.y]).toEqual([550, 920]);
   expect(ofType(sim.events, 'explosion')).toEqual([]);
 
-  // A cat under the hard layer is out of the strike's reach even when it is the only one.
-  const below = zapWorld();
+  // A unit under the hard layer is out of the strike's reach even when it is the only one.
+  const below = beamWorld();
   below.b.alive = false;
   below.c.alive = false;
   const miss = fire(below.ctx, WEAPONS.zap, { x: 1000, y: 790 }, { x: 0, y: 100 });
@@ -413,11 +413,11 @@ test('zap carves a shaft that stops at hard and strikes the first cat below', ()
   expect(below.d.hp).toBe(1000);
 
   // Power claw: 450 × 1.25 = 562.5 → 563.
-  const claw = fire(zapWorld().ctx, WEAPONS.zap, { x: 1000, y: 790 }, { x: 0, y: 100 }, { powerClaw: true });
+  const claw = fire(beamWorld().ctx, WEAPONS.zap, { x: 1000, y: 790 }, { x: 0, y: 100 }, { powerClaw: true });
   expect(ofType(claw.events, 'damage').map((e) => e.amount)).toEqual([563]);
 });
 
-test('zap shaft stops 120 below the impact', () => {
+test('beam shaft stops 120 below the impact', () => {
   const ctx = makeCtx([far()]);
   const sim = fire(ctx, WEAPONS.zap, { x: 1000, y: 790 }, { x: 0, y: 100 });
   expect(ofType(sim.events, 'strike')).toEqual([expect.objectContaining({ x: 1000, fromY: GROUND, toY: GROUND + 120 })]);
@@ -428,17 +428,17 @@ test('zap shaft stops 120 below the impact', () => {
   expect(ctx.terrain.get(1013, GROUND + 60)).toBe(MAT.Dirt);
 });
 
-test('zap on a cat drops it into a pit, not the void', () => {
+test('beam on a unit drops it into a pit, not the void', () => {
   // The slab is 300 thick, more than the 120 shaft.
-  const ctx = makeCtx([far(), makeCat('e', 'B', 1500)]);
-  const e = ctx.cats[1]!;
+  const ctx = makeCtx([far(), makeUnit('e', 'B', 1500)]);
+  const e = ctx.units[1]!;
   const hit = fire(ctx, WEAPONS.zap, { x: 1500, y: 650 }, { x: 0, y: 100 }); // from above the collision box
   const [s] = ofType(hit.events, 'strike');
-  expect([GROUND - CAT_COLLISION_HEIGHT, GROUND - CAT_COLLISION_HEIGHT + 1]).toContain(s!.fromY); // landed on the collision box top
+  expect([GROUND - UNIT_COLLISION_HEIGHT, GROUND - UNIT_COLLISION_HEIGHT + 1]).toContain(s!.fromY); // landed on the collision box top
   expect(s).toMatchObject({ x: 1500, toY: s!.fromY + 120 });
   // Struck directly (no direct-hit bonus), then it drops to the bottom of the shaft, alive.
-  expect(ofType(hit.events, 'damage')).toEqual([expect.objectContaining({ catId: 'e', amount: 450, hpAfter: 550, direct: true })]);
-  expect(ofType(hit.events, 'fall')).toEqual([expect.objectContaining({ catId: 'e', fromY: GROUND, toY: s!.toY })]);
+  expect(ofType(hit.events, 'damage')).toEqual([expect.objectContaining({ unitId: 'e', amount: 450, hpAfter: 550, direct: true })]);
+  expect(ofType(hit.events, 'fall')).toEqual([expect.objectContaining({ unitId: 'e', fromY: GROUND, toY: s!.toY })]);
   expect(ofType(hit.events, 'death')).toEqual([]);
   expect([e.alive, e.hp, e.y]).toEqual([true, 550, s!.toY]);
 });
@@ -448,8 +448,8 @@ test('zap on a cat drops it into a pit, not the void', () => {
 test('teleport with a split weapon teleports to the first child landing; the others do nothing', () => {
   // A platform on the right catches the right-hand child well before the others reach the ground.
   const t = slabWith(rect(1040, 700, 1100, GROUND, MAT.Dirt));
-  const ctx = makeCtx([far(), makeCat('b', 'B', 2200)], t);
-  const a = ctx.cats[0]!;
+  const ctx = makeCtx([far(), makeUnit('b', 'B', 2200)], t);
+  const a = ctx.units[0]!;
   const sim = fire(ctx, WEAPONS.hairball, { x: 1000, y: 600 }, { x: 0, y: -100 }, { teleport: true });
   const [parent, ...kids] = ofType(sim.events, 'projectile');
   expect(kids).toHaveLength(3);
@@ -458,7 +458,7 @@ test('teleport with a split weapon teleports to the first child landing; the oth
   const right = kids[2]!.path.at(-1)!;
   expect(right[0]).toBeGreaterThanOrEqual(1040);
   expect(right[1]).toBeLessThanOrEqual(701);
-  expect(tp[0]).toMatchObject({ catId: 'a', x: right[0], y: 700 });
+  expect(tp[0]).toMatchObject({ unitId: 'a', x: right[0], y: 700 });
   expect([a.x, a.y]).toEqual([right[0], 700]);
   // The other children reached the ground later and did nothing there.
   for (const k of kids.slice(0, 2)) expect(k.path.at(-1)![1]).toBeGreaterThanOrEqual(GROUND - 1);
@@ -469,7 +469,7 @@ test('teleport with a split weapon teleports to the first child landing; the oth
   expect(sim.terrainChanges).toEqual([]);
 
   // End to end: a bouncing weapon teleports on its first contact instead of bouncing.
-  const ctx2 = makeCtx([makeCat('a', 'A', 400, { vehicle: 'yarn-launcher' }), makeCat('b', 'B', 2300)]);
+  const ctx2 = makeCtx([makeUnit('a', 'A', 400, { vehicle: 'yarn-launcher' }), makeUnit('b', 'B', 2300)]);
   const out2 = simulateShot(ctx2, input({}, { teleport: true }));
   expect(out2.events.map((e) => e.type)).toEqual(['projectile', 'teleport']);
 });
@@ -478,12 +478,12 @@ test('shooter grace counts from the run launch, so split children can hit the sh
   // The parent starts inside the shooter's collision box, 15 below its top (grace lets it out:
   // it rises 17.5 by 0.25 s), peaks at 0.3 s just above the box, and its children fall back into
   // the shooter 0.2 s after they spawn.
-  const ctx = makeCtx([makeCat('a', 'A', 1000), makeCat('b', 'B', 2200)]);
-  const sim = fire(ctx, WEAPONS.hairball, { x: 1000, y: GROUND - CAT_COLLISION_HEIGHT + 15 }, { x: 0, y: -120 });
+  const ctx = makeCtx([makeUnit('a', 'A', 1000), makeUnit('b', 'B', 2200)]);
+  const sim = fire(ctx, WEAPONS.hairball, { x: 1000, y: GROUND - UNIT_COLLISION_HEIGHT + 15 }, { x: 0, y: -120 });
   const kids = ofType(sim.events, 'projectile').slice(1);
   expect(kids).toHaveLength(3);
   expect(kids[0]!.t).toBeGreaterThanOrEqual(290);
-  const direct = ofType(sim.events, 'damage').filter((d) => d.catId === 'a' && d.direct);
+  const direct = ofType(sim.events, 'damage').filter((d) => d.unitId === 'a' && d.direct);
   expect(direct).toHaveLength(3);
   expect(direct.map((d) => d.amount)).toEqual([132, 132, 132]); // hairball damage per child: 110 × 1.2
   for (const d of direct) expect(d.t - kids[0]!.t).toBeLessThan(250); // inside a per-child window
@@ -491,13 +491,13 @@ test('shooter grace counts from the run launch, so split children can hit the sh
 
 test('behaviors work unchanged in the second run (double shot and sudden death)', () => {
   // Double yarn-ball: two full bounce sequences.
-  const ctx = makeCtx([makeCat('a', 'A', 400, { vehicle: 'yarn-launcher' }), makeCat('b', 'B', 2300)]);
+  const ctx = makeCtx([makeUnit('a', 'A', 400, { vehicle: 'yarn-launcher' }), makeUnit('b', 'B', 2300)]);
   const out = simulateShot(ctx, input({ power: 40 }, { double: true }));
   expect(out.events.filter((e) => e.type === 'bounce' || e.type === 'explosion').map((e) => e.type))
     .toEqual(['bounce', 'bounce', 'explosion', 'bounce', 'bounce', 'explosion']);
 
   // Sudden death hairball with teleport: run 0 teleports (children inert), run 1 splits and explodes.
-  const ctx2 = makeCtx([makeCat('a', 'A', 400, { vehicle: 'hairball-mortar' }), makeCat('b', 'B', 2300)]);
+  const ctx2 = makeCtx([makeUnit('a', 'A', 400, { vehicle: 'hairball-mortar' }), makeUnit('b', 'B', 2300)]);
   ctx2.suddenDeath = true;
   const out2 = simulateShot(ctx2, input({ angle: 60 }, { teleport: true }));
   const projs = ofType(out2.events, 'projectile');

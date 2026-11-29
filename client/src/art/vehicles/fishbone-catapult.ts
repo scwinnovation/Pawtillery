@@ -24,7 +24,7 @@ const BONE = path('M-6 -10 L3 -14 M-4 -13 l-2 -3 M-1 -14 l-1 -3 M1 -15 l0 -3');
 export const fishboneCatapult: VehicleArt = {
   // The arm swings up to 89°, so it draws over the cat, who sits further back to keep the face clear.
   seat: { x: -22, y: 0 },
-  barrelOverCat: true,
+  barrelOverUnit: true,
 
   body(ctx) {
     // Stop post with a padded bumper the arm slams into.

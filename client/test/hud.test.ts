@@ -15,8 +15,8 @@ const state = (over: Partial<HudState> = {}): HudState => ({
   myTurn: true,
   suddenDeath: false,
   order: [
-    { catId: 'p1', nickname: 'Mochi', team: 'A', delay: 700 },
-    { catId: 'p2', nickname: 'Tofu', team: 'B', delay: 820 },
+    { unitId: 'p1', nickname: 'Mochi', team: 'A', delay: 700 },
+    { unitId: 'p2', nickname: 'Tofu', team: 'B', delay: 820 },
   ],
   minimap: [{ x: 600, team: 'A', alive: true }, { x: 1800, team: 'B', alive: false }],
   charging: false,
@@ -82,7 +82,7 @@ describe('Hud', () => {
     expect(hud.el.classList.contains('idle')).toBe(false);
   });
 
-  test('turn order: the current cat first, the rest with their delay gap', () => {
+  test('turn order: the current unit first, the rest with their delay gap', () => {
     const hud = new Hud(root);
     hud.update(state());
     const chips = [...root.querySelectorAll('.hud-order-chip')];
@@ -91,7 +91,7 @@ describe('Hud', () => {
     expect(chips[1]!.classList.contains('team-B')).toBe(true);
   });
 
-  test('minimap places a dot per cat; the fallen are greyed', () => {
+  test('minimap places a dot per unit; the fallen are greyed', () => {
     const hud = new Hud(root);
     hud.update(state());
     const dots = [...root.querySelectorAll<HTMLElement>('.hud-minimap-dot')];

@@ -14,8 +14,8 @@
  */
 import './styles.css';
 import {
-  E2E_MAP, GAME_NAME, Match, SS_MAX, VEHICLE_IDS, VEHICLES, WEAPONS, settleCat, simulateShot,
-  type AckResult, type CatLook, type CatState, type MatchConfig, type MatchShotMessage, type ShotSlot, type TurnInfo,
+  E2E_MAP, GAME_NAME, Match, SS_MAX, VEHICLE_IDS, VEHICLES, WEAPONS, settleUnit, simulateShot,
+  type AckResult, type CatLook, type UnitState, type MatchConfig, type MatchShotMessage, type ShotSlot, type TurnInfo,
   type VehicleId,
 } from '@game/shared';
 import { SoundBoard } from './audio/sfx';
@@ -44,7 +44,7 @@ const MOTIONS: readonly MotionLevel[] = ['full', 'reduced', 'off'];
 const SLOTS: readonly ShotSlot[] = ['s1', 's2', 'ss'];
 
 const SEED = 7;
-const ME = 'cat-0';
+const ME = 'unit-0';
 const TARGET = 'target';
 const SHOOTER_X = 900;
 const TARGET_DISTANCE = 600;
@@ -189,20 +189,20 @@ function makeStage(vehicles: readonly VehicleId[]): Stage {
     mapId: E2E_MAP.id, seed: SEED, mode: 'teamDeathmatch',
     players: [
       ...vehicles.map((vehicle, i) => ({
-        playerId: `cat-${i}`, nickname: VEHICLES[vehicle].name, team: 'A' as const, vehicle, look: LOOKS[i % LOOKS.length]!, items: [],
+        playerId: `unit-${i}`, nickname: VEHICLES[vehicle].name, team: 'A' as const, vehicle, look: LOOKS[i % LOOKS.length]!, items: [],
       })),
       { playerId: TARGET, nickname: 'Target', team: 'B', vehicle: 'box-tank', look: TARGET_LOOK, items: [] },
     ],
   };
   const match = new Match(config, now);
-  // The lab places the cats itself (the battle-scene tests reach in the same way).
-  const cats: CatState[] = match['cats'];
-  cats.forEach((cat, i) => {
-    const target = cat.id === TARGET;
-    cat.x = target ? SHOOTER_X + TARGET_DISTANCE : SHOOTER_X - i * ROW_GAP;
-    cat.facing = target ? -1 : 1;
-    if (target && vehicles.length > 1) cat.hp = cat.maxHp = STRESS_TARGET_HP;
-    settleCat(cat, match.terrain);
+  // The lab places the units itself (the battle-scene tests reach in the same way).
+  const units: UnitState[] = match['units'];
+  units.forEach((unit, i) => {
+    const target = unit.id === TARGET;
+    unit.x = target ? SHOOTER_X + TARGET_DISTANCE : SHOOTER_X - i * ROW_GAP;
+    unit.facing = target ? -1 : 1;
+    if (target && vehicles.length > 1) unit.hp = unit.maxHp = STRESS_TARGET_HP;
+    settleUnit(unit, match.terrain);
   });
   skipTo(match, ME);
   const socket = new LabSocket((event, payload) => serve(event, payload));
@@ -223,11 +223,11 @@ function stageFor(vehicles: readonly VehicleId[]): { stage: Stage; fresh: boolea
   return { stage: makeStage(vehicles), fresh: true };
 }
 
-/** Lets the turns run out until it is `catId`'s; returns the turn reached if it moved on. */
-function skipTo(match: Match, catId: string): TurnInfo | null {
+/** Lets the turns run out until it is `unitId`'s; returns the turn reached if it moved on. */
+function skipTo(match: Match, unitId: string): TurnInfo | null {
   let turn = match.snapshot().turn;
   let moved = false;
-  for (let i = 0; i < 20 && turn && turn.catId !== catId; i++) {
+  for (let i = 0; i < 20 && turn && turn.unitId !== unitId; i++) {
     turn = match.timeout(turn.startsAt)?.next ?? null;
     moved = true;
   }
@@ -235,17 +235,17 @@ function skipTo(match: Match, catId: string): TurnInfo | null {
 }
 
 /** The whole power (0–100) whose first impact lands nearest the target, flown on copies of the match. */
-function aimPower(match: Match, catId: string, slot: ShotSlot): { power: number; miss: number } {
+function aimPower(match: Match, unitId: string, slot: ShotSlot): { power: number; miss: number } {
   const snap = match.snapshot();
   const turn = snap.turn;
-  const shooter = snap.cats.find((c) => c.id === catId);
-  const target = snap.cats.find((c) => c.id === TARGET);
+  const shooter = snap.units.find((c) => c.id === unitId);
+  const target = snap.units.find((c) => c.id === TARGET);
   let best = { power: 50, miss: Infinity };
   if (!turn || !shooter || !target) return best;
   for (let power = 0; power <= 100; power++) {
     const out = simulateShot(
-      { terrain: match.terrain.clone(), cats: structuredClone(snap.cats), wind: turn.wind, suddenDeath: turn.suddenDeath },
-      { shooterId: catId, slot, angle: shooter.angle, power, mods: NO_MODS },
+      { terrain: match.terrain.clone(), units: structuredClone(snap.units), wind: turn.wind, suddenDeath: turn.suddenDeath },
+      { shooterId: unitId, slot, angle: shooter.angle, power, mods: NO_MODS },
     );
     const hit = findImpacts(out.events)[0];
     const miss = hit ? Math.abs(hit.x - target.x) : Infinity;
@@ -293,7 +293,7 @@ function serve(event: string, payload: unknown): AckResult {
       return select(s, ME, (payload as { slot: ShotSlot }).slot);
     case 'match.angle': {
       const r = s.match.setAngle(ME, (payload as { deg: number }).deg, wallNow());
-      if (r.ok) broadcast((scene) => scene.onAngle({ catId: ME, deg: r.value }));
+      if (r.ok) broadcast((scene) => scene.onAngle({ unitId: ME, deg: r.value }));
       return r;
     }
     case 'match.fire':
@@ -308,31 +308,31 @@ function serve(event: string, payload: unknown): AckResult {
 }
 
 /** Picks the slot; the lab always has the Special Shot gauge full. */
-function select(s: Stage, catId: string, slot: ShotSlot): AckResult {
+function select(s: Stage, unitId: string, slot: ShotSlot): AckResult {
   if (slot === 'ss') {
-    const cats: CatState[] = s.match['cats'];
-    const cat = cats.find((c) => c.id === catId);
-    if (cat) cat.ss = SS_MAX;
+    const units: UnitState[] = s.match['units'];
+    const unit = units.find((c) => c.id === unitId);
+    if (unit) unit.ss = SS_MAX;
   }
-  const r = s.match.selectShot(catId, slot, wallNow());
-  if (r.ok) broadcast((scene) => scene.onSelectShot({ catId, slot }));
+  const r = s.match.selectShot(unitId, slot, wallNow());
+  if (r.ok) broadcast((scene) => scene.onSelectShot({ unitId, slot }));
   return r;
 }
 
-/** Fires `catId`'s selected slot, broadcasts the shot, then runs the turns on to `nextId`'s. */
-function fire(s: Stage, catId: string, power: number, nextId: string): AckResult {
+/** Fires `unitId`'s selected slot, broadcasts the shot, then runs the turns on to `nextId`'s. */
+function fire(s: Stage, unitId: string, power: number, nextId: string): AckResult {
   const now = wallNow();
   const before = s.match.snapshot();
-  const r = s.match.fire(catId, power, now);
+  const r = s.match.fire(unitId, power, now);
   if (!r.ok) return r;
   const end = r.value;
   const msg: MatchShotMessage = {
-    catId, slot: before.selectedSlot, angle: before.cats.find((c) => c.id === catId)!.angle, power,
+    unitId, slot: before.selectedSlot, angle: before.units.find((c) => c.id === unitId)!.angle, power,
     events: end.events, durationMs: end.durationMs, next: end.next, serverNow: now,
   };
   const impacts = findImpacts(end.events);
   const launch = end.events.find((e) => e.type === 'projectile');
-  const shown = shownAt(before.cats, catId, impacts, end.durationMs);
+  const shown = shownAt(before.units, unitId, impacts, end.durationMs);
   broadcast((scene) => {
     scene.onShot(msg);
     const info: ShotInfo = {
@@ -351,7 +351,7 @@ function fire(s: Stage, catId: string, power: number, nextId: string): AckResult
   } else {
     const turn = skipTo(s.match, nextId);
     if (turn) broadcast((scene) => scene.onTurn({ ...turn, serverNow: now }));
-    if (s.match.snapshot().turn?.catId !== nextId) s.over = true;
+    if (s.match.snapshot().turn?.unitId !== nextId) s.over = true;
   }
   return { ok: true };
 }
@@ -360,9 +360,9 @@ function fire(s: Stage, catId: string, power: number, nextId: string): AckResult
  * When (real ms after the shot starts) the scene shows presentation time `t`: the shot's own time
  * bends, planned by the scene's planner from the same inputs (the events, the enemies at shot start).
  */
-function shownAt(cats: readonly CatState[], catId: string, impacts: ReturnType<typeof findImpacts>, durationMs: number) {
-  const team = cats.find((c) => c.id === catId)?.team;
-  const warp = new TimeWarp(planBends(impacts, cats.filter((c) => c.alive && c.team !== team)), durationMs);
+function shownAt(units: readonly UnitState[], unitId: string, impacts: ReturnType<typeof findImpacts>, durationMs: number) {
+  const team = units.find((c) => c.id === unitId)?.team;
+  const warp = new TimeWarp(planBends(impacts, units.filter((c) => c.alive && c.team !== team)), durationMs);
   // The first whole ms at which presentation has reached `t` (it never runs backwards).
   return (t: number): number => {
     let lo = 0;
@@ -398,17 +398,17 @@ async function fireSlot(slot: ShotSlot): Promise<ShotInfo> {
 }
 
 /** `aim` may be worked out ahead (the match as it will be at this fire), so the shot goes out at once. */
-function fireAt(s: Stage, catId: string, slot: ShotSlot, nextId: string, aim = aimPower(s.match, catId, slot)): Promise<ShotInfo> {
+function fireAt(s: Stage, unitId: string, slot: ShotSlot, nextId: string, aim = aimPower(s.match, unitId, slot)): Promise<ShotInfo> {
   const shot = nextShot();
-  select(s, catId, slot);
-  const weapon = WEAPONS[VEHICLES[s.match.snapshot().cats.find((c) => c.id === catId)!.vehicle].shots[slot]].name;
+  select(s, unitId, slot);
+  const weapon = WEAPONS[VEHICLES[s.match.snapshot().units.find((c) => c.id === unitId)!.vehicle].shots[slot]].name;
   status = `${weapon}: power ${aim.power}, lands ${Number.isFinite(aim.miss) ? `${Math.round(aim.miss)} units` : 'nowhere'} from the target`;
-  const r = fire(s, catId, aim.power, nextId);
+  const r = fire(s, unitId, aim.power, nextId);
   if (!r.ok) status = `${weapon}: ${r.error}`;
   return shot;
 }
 
-/** "Charge 1 s": my cat charges as with the Space bar, and the power is held where 1 s took it. */
+/** "Charge 1 s": my unit charges as with the Space bar, and the power is held where 1 s took it. */
 async function charge(): Promise<void> {
   const s = await ready([vehicle]);
   const c = controls(s);
@@ -419,7 +419,7 @@ async function charge(): Promise<void> {
   });
 }
 
-/** "Release": my cat fires the selected slot through its controls, at the power that reaches the target. */
+/** "Release": my unit fires the selected slot through its controls, at the power that reaches the target. */
 async function release(): Promise<ShotInfo> {
   const s = await ready([vehicle]);
   const slot = s.match.snapshot().selectedSlot;
@@ -433,12 +433,12 @@ async function release(): Promise<ShotInfo> {
 /** Hairball Storm, Fish Rain and Giant Yarn, each sent when the one before has played out. */
 async function stress(): Promise<void> {
   const s = await ready(STRESS);
-  let aim = aimPower(s.match, 'cat-0', 'ss');
+  let aim = aimPower(s.match, 'unit-0', 'ss');
   for (let i = 0; i < STRESS.length; i++) {
     const last = i + 1 === STRESS.length;
-    const shot = await fireAt(s, `cat-${i}`, 'ss', last ? ME : `cat-${i + 1}`, aim);
+    const shot = await fireAt(s, `unit-${i}`, 'ss', last ? ME : `unit-${i + 1}`, aim);
     // The match is already past this shot (its craters, the next turn's wind): aim the next one now.
-    if (!last) aim = aimPower(s.match, `cat-${i + 1}`, 'ss');
+    if (!last) aim = aimPower(s.match, `unit-${i + 1}`, 'ss');
     await until(shot.start + shot.durationMs);
   }
   status = 'Stress: done';
