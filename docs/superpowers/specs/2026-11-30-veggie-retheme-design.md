@@ -17,7 +17,7 @@ The sketches confirmed that the vegetables are as cute and expressive as the cat
 
 **Goals**
 1. **Four launch characters:** avocado (lead mascot), tomato, corn and mushroom.
-   - The mushroom has a **golden cap with cream spots**, chosen by the owner in sketch round 3: cap `#e8a536`, shade `#bf7418`, a dark caramel lip, a pale-gold rim light, and light gills with darker gill lines (`client/src/veg-sketch-3.ts`).
+   - The mushroom is a **golden chanterelle**: a trumpet or funnel cap with a wavy, upturned rim and forked false gills running down a tapering stem, with no spots and no dome. It uses the same warm gold (`#e8a536` / `#bf7418`). The owner chose this redesign on 2026-12-02, after the art-director flagged the earlier spotted dome as too close to Nintendo's Super Mushroom; the spotted golden cap from sketch round 3 is superseded.
    - Each character supports every expression (idle, focus, shout, hurt, dizzy, blink) and a portrait, and has a fit spec for future outfits (§4.3).
 2. **Kitchen-and-garden arsenal:** every vehicle, weapon and item gets a new name, id and art. **Mechanics and numbers stay identical.**
 3. **Garden ranks:** new tier names, ids and badge art. The rating thresholds are unchanged.
