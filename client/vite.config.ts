@@ -1,11 +1,14 @@
 import { resolve } from 'node:path';
 import { env } from 'node:process';
 import { defineConfig } from 'vite';
+import { htmlHead } from './html-head';
 
 /** The game server the dev proxy forwards to (`GAME_SERVER_URL`, to run beside another dev server). */
 const gameServer = env.GAME_SERVER_URL ?? 'http://localhost:3000';
 
 export default defineConfig(({ mode }) => ({
+  // Each page's <title> and tab icon, filled in before any script runs.
+  plugins: [htmlHead()],
   server: {
     port: 5173,
     proxy: {
