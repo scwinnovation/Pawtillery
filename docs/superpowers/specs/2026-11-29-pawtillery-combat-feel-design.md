@@ -43,7 +43,7 @@ The weapons already *behave* differently: bounce, roll, split, rain, drill and z
 **Anti-goals.** Each of these makes the phase a failure even if the code "works":
 - Players' screens drifting apart, or a client still animating when the next turn starts so that it visibly skips.
 - Visuals that lie about gameplay. A bigger drawn projectile or blast must not suggest a bigger hitbox or damage area than the real one; section 4.3 has the exact rule.
-- Phones dropping frames during busy shots (Hairball Storm, Fish Rain, Giant Yarn).
+- Phones dropping frames during busy shots (Popcorn Storm, Seed Rain, Giant Pea).
 - Motion that makes people uncomfortable with no way to turn it down.
 - Copying any Gunbound asset, mobile, SS effect, UI or sound. Gunbound is only a benchmark for qualities such as readability, spectacle and timing.
 
@@ -139,7 +139,7 @@ The clock is a small pure class with injected time and its own unit tests.
 - **Comic lettering:**
   - Shown on SS impacts and direct hits.
   - A starburst word with 4-unit ink: it pops in over 120 ms (0.4 → 1.25 → 1.0), holds 300 ms, then fades.
-  - Each family has its own original word list, for example "KRAK!", "FWUMP!", "SPLOOSH!", "ZZAP!", "HORK!", "GRRIND!".
+  - Each family has its own original word list, for example "THWOMP!", "BOING!", "SPLAT!", "SIZZLE!", "POP!", "KER-SPROUT!" (the current list is `WORDS` in `client/src/art/fx/lettering.ts`).
   - A line of it sits above the damage number, never over it.
 
 **Trails**
@@ -155,18 +155,21 @@ The clock is a small pure class with injected time and its own unit tests.
 
 ### 4.4 Per-family recipes
 
+The families follow the kitchen-and-garden re-theme (`docs/superpowers/specs/2026-11-30-veggie-retheme-design.md` §4.2). Only the names and the look changed; every effect below is tied to a weapon *behaviour* (explode, bounce, roll, rain, beam, split, drill), so the mechanics are the ones the cat-era table had.
+
 | Family (vehicle) | Trail | Impact | SS payoff |
 |---|---|---|---|
-| Bombs: Cannonball, Twin Balls, **Mega Box** | Smoke puffs and fuse sparks | Classic fire (base recipe) | Cardboard flaps burst out, then a second pulse 180 ms later, **inside the same radius R** (a re-flare of the core with a shock ring, not a new fire blast), leaves a paw-print shock decal |
-| Yarn: Yarn Ball, Tangle Roll, **Giant Yarn** | An unspooling thread that lasts 1.5 s | 3 staggered springy rings and fibre curls | Threads link the bounce points, glow, then snap |
-| Fish: Fishbone, Tuna Can, **Fish Rain** | Teal droplets | A splash crown, bubbles and bone shards; the can lid pops off | A cloud forms at the apex, with a 250 ms shadow on the ground before each fish lands |
-| Laser: Red Dot, Double Dot, **Zap** | An additive glow line | A plasma ring, crackle sparks and a scorch dot | A 400 ms targeting line on the column, then the beam. Its solid core is exactly the real damage column (2 × `halfWidth` = 24 units), with a translucent glow out to 48 units around it. A white flash and sparks follow where it meets the ground (no fire blast, since Zap deals no splash damage), and the shaft glows molten for 2 s |
-| Hairball: Hairball, Mega Hairball, **Hairball Storm** | Drifting fur tufts | A puff that releases tufts falling over 2.5 s | The sky dims 25%, and each sub-ball gets a "hork" sound with pitch variance |
-| Drill: Drill Bit, Deep Drill, **Quake** | Spiral sparks | A dirt geyser 2R high, rocks and ground cracks | Aftershocks at +250 ms and +550 ms (extra shake), and dust falls off terrain edges |
+| Crate (`crate-tank`): Cabbage, Twin Sprouts, **Mega Melon** | Smoke puffs and sparks | Classic fire (base recipe) | Melon rind chunks burst out, then a second pulse 180 ms later, **inside the same radius R** (a re-flare of the core with a shock ring, not a new fire blast), leaves a seed-splat shock decal |
+| Pod (`pod-launcher`): Bouncy Pea, Rolling Onion, **Giant Pea** | An unspooling vine thread that lasts 1.5 s | 3 staggered springy rings and vine curls | Vine threads link the bounce points, glow, then snap |
+| Salad (`salad-slinger`): Carrot Dart, Pickle Jar, **Seed Rain** | Juice droplets | A juice-splash crown, bubbles and leaf shreds; the jar lid pops off | A cloud forms at the apex (where the packet bursts), with a 250 ms shadow on the ground before each seed lands |
+| Chili (`chili-blaster`): Hot Chili, Double Chili, **Chili Beam** | An additive heat-glow line | A heat ring, crackle sparks and a scorch dot | A 400 ms targeting line on the column, then the chili beam. Its solid core is exactly the real damage column (2 × `halfWidth` = 24 units), with a translucent glow out to 48 units around it. A white flash and sparks follow where it meets the ground (no fire blast, since Chili Beam deals no splash damage), and the shaft glows molten for 2 s |
+| Popcorn (`popcorn-mortar`): Popcorn, Mega Popcorn, **Popcorn Storm** | Drifting popped kernels | A buttery puff that releases kernels falling over 2.5 s | The sky dims 25%, and each sub-shell gets a "pop" sound with pitch variance |
+| Root (`root-drill`): Radish Drill, Deep Root, **Groundbreaker** | Spiral sparks | A dirt geyser 2R high, rocks and ground cracks | Aftershocks at +250 ms and +550 ms (extra shake), and dust falls off terrain edges |
 
 **Notes on the table**
 - The bounce, roll and drill events already present (`bounce`, `terrain` column, `strike`) get family-coloured dust and sparks instead of the generic dust.
-- Timings that come after the last server event (aftershocks, molten glow, falling tufts) run on real time after impact. Like any effect, they are cut cleanly if the next turn starts.
+- Timings that come after the last server event (aftershocks, molten glow, falling kernels) run on real time after impact. Like any effect, they are cut cleanly if the next turn starts.
+- Every look stays original (the re-theme's avoid list): no pea-shooting plant heads, no catapult for the Salad Slinger, and no borrowed lettering.
 
 ### 4.5 Firing animation
 
@@ -221,7 +224,7 @@ The pose input grows from `hurt: boolean` to an expression field.
 
 **Hit-stop**
 - `freeze` of 60 ms for S1, 80 ms for S2 and 140 ms for SS, plus 40 ms on a direct hit.
-- Within one shot, a second impact closer than 150 ms after the previous one gets no new freeze (Hairball Storm, Fish Rain).
+- Within one shot, a second impact closer than 150 ms after the previous one gets no new freeze (Popcorn Storm, Seed Rain).
 
 **Slow-motion**
 - When the lead projectile is within 140 units of an enemy unit, and the predicted impact is less than 250 ms of shot time away, the shot plays at 0.6×.
@@ -237,7 +240,7 @@ The pose input grows from `hurt: boolean` to an expression field.
 
 Everything stays synthesised with WebAudio, with no audio files.
 - The fire thump gets a 30 ms high-passed transient in front.
-- The explosion becomes **six family variants**: boom, boing-thud, splash, zap-crack, fluffy-whump and grind-rumble.
+- The explosion becomes **six family variants**: boom, boing-thud, splash, sizzle-crack, popping whump and grind-rumble (crate, pod, salad, chili, popcorn and root).
 - SS gets a 1.2 s low tail around 40 Hz and a brief 4 dB duck.
 - A rising sweep for the cut-in.
 - A quiet charge whine.
@@ -246,7 +249,7 @@ The existing voice cap (`MAX_VOICES`) and the mute toggle still apply.
 
 ### 4.9 Screen shake setting
 
-**Options:** Full, Reduced and Off, stored in `localStorage` as `pawtillery.motion`. The default is Reduced when `prefers-reduced-motion: reduce` matches, and Full otherwise.
+**Options:** Full, Reduced and Off, stored in `localStorage` as `game.motion`. The default is Reduced when `prefers-reduced-motion: reduce` matches, and Full otherwise.
 
 **Effect of each option:**
 The setting changes only visuals, never timing. Hit-stop and slow-motion run the same for everyone (4.2), so screens stay in step.
@@ -293,7 +296,7 @@ The owner's reaction may change the numbers in this document. Those numbers are 
 - Both specs (guest 1v1, ranked 1v1 with a restart) pass with the new timings.
 
 **Performance** (a one-off measured check, not a permanent gate; builder's call, recorded)
-- The FX lab gets a stress button that fires Hairball Storm, Fish Rain and Giant Yarn back to back.
+- The FX lab gets a stress button that fires Popcorn Storm, Seed Rain and Giant Pea back to back.
 - A script runs it under Playwright phone emulation with 4× CPU throttling and reports the frame times for the build before and after this phase.
 - The target is an average under 16.7 ms and a 95th percentile under 25 ms.
 - A miss is fixed with the fallbacks in 4.3 (blending off, fewer particles), or reported to the owner with the numbers.

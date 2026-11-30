@@ -24,7 +24,7 @@
   - The explosion fire core and ring never draw beyond the real `radius`.
   - A projectile's solid outlined body is never drawn with a radius over 12 world units.
   - The SS aura is an unoutlined glow with alpha ≤ 0.35, and trails are translucent.
-  - Zap's beam core is exactly `2 × halfWidth` (24 units), with a glow out to 48 units, and no fire blast.
+  - Chili Beam's beam core is exactly `2 × halfWidth` (24 units), with a glow out to 48 units, and no fire blast.
 - **Lockstep timing:** time-bending (`TimeWarp` bends) is computed only from the shot's events, the slot and the match state at shot start. It never depends on the motion setting, the viewport or the device.
 
 **Performance**
@@ -40,12 +40,12 @@
   - Added per impact: s1 0.30, s2 0.45, ss 0.80; +0.25 on a direct hit; capped at 1.
   - Shake = trauma²; 18 px max, 25 Hz noise, 1.2° roll.
   - Decays 1.5 per second; ×0.7 on phones.
-- Motion setting key `pawtillery.motion`, values `full | reduced | off`. The default is `reduced` under `prefers-reduced-motion: reduce`, otherwise `full`.
+- Motion setting key `game.motion`, values `full | reduced | off`. The default is `reduced` under `prefers-reduced-motion: reduce`, otherwise `full`.
 - Phone means the scene's viewport has `min(viewW, viewH) < 500` CSS px, which is the scene's existing phone notion if one exists. Use one helper, `isPhoneView(w, h)`, everywhere.
 
 **Repo conventions**
 - Strict TypeScript.
-- `client/` imports shared code via `@paw/shared`.
+- `client/` imports shared code via `@game/shared`.
 - Commits end with the line `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - Run the whole unit suite with `npx vitest run` from the repo root.
 
@@ -63,7 +63,7 @@
    - No leftover dim, banner, push-in or held presentation time.
    - Effects already on screen may finish.
    - Test in Task 7 and Task 9.
-4. **Many-impact shots** (Hairball Storm ×8, Fish Rain ×5, Giant Yarn bounces, Double Dot):
+4. **Many-impact shots** (Popcorn Storm ×8, Seed Rain ×5, Giant Pea bounces, Double Chili):
    - Freezes dedupe at 150 ms, trauma caps at 1, and particles cap at 300.
    - At most one lettering pop is live at a time.
    - Test in Task 3 and Task 7.
@@ -97,7 +97,7 @@
 | `client/src/battle/cut-in.ts` | SS banner and dim |
 | `client/src/battle/scene.ts` | wiring: warp, fx, poses, camera, sounds, motion button |
 | `client/src/battle/terrain-layer.ts` | `scorch(x, y, r)` |
-| `client/src/art/cat.ts`, `art/vehicles/rig.ts`, `art/vehicles/index.ts` | expressions and the new pose fields |
+| `client/src/art/characters/`, `art/vehicles/rig.ts`, `art/vehicles/index.ts` | expressions and the new pose fields |
 | `client/src/art/projectiles.ts` | scale, caps, aura, outline boost |
 | `client/src/audio/sfx.ts` | family booms, SS sting, sweep, charge whine, fire transient |
 | `client/fx-lab.html`, `client/src/fx-lab.ts` | FX lab (dev page) |
@@ -585,7 +585,7 @@
 
 **Files:**
 - Create: `client/src/art/fx/trails.ts`
-- Modify: `client/src/art/projectiles.ts:244-284` (`drawProjectile`), `client/src/art/index.ts`, `client/src/battle/scene.ts` (trail buffers per projectile id, drawn before projectiles), `client/src/art/fx/families/index.ts` (`trail` per family)
+- Modify: `client/src/art/projectiles.ts` (`drawProjectile`), `client/src/art/index.ts`, `client/src/battle/scene.ts` (trail buffers per projectile id, drawn before projectiles), `client/src/art/fx/families/index.ts` (`trail` per family)
 - Test: `client/test/fx-trails.test.ts`, `client/test/art.test.ts`
 
 **Interfaces:**
@@ -596,17 +596,17 @@
   drawProjectile(ctx, weapon, x, y, vx, vy, t, look: ProjectileLook): void;   // replaces the old signature; the white speed lines are removed (trails replace them)
   export const TRAIL_MS = 350;
   export class TrailBuffer { push(id: number, x: number, y: number, now: number): void; points(id: number, now: number): ArrayLike<number>; prune(now: number): void } // fixed ring per id, no per-frame allocation
-  export type TrailStyle = 'smoke' | 'thread' | 'droplets' | 'glow' | 'tufts' | 'spiral';
+  export type TrailStyle = 'smoke' | 'vine' | 'juice' | 'glow' | 'kernels' | 'spiral'; // crate, pod, salad, chili, popcorn, root
   export function drawTrail(ctx, style: TrailStyle, pts: ArrayLike<number>, now: number): void; // alpha ≤ 0.6, unoutlined
   // FamilyFx gains: trail: TrailStyle
   ```
-- The yarn "thread" style lives 1.5 s instead of 350 ms: the buffer takes a per-style lifetime.
+- The pod "vine" style lives 1.5 s instead of 350 ms: the buffer takes a per-style lifetime.
 
 - [ ] **Step 1: Write the failing tests:**
   - `solid body radius never exceeds 12`: for every weapon, scale 2 and ss, the largest `arc` radius drawn with an outline (lineWidth > 0) is ≤ 12.
   - `aura alpha ≤ 0.35 and unoutlined`.
   - `outlineBoost thickens lines by 2`.
-  - `trail keeps 350 ms of points` (and 1.5 s for thread).
+  - `trail keeps 350 ms of points` (and 1.5 s for vine).
   - `trail buffer allocation stays flat after warm-up`.
   - `each family maps to its trail style`.
 - [ ] **Step 2:** Run `npx vitest run client/test/fx-trails.test.ts client/test/art.test.ts`. Expected: FAIL.
@@ -614,10 +614,10 @@
 - [ ] **Step 4:** Run `npx vitest run`. Expected: PASS.
 - [ ] **Step 5:** Commit: `feat(client): bigger projectiles with honest caps; per-family trails`.
 
-### Task 12: Family recipes A: bombs, yarn, fish (with SS payoffs)
+### Task 12: Family recipes A: crate, pod, salad (with SS payoffs)
 
 **Files:**
-- Create: `client/src/art/fx/families/box-tank.ts`, `yarn-launcher.ts`, `fishbone-catapult.ts`
+- Create: `client/src/art/fx/families/crate-tank.ts`, `pod-launcher.ts`, `salad-slinger.ts`
 - Modify: `client/src/art/fx/families/index.ts`
 - Test: `client/test/fx-families.test.ts`
 
@@ -625,38 +625,38 @@
 - Consumes: `FamilyFx` (Task 7), `Particles`, `Impact` (`vehicle`, `slot`, `index`). `BattleFx` gains generic primitives the recipes use; each is defined here, not invented per recipe:
   ```ts
   later(atNow: number, fn: (now: number) => void): void; // presentation-time timer, cleared by clearTransient and capped at 32 pending
-  decal(kind: 'paw' | 'crack' | 'molten' | 'shadow', x: number, y: number, r: number, untilNow: number): void;
+  decal(kind: 'splat' | 'crack' | 'molten' | 'shadow', x: number, y: number, r: number, untilNow: number): void;
   ```
 
 **Recipes** (spec §4.4)
-- **box-tank:**
+- **crate-tank:**
   - Base fire blast.
-  - Mega Box: cardboard flaps (6 `shard` particles in box colours) burst out. At +180 ms there is a second pulse *inside R*: a core re-flare to 0.7r, plus a shock ring. It leaves a `paw` decal of radius r × 0.8 for 1.5 s.
-- **yarn-launcher:**
-  - Impact: 3 staggered rings (0, 80, 160 ms) drawn springy (easeOutElastic) out to r, plus 12 `fibre` curls.
-  - Giant Yarn: at shot start, take the bounce and explosion points from the events. Draw glowing threads linking consecutive points as each is reached, and snap all of them (fibre burst) at the last impact.
-- **fishbone-catapult:**
-  - Impact: a splash crown (8 `droplet` particles thrown up within r), 6 `bubble`, 4 bone `shard`.
-  - Tuna Can: plus a lid `shard` that spins up 120 units.
-  - Fish Rain: at shot start, a cloud puff group appears at the apex. Use the highest point of the path, since the split happens there. Each impact gets a `shadow` decal from `t − 250` to `t` (`onShotStart` + `later`).
+  - Mega Melon: melon rind chunks (6 `shard` particles in rind greens) burst out. At +180 ms there is a second pulse *inside R*: a core re-flare to 0.7r, plus a shock ring. It leaves a seed-splat `splat` decal of radius r × 0.8 for 1.5 s.
+- **pod-launcher:**
+  - Impact: 3 staggered rings (0, 80, 160 ms) drawn springy (easeOutElastic) out to r, plus 12 `fibre` vine curls in leaf greens.
+  - Giant Pea: at shot start, take the bounce and explosion points from the events. Draw glowing vine threads linking consecutive points as each is reached, and snap all of them (a `fibre` burst) at the last impact.
+- **salad-slinger:**
+  - Impact: a juice-splash crown (8 `droplet` particles thrown up within r), 6 `bubble`, 4 leaf `shard`s.
+  - Pickle Jar: plus a lid `shard` that spins up 120 units.
+  - Seed Rain: at shot start, a cloud puff group appears at the apex. Use the highest point of the path, since the packet bursts there. Each impact gets a `shadow` decal from `t − 250` to `t` (`onShotStart` + `later`).
 
 - [ ] **Step 1: Write the failing tests:**
-  - `mega box: second pulse at +180 ms stays within r`.
-  - `mega box leaves a paw decal`.
-  - `giant yarn links each bounce point and snaps at the last impact`.
-  - `fish rain schedules one shadow per impact, 250 ms early`.
-  - `each family's impact stays under the particle cap with the hairball-storm-sized list`.
+  - `mega melon: second pulse at +180 ms stays within r`.
+  - `mega melon leaves a splat decal`.
+  - `giant pea links each bounce point and snaps at the last impact`.
+  - `seed rain schedules one shadow per impact, 250 ms early`.
+  - `each family's impact stays under the particle cap with the popcorn-storm-sized list`.
   - `pending later() calls cap at 32 and clear on clearTransient`.
 - [ ] **Step 2:** Run `npx vitest run client/test/fx-families.test.ts`. Expected: FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Run `npx vitest run`. Expected: PASS.
-- [ ] **Step 5:** Commit: `feat(client): bombs, yarn and fish effects and SS payoffs`.
+- [ ] **Step 5:** Commit: `feat(client): crate, pod and salad effects and SS payoffs`.
 
-### Task 13: Family recipes B: laser, hairball, drill (with SS payoffs)
+### Task 13: Family recipes B: chili, popcorn, root (with SS payoffs)
 
 **Files:**
-- Create: `client/src/art/fx/families/laser-pointer.ts`, `hairball-mortar.ts`, `scratch-drill.ts`
-- Modify: `client/src/art/fx/families/index.ts`, `client/src/art/effects.ts` (delete `drawStrike` once it is replaced), `client/src/battle/fx.ts` (`strike` delegates to the laser recipe; sky dim)
+- Create: `client/src/art/fx/families/chili-blaster.ts`, `popcorn-mortar.ts`, `root-drill.ts`
+- Modify: `client/src/art/fx/families/index.ts`, `client/src/art/effects.ts` (delete `drawStrike` once it is replaced), `client/src/battle/fx.ts` (`strike` delegates to the chili recipe; sky dim)
 - Test: `client/test/fx-families.test.ts`
 
 **Interfaces:**
@@ -664,33 +664,33 @@
 - `BattleFx` gains `skyDim(amount: number, untilNow: number)`, drawn in `drawScreen` below the HUD. It is skipped when `MOTION.flash === 0`.
 
 **Recipes**
-- **laser-pointer:**
-  - Impact: a plasma ring out to r, 10 crackle `spark`s (additive), and a small scorch dot.
-  - Zap:
+- **chili-blaster:**
+  - Impact: a heat ring out to r, 10 crackle `spark`s (additive), and a small scorch dot.
+  - Chili Beam:
     - A targeting line (dashed, team colour) on the strike column from `t − 400` to `t`.
-    - Then the beam, with a solid core exactly 24 units wide (`2 × WEAPONS.zap.behavior.halfWidth`) and a glow out to 48 units at alpha ≤ 0.35, for 500 ms.
+    - Then the beam, with a solid core exactly 24 units wide (`2 × WEAPONS['chili-beam'].behavior.halfWidth`) and a glow out to 48 units at alpha ≤ 0.35, for 500 ms.
     - A white flash disc and sparks where it meets the ground, and no fire blast.
     - A `molten` decal along the shaft for 2 s.
-- **hairball-mortar:**
-  - Impact: a soft puff plus 10 `tuft` particles falling over 2.5 s with drag.
-  - Hairball Storm: `skyDim(0.25)` from shot start to the last impact + 400 ms.
-- **scratch-drill:**
+- **popcorn-mortar:**
+  - Impact: a soft buttery puff plus 10 popped kernels (`tuft` particles in cream and butter yellow) falling over 2.5 s with drag.
+  - Popcorn Storm: `skyDim(0.25)` from shot start to the last impact + 400 ms.
+- **root-drill:**
   - Impact: a dirt geyser of 16 `chunk`s rising to 2r, 6 rocks, and a `crack` decal.
-  - Quake: aftershocks at +250 and +550 ms, each with `trauma.add(0.35)` and a dust ring. Edge dust: 8 `puff`s dropping from the nearest terrain edges within 2r.
+  - Groundbreaker: aftershocks at +250 and +550 ms, each with `trauma.add(0.35)` and a dust ring. Edge dust: 8 `puff`s dropping from the nearest terrain edges within 2r.
 
 - [ ] **Step 1: Write the failing tests:**
-  - `zap beam core is exactly 24 wide and glow 48 with alpha ≤ 0.35`.
-  - `zap draws no fire blast`.
-  - `zap targeting line appears 400 ms before the strike`.
+  - `chili beam core is exactly 24 wide and glow 48 with alpha ≤ 0.35`.
+  - `chili beam draws no fire blast`.
+  - `chili beam targeting line appears 400 ms before the strike`.
   - `molten decal lasts 2 s`.
-  - `hairball storm dims the sky by 0.25 until the last impact + 400 ms`.
+  - `popcorn storm dims the sky by 0.25 until the last impact + 400 ms`.
   - `motion off skips the sky dim`.
-  - `quake adds two aftershocks of 0.35 trauma at +250 and +550 ms`.
-  - `the drill geyser rises 2r`.
+  - `groundbreaker adds two aftershocks of 0.35 trauma at +250 and +550 ms`.
+  - `the root geyser rises 2r`.
 - [ ] **Step 2:** Run `npx vitest run client/test/fx-families.test.ts`. Expected: FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Run `npx vitest run`. Expected: PASS.
-- [ ] **Step 5:** Commit: `feat(client): laser, hairball and drill effects and SS payoffs`.
+- [ ] **Step 5:** Commit: `feat(client): chili, popcorn and root effects and SS payoffs`.
 
 ### Task 14: Audio
 
@@ -701,9 +701,9 @@
 **Interfaces:**
 - Produces:
   ```ts
-  export type Sfx = 'fire' | 'explosion' | 'bounce' | 'hit' | 'turn' | 'click' | 'meow' | 'heal' | 'teleport'
-    | 'boom-yarn' | 'boom-fish' | 'boom-laser' | 'boom-hairball' | 'boom-drill' | 'ss-sting' | 'sweep';
-  export const BOOM_FOR: Record<VehicleId, Sfx>; // box-tank → 'explosion'
+  export type Sfx = 'fire' | 'explosion' | 'bounce' | 'hit' | 'turn' | 'click' | 'squish' | 'heal' | 'teleport'
+    | 'boom-pod' | 'boom-salad' | 'boom-chili' | 'boom-popcorn' | 'boom-root' | 'ss-sting' | 'sweep';
+  export const BOOM_FOR: Record<VehicleId, Sfx>; // crate-tank → 'explosion'
   SoundBoard.startLoop(s: 'charge'): () => void;   // quiet rising whine; returns stop; respects mute and MAX_VOICES
   ```
 
@@ -712,16 +712,16 @@
 - **ss-sting:** a 40 Hz sine tail of 1.2 s, plus a 4 dB master duck for 300 ms.
 - **sweep:** a saw from 300 to 1200 Hz over 450 ms.
 - **Explosion variants:**
-  - boom-yarn: a boing-thud.
-  - boom-fish: a filtered-noise splash.
-  - boom-laser: a crack (short square).
-  - boom-hairball: a fluffy low-passed whump.
-  - boom-drill: a grind-rumble (a low saw with tremolo).
+  - boom-pod: a boing-thud.
+  - boom-salad: a filtered-noise splash.
+  - boom-chili: a sizzling crack (short square).
+  - boom-popcorn: a soft low-passed popping whump.
+  - boom-root: a grind-rumble (a low saw with tremolo).
 - **Mapping in the scene:**
   - Explosion → `BOOM_FOR[imp.vehicle]` at intensity `radius / 75`.
-  - Strike → `'boom-laser'`.
+  - Strike → `'boom-chili'`.
   - SS impact → also `'ss-sting'`.
-  - Hairball Storm sub-impacts → pitch variance ±15% through an intensity or detune parameter. The builder picks how, within `play()`'s existing signature, or adds an optional `detune`.
+  - Popcorn Storm sub-impacts → pitch variance ±15% through an intensity or detune parameter. The builder picks how, within `play()`'s existing signature, or adds an optional `detune`.
 
 - [ ] **Step 1: Write the failing tests:**
   - `sfx.test.ts`, using the existing fake AudioContext:
