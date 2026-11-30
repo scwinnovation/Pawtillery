@@ -1126,6 +1126,22 @@ describe('BattleScene', () => {
       for (const c of root) expect([ROOT_DUST.puff, ...SOIL]).toContain(c);
     });
 
+    test('the sky dim is drawn under the name plates and the aim guide', () => {
+      const { scene } = setup();
+      const calls = canvasCalls.at(-1)!;
+      vi.spyOn(BattleFx.prototype, 'drawSkyDim').mockImplementation(() => void calls.push('DIM'));
+      const t0 = performance.now();
+      scene.tick(t0);
+      calls.length = 0;
+      scene.tick(t0 + 16);
+      const dim = calls.indexOf('DIM');
+      expect(dim).toBeGreaterThanOrEqual(0);
+      // The plates (pill, name) and every label come after it.
+      expect(calls.slice(dim)).toContain('roundRect');
+      expect(calls.slice(dim)).toContain('fillText');
+      expect(calls.slice(0, dim)).not.toContain('fillText');
+    });
+
     test('additive blending only while frames take at most 20 ms', () => {
       const { scene } = setup();
       const draw = vi.spyOn(BattleFx.prototype, 'drawWorld');

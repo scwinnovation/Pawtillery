@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { WEAPONS, weaponInfo, type ShotEvent, type VehicleId, type WeaponId } from '@game/shared';
-import { BASE_BLAST } from '../src/art/fx/blast';
+import { BASE_BLAST, DEBRIS_COUNT } from '../src/art/fx/blast';
 import { drawBeam } from '../src/art/fx/beam';
 import { FAMILY_FX } from '../src/art/fx/families';
 import { POD_DUST } from '../src/art/fx/families/pod-launcher';
@@ -107,7 +107,9 @@ describe('family recipes: crate', () => {
     fx.impact(melon, 1000);
     run(fx, 1010, 1180);
     // On the ground under the impact (ground at 420), not where the melon burst.
-    expect(fx.liveDecals()).toEqual([{ kind: 'splat', x: 500, y: 420, r: melon.radius * 0.8, until: 1180 + 1500 }]);
+    expect(fx.liveDecals()).toEqual([
+      { kind: 'splat', x: 500, y: 420, r: melon.radius * 0.8, halfW: melon.radius * 0.8, until: 1180 + 1500 },
+    ]);
     run(fx, 1190, 2680);
     expect(fx.liveDecals()).toHaveLength(0);
     // The crate's S1 is the base recipe: no pulse or decal.
@@ -415,29 +417,42 @@ describe('family recipes: chili', () => {
     fx.strike(600, 300, 380, 0);
     expect(fx.liveColumns()).toEqual([{ kind: 'beam', x: 600, fromY: 300, toY: 380, halfW: HALF, until: 500 }]);
     let cores = 0;
-    let glows = 0;
+    let reached = 0;
     for (let age = 0; age < 500; age += 10) {
       const { ctx, log } = mockContext();
       ctx.globalAlpha = 1;
       drawBeam(ctx, 600, 0, 300, 380, HALF, age);
-      for (const e of log) {
-        if (e.name !== 'fillRect') continue;
+      const rects = log.filter((e) => e.name === 'fillRect').map((e) => {
         const [x0, , w] = e.args as number[];
-        if ((e.alpha as number) > 0.35 + 1e-9) {
-          // Solid: inside the damage column, and the widest solid band is exactly it.
-          expect(x0!).toBeGreaterThanOrEqual(600 - HALF - 1e-9);
-          expect(x0! + w!).toBeLessThanOrEqual(600 + HALF + 1e-9);
-          if (Math.abs(x0! - (600 - HALF)) < 1e-9 && Math.abs(w! - 2 * HALF) < 1e-9) cores++;
-        } else {
-          // Glow: translucent, reaching at most 24 either side (48 across).
-          expect(x0!).toBeGreaterThanOrEqual(600 - 2 * HALF - 1e-9);
-          expect(x0! + w!).toBeLessThanOrEqual(600 + 2 * HALF + 1e-9);
-          if (Math.abs(w! - 4 * HALF) < 1e-9) glows++;
+        return { x0: x0!, x1: x0! + w!, a: e.alpha as number };
+      });
+      for (const r of rects) {
+        // Everything stays within the glow's 48; solid paint only within the damage column, and
+        // the widest solid band is exactly it.
+        expect(r.x0).toBeGreaterThanOrEqual(600 - 2 * HALF - 1e-9);
+        expect(r.x1).toBeLessThanOrEqual(600 + 2 * HALF + 1e-9);
+        if (r.a > 0.35 + 1e-9) {
+          expect(r.x0).toBeGreaterThanOrEqual(600 - HALF - 1e-9);
+          expect(r.x1).toBeLessThanOrEqual(600 + HALF + 1e-9);
+          if (Math.abs(r.x0 - (600 - HALF)) < 1e-9 && Math.abs(r.x1 - (600 + HALF)) < 1e-9) cores++;
         }
       }
+      // Outside the core, every x-band's glow composited (overlaps included) stays ≤ 0.35.
+      let outer = 0;
+      for (let k = 0.125; k < HALF; k += 0.25) {
+        for (const xs of [600 - HALF - k, 600 + HALF + k]) {
+          let clear = 1;
+          for (const r of rects) if (r.x0 <= xs && xs < r.x1) clear *= 1 - r.a;
+          expect(1 - clear, `age ${age}, x ${xs}`).toBeLessThanOrEqual(0.35 + 1e-9);
+          if (k > HALF - 0.5) outer = Math.max(outer, 1 - clear);
+        }
+      }
+      if (outer > 0) reached++;
+      // The ground flash is never wider than the core.
+      for (const ext of arcExtents(log, 600, 300)) expect(ext).toBeLessThanOrEqual(HALF + 1e-9);
     }
     expect(cores).toBeGreaterThan(30);
-    expect(glows).toBeGreaterThan(30);
+    expect(reached).toBeGreaterThan(30); // the glow reaches the full 48
   });
 
   it('chili beam draws no fire blast', () => {
@@ -483,7 +498,9 @@ describe('family recipes: chili', () => {
     const fx = make();
     run(fx, 0, 0);
     fx.strike(600, 300, 380, 0);
-    expect(fx.liveDecals()).toEqual([{ kind: 'molten', x: 600, y: 340, r: 40, until: 2000 }]);
+    // Along the shaft (300–380), exactly the damage column's 24 across.
+    expect(fx.liveDecals()).toEqual([{ kind: 'molten', x: 600, y: 340, r: 40, halfW: HALF, until: 2000 }]);
+    expect(2 * fx.liveDecals()[0]!.halfW).toBe(24);
     run(fx, 10, 1990);
     expect(fx.liveDecals().map((d) => d.kind)).toEqual(['molten']);
     run(fx, 2000, 2000);
@@ -525,7 +542,7 @@ describe('family recipes: popcorn', () => {
     run(fx, 210, 1680);
     expect(fx.skyDimAlpha).toBeCloseTo(0.25, 5);
     const { ctx, log } = mockContext();
-    fx.drawScreen(ctx, 800, 600, { x: 500, y: 400, zoom: 1 }, 1680);
+    fx.drawSkyDim(ctx, 800, 600);
     const dim = log.find((e) => e.name === 'fillRect')!;
     expect(dim.args).toEqual([0, 0, 800, 600]);
     expect(dim.alpha).toBeCloseTo(0.25, 5);
@@ -546,8 +563,17 @@ describe('family recipes: popcorn', () => {
     run(fx, 10, 500);
     expect(fx.skyDimAlpha).toBe(0);
     const { ctx, calls } = mockContext();
+    fx.drawSkyDim(ctx, 800, 600);
     fx.drawScreen(ctx, 800, 600, { x: 500, y: 400, zoom: 1 }, 500);
     expect(calls).not.toContain('fillRect');
+  });
+
+  it('the sky dim starts at the shot start even before the first frame (reconnect)', () => {
+    const fx = make();
+    // No update yet: the world clock is unknown.
+    FAMILY_FX['popcorn-mortar'].onShotStart!(fx, [hit('popcorn-storm', { t: 1000 })], 0, []);
+    fx.update(200, 16, ground);
+    expect(fx.skyDimAlpha).toBeCloseTo(0.25, 5);
   });
 
   it('a new shot clears the sky dim', () => {
@@ -566,6 +592,16 @@ describe('family recipes: popcorn', () => {
     fx.impact(hit('popcorn'), 0);
     const kernels = spawn.mock.calls.map(([s]) => s).filter((s) => s.kind === 'tuft');
     expect(kernels).toHaveLength(10);
+    // Popcorn and Mega Popcorn keep their slot's debris; only the storm's sub-shells throw less.
+    const debris = (weapon: WeaponId): number => {
+      const f = make();
+      const sp = vi.spyOn(f.particles, 'spawn');
+      f.impact(hit(weapon), 0);
+      return sp.mock.calls.filter(([c]) => c.kind === 'chunk').length;
+    };
+    expect(debris('popcorn')).toBe(DEBRIS_COUNT.s1);
+    expect(debris('mega-popcorn')).toBe(DEBRIS_COUNT.s2);
+    expect(debris('popcorn-storm')).toBe(DEBRIS_COUNT.s1);
     for (const k of kernels) {
       expect(k.lifeMs).toBe(2500);
       expect(k.drag).toBeGreaterThan(0);
@@ -633,7 +669,10 @@ describe('family recipes: root', () => {
   });
 
   it('a drill bursting underground erupts its geyser from the surface above', () => {
-    const fx = make();
+    // Solid ground from 420 down.
+    const fx = new BattleFx({
+      motion: () => MOTION.full, phone: () => false, terrainColors: ['#b88a5a'], rand: () => 0, solid: (_x, y) => y >= 420,
+    });
     run(fx, 0, 0);
     const spawn = vi.spyOn(fx.particles, 'spawn');
     fx.impact(hit('radish-drill', { y: 460 }), 0); // 40 below the surface (420)
@@ -643,11 +682,34 @@ describe('family recipes: root', () => {
     for (const s of geyser) expect(s.y).toBe(420);
   });
 
+  it('an overhang above a buried impact: the geyser and aftershock dust still come from its own ground', () => {
+    // Ground from 420 down, and a ledge (390–400) hanging within 2r above the impact at 460.
+    const solid = (_x: number, y: number): boolean => y >= 420 || (y >= 390 && y < 400);
+    const below = (_x: number, y: number): number | null => (y <= 390 ? 390 : y <= 420 ? 420 : null);
+    const fx = new BattleFx({ motion: () => MOTION.full, phone: () => false, terrainColors: ['#b88a5a'], rand: () => 0, solid });
+    fx.update(0, 10, below);
+    const spawn = vi.spyOn(fx.particles, 'spawn');
+    fx.impact(hit('radish-drill', { y: 460 }), 0);
+    const soil = new Set<string>(SOIL);
+    const geyser = spawn.mock.calls.map(([s]) => s).filter((s) => s.kind === 'chunk' && soil.has(s.color));
+    expect(geyser).toHaveLength(16);
+    for (const s of geyser) expect(s.y).toBe(420);
+    // Groundbreaker's dust ring rolls along the ground over the impact, not on the ledge.
+    const gb = new BattleFx({ motion: () => MOTION.full, phone: () => false, terrainColors: ['#b88a5a'], rand: () => 0, solid });
+    gb.update(0, 10, below);
+    gb.impact(hit('groundbreaker', { y: 460 }), 0);
+    const ring = vi.spyOn(gb.particles, 'spawn');
+    gb.update(250, 250, below);
+    const puffs = ring.mock.calls.map(([s]) => s).filter((s) => s.kind === 'puff' && s.vy < 0);
+    expect(puffs).toHaveLength(6);
+    for (const s of puffs) expect(s.y).toBe(420 - 4);
+  });
+
   it('groundbreaker shakes dust off the nearest terrain edges within 2r', () => {
     // Flat ground at 420 with a cliff dropping to 520 at x = 600 (100 right of the impact).
     const cliff = (x: number): number => (x < 600 ? 420 : 520);
     const fx = make();
-    for (let t = 0; t <= 0; t += 10) fx.update(t, 10, cliff);
+    fx.update(0, 10, cliff);
     fx.impact(hit('groundbreaker'), 0);
     const spawn = vi.spyOn(fx.particles, 'spawn');
     for (let t = 10; t <= 600; t += 10) fx.update(t, 10, cliff);

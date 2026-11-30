@@ -62,6 +62,10 @@ const MAX_MUZZLES = 4;
 const MAX_PULSES = 32;
 const MAX_LINKS = 8;
 const MAX_DECALS = 16;
+/** The targeting line's colour when the shooter's team is unknown. */
+export const DEFAULT_SHOT_COLOR = '#ffffff';
+/** `solidTop` walks up at most this far. */
+const MAX_DIG = 2000;
 /** Pending `later` timers; more are dropped. */
 export const MAX_LATER = 32;
 /**
@@ -159,6 +163,8 @@ export interface BattleFxOptions {
   phone: () => boolean;
   /** The map's terrain colours, for debris. */
   terrainColors: readonly string[];
+  /** Whether the terrain is solid at (x, y), as it stands now (default: never). */
+  solid?: (x: number, y: number) => boolean;
   rand?: () => number;
 }
 
@@ -170,10 +176,11 @@ export class BattleFx {
   /** Asked to scorch the terrain around a crater (x, y, crater radius). */
   onScorch: (x: number, y: number, r: number) => void = () => {};
   /** The shooter's team colour, set by the scene for each shot (the Chili Beam's targeting line). */
-  shotColor = '#ffffff';
+  shotColor = DEFAULT_SHOT_COLOR;
 
   private readonly motion: () => MotionLook;
   private readonly phone: () => boolean;
+  private readonly solid: (x: number, y: number) => boolean;
   /** The world clock as of the last `update` (NaN before the first). */
   private world = Number.NaN;
   /** The real clock: the sum of `update`'s `dtMs`. */
@@ -203,6 +210,7 @@ export class BattleFx {
     this.motion = opts.motion;
     this.phone = opts.phone;
     this.terrainColors = opts.terrainColors;
+    this.solid = opts.solid ?? (() => false);
     this.rand = opts.rand ?? Math.random;
   }
 
@@ -248,7 +256,8 @@ export class BattleFx {
     const d = this.dim;
     const now = this.world;
     if (this.motion().flash === 0 || !(d.amount > 0) || !(now < d.until + DIM_OUT_MS)) return 0;
-    const fadeIn = Math.min(1, Math.max(0, (now - d.from) / DIM_IN_MS));
+    // A start unknown (laid before the first frame) counts as long past: fully in.
+    const fadeIn = Number.isFinite(d.from) ? Math.min(1, Math.max(0, (now - d.from) / DIM_IN_MS)) : 1;
     const fadeOut = now > d.until ? 1 - (now - d.until) / DIM_OUT_MS : 1;
     return d.amount * fadeIn * fadeOut;
   }
@@ -291,13 +300,25 @@ export class BattleFx {
   }
 
   /**
-   * The whole view darkened by `amount` (0–1) from now until world time `untilNow`, fading in and
-   * out. Drawn under the numbers and lettering; none when the motion setting is off.
+   * The whole view darkened by `amount` (0–1) from world time `fromNow` (default: now) until
+   * `untilNow`, fading in and out. Drawn by `drawSkyDim`, under the name plates, aim guide, numbers
+   * and lettering; none when the motion setting is off.
    */
-  skyDim(amount: number, untilNow: number): void {
+  skyDim(amount: number, untilNow: number, fromNow = this.world): void {
     this.dim.amount = amount;
-    this.dim.from = this.world;
+    this.dim.from = fromNow;
     this.dim.until = untilNow;
+  }
+
+  /** The sky dim over the whole `w`×`h` view (screen space), if any: drawn before the screen's labels. */
+  drawSkyDim(ctx: Ctx, w: number, h: number): void {
+    const dim = this.skyDimAlpha;
+    if (!(dim > 0)) return;
+    ctx.save();
+    ctx.globalAlpha = dim;
+    ctx.fillStyle = DIM_COLOR;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
   }
 
   /**
@@ -323,6 +344,18 @@ export class BattleFx {
   /** The surface at x below height y (null over a gap), as the last `update` saw it. */
   groundBelow(x: number, y: number): number | null {
     return this.ground(x, y);
+  }
+
+  /**
+   * The top of the solid ground (x, y) is buried in, walking up from y (at most MAX_DIG units);
+   * null when (x, y) is open. Unlike `groundBelow` from above, a ledge or overhang higher up is
+   * never mistaken for it.
+   */
+  solidTop(x: number, y: number): number | null {
+    if (!this.solid(x, y)) return null;
+    let top = Math.floor(y);
+    for (let i = 0; i < MAX_DIG && this.solid(x, top - 1); i++) top--;
+    return top;
   }
 
   /** Timers waiting to fire. */
@@ -498,19 +531,12 @@ export class BattleFx {
   }
 
   /**
-   * Screen pass (CSS px, `cam` as rendered): the sky dim under everything, damage numbers, the
-   * lettering above them, the screen flash. The numbers, lettering and flash run on the real clock
-   * kept by `update`, the dim on the world clock as of `update`, so `_now` is not read.
+   * Screen pass (CSS px, `cam` as rendered): damage numbers, the lettering above them, the screen
+   * flash. These run on the real clock kept by `update`, so `_now` (the world clock) is not read.
+   * (The sky dim is drawn earlier, by `drawSkyDim`.)
    */
   drawScreen(ctx: Ctx, w: number, h: number, cam: Camera, _now: number): void {
-    const dim = this.skyDimAlpha;
     ctx.save();
-    if (dim > 0) {
-      ctx.globalAlpha = dim;
-      ctx.fillStyle = DIM_COLOR;
-      ctx.fillRect(0, 0, w, h);
-      ctx.globalAlpha = 1;
-    }
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
@@ -574,8 +600,8 @@ export class BattleFx {
     return this.links.filter((l) => l.live).map(({ x1, y1, x2, y2, reach, until }) => ({ x1, y1, x2, y2, reach, until }));
   }
   /** @internal */
-  liveDecals(): { kind: DecalKind; x: number; y: number; r: number; until: number }[] {
-    return this.decals.filter((d) => d.live).map(({ kind, x, y, r, until }) => ({ kind, x, y, r, until }));
+  liveDecals(): { kind: DecalKind; x: number; y: number; r: number; halfW: number; until: number }[] {
+    return this.decals.filter((d) => d.live).map(({ kind, x, y, r, halfW, until }) => ({ kind, x, y, r, halfW, until }));
   }
   /** @internal: the columns showing now (a targeting line waiting for its start is not). */
   liveColumns(): { kind: ColumnKind; x: number; fromY: number; toY: number; halfW: number; until: number }[] {

@@ -47,9 +47,8 @@ export const ROOT_FX: FamilyFx = {
     const rand = fx.rand;
     const p = fx.particles;
     // The geyser: clods thrown nearly straight up, the tallest to exactly 2r (v² = 2gh, no drag).
-    // A drill bursts underground: its geyser erupts from the surface above.
-    const surface = fx.groundBelow(x, y - GEYSER_RISE * r);
-    const from = surface !== null && surface < y ? surface : y;
+    // A drill bursts underground: its geyser erupts from the top of the ground it is buried in.
+    const from = fx.solidTop(x, y) ?? y;
     for (let i = 0; i < GEYSER; i++) {
       const h = GEYSER_RISE * r * (1 - (0.45 * (i + 0.5 * rand())) / GEYSER);
       const vy = -Math.sqrt(2 * GEYSER_GRAVITY * h);
@@ -88,7 +87,9 @@ export const ROOT_FX: FamilyFx = {
 function aftershock(fx: BattleFx, x: number, y: number, r: number, edgeDust: boolean): void {
   fx.trauma.add(AFTERSHOCK_TRAUMA);
   const rand = fx.rand;
-  const ground = fx.groundBelow(x, y - r) ?? y;
+  // The ground over the impact: the top of the ground it is buried in, or (the crater dug) the
+  // crater floor below it.
+  const ground = fx.solidTop(x, y) ?? fx.groundBelow(x, y) ?? y;
   for (let i = 0; i < RING_PUFFS; i++) {
     const side = i % 2 ? 1 : -1;
     fx.particles.spawn({

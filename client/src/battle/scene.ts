@@ -40,7 +40,7 @@ import { ServerClock, secondsLeft } from './clock';
 import { BattleControls, type AimState } from './controls';
 import { CUT_IN_MS, CutIn, introCharge, type CutInSpot } from './cut-in';
 import { DirectDrag, type AimScreen, type DragFeedback, type DragReadout } from './drag';
-import { BattleFx, LATE_MS, hitReaction, type HitReaction } from './fx';
+import { BattleFx, DEFAULT_SHOT_COLOR, LATE_MS, hitReaction, type HitReaction } from './fx';
 import { Hud, type HudState } from './hud';
 import { bendsAfter, drillEntries, findImpacts, planBends, type Impact } from './impact-plan';
 import { installKeyboard } from './input-keyboard';
@@ -340,6 +340,7 @@ export class BattleScene implements DragFeedback {
       motion: () => MOTION[this.motion],
       phone: () => isPhoneView(this.viewW, this.viewH),
       terrainColors: [ground.dirt, ground.dirtShade, ground.grass],
+      solid: (x, y) => this.mirror.terrain.isSolid(x, y),
     });
     this.fx.onScorch = (x, y, r) => this.terrain.scorch(x, y, r);
 
@@ -446,7 +447,7 @@ export class BattleScene implements DragFeedback {
     const elapsed = Math.max(0, this.clock.now() - msg.serverNow);
     const ahead = bendsAfter(bends, elapsed);
     const launch = msg.events.find((e) => e.type === 'projectile');
-    if (team) this.fx.shotColor = this.teamColor[team];
+    this.fx.shotColor = team ? this.teamColor[team] : DEFAULT_SHOT_COLOR;
     this.shot = {
       pb: new Playback(msg.events, msg.durationMs), start: now - elapsed, warp: new TimeWarp(ahead, msg.durationMs), impacts, events: msg.events,
       vehicle: launch?.type === 'projectile' ? weaponInfo(launch.weapon).vehicle : null, drillEntries: drillEntries(msg.events),
@@ -1226,7 +1227,7 @@ export class BattleScene implements DragFeedback {
     }
     this.fx.drawWorld(g, view, this.lastFrameMs <= ADDITIVE_MAX_MS);
 
-    // Screen space: the slow-motion warmth, name plates, numbers, lettering, flash, markers.
+    // Screen space: the slow-motion warmth, the sky dim, name plates, numbers, lettering, flash, markers.
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (this.warm > 0.001) {
       g.globalAlpha = WARM_ALPHA * this.warm;
@@ -1234,6 +1235,7 @@ export class BattleScene implements DragFeedback {
       g.fillRect(0, 0, w, hgt);
       g.globalAlpha = 1;
     }
+    this.fx.drawSkyDim(g, w, hgt);
     this.drawAim(g, rc);
     this.drawPlates(g, wnow, rc);
     this.fx.drawScreen(g, w, hgt, rc, wnow);

@@ -31,8 +31,8 @@ export const POPCORN_FX: FamilyFx = {
     const { x, y, radius: r } = imp;
     const rand = fx.rand;
     const p = fx.particles;
-    // Each sub-shell is a small shell: an S1's worth of dirt, so a whole storm fits the particle cap.
-    spawnDebris(p, x, y, 's1', fx.terrainColors, rand);
+    // A storm's eight sub-shells throw an S1's worth of dirt each, so a whole storm fits the particle cap.
+    spawnDebris(p, x, y, imp.weapon === 'popcorn-storm' ? 's1' : imp.slot, fx.terrainColors, rand);
     // Sized in steps of 8, so the sprite cache stays warm.
     const size = Math.max(8, Math.round((r * PUFF_SIZE) / 8) * 8);
     for (let i = 0; i < PUFFS; i++) {
@@ -56,7 +56,7 @@ export const POPCORN_FX: FamilyFx = {
   onShotStart(fx, impacts, start) {
     let lastT = -Infinity;
     for (const s of impacts) if (s.weapon === 'popcorn-storm') lastT = Math.max(lastT, s.t);
-    if (lastT > -Infinity) fx.skyDim(STORM_DIM, start + lastT + STORM_TAIL_MS);
+    if (lastT > -Infinity) fx.skyDim(STORM_DIM, start + lastT + STORM_TAIL_MS, start);
   },
   dust(fx, x, y) {
     spawnDust(fx, x, y, POPCORN_DUST);
