@@ -82,6 +82,32 @@ describe('Playback', () => {
     expect(pb.at(100).focus).toBeNull();
   });
 
+  test('child flag', () => {
+    // A Seed Rain packet: up, a straight-down sample just past its apex (dx 0, dy ≥ 0), then the burst.
+    const packet: ShotEvent = { t: 0, type: 'projectile', id: 0, weapon: 'seed-rain', path: [[0, 0], [10, -10], [20, -14], [20, -14], [20, -13]] };
+    const seeds: ShotEvent[] = [0, 1, 2, 3, 4].map((i) => ({
+      t: 4 * STEP, type: 'projectile', id: i + 1, weapon: 'seed-rain', parent: 0,
+      path: [[-30 + 25 * i, -13], [-30 + 25 * i, -5], [-30 + 25 * i, 10]],
+    }));
+    const pb = new Playback([packet, ...seeds], 10 * STEP);
+    let sawDown = false;
+    for (let ms = 0; ms <= 4 * STEP; ms += 0.5) {
+      const ps = pb.at(ms).projectiles;
+      const p = ps.find((q) => q.id === 0)!;
+      expect(p.child, `${ms}`).toBe(false);
+      if (p.vx === 0 && p.vy >= 0) sawDown = true;
+      for (const q of ps) if (q.id !== 0) expect(q.child).toBe(true);
+    }
+    expect(sawDown).toBe(true);
+    const rain = pb.at(5 * STEP).projectiles;
+    expect(rain).toHaveLength(5);
+    expect(rain.every((q) => q.child)).toBe(true);
+    // Back to the packet alone: the reused pool entry takes the packet's flag, not a seed's.
+    const back = pb.at(STEP).projectiles;
+    expect(back).toHaveLength(1);
+    expect(back[0]).toMatchObject({ id: 0, child: false });
+  });
+
   test('done once the duration has passed', () => {
     const pb = new Playback([], 900);
     expect(pb.done(899)).toBe(false);

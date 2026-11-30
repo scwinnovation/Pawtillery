@@ -1,15 +1,21 @@
 /**
  * Dev-only gallery for the art kit (client/art.html). Shows every vehicle with every character (also at
  * phone scale), the characters close up (every expression, the reference outfit, every vehicle, phone
- * scale and portraits), the projectiles (also at phone scale), blast and lettering frames, the three backgrounds and the rank badges.
+ * scale and portraits), the projectiles in flight with their trails (also at phone scale), blast and lettering frames, the three backgrounds and the rank badges.
  * `?debug` overlays hitboxes, barrel tips and hat fits; `?t=<seconds>` freezes time.
  */
 import {
   CHARACTER_NAMES, CHARACTERS, GAME_NAME, RANK_TIERS, UNIT_COLLISION_HEIGHT, VEHICLE_IDS, VEHICLES,
-  WEAPON_IDS, WEAPONS, barrelTip,
-  type CharacterId, type Look, type MapTheme, type RankBadge, type VehicleId,
+  WEAPON_IDS, WEAPONS, barrelTip, weaponInfo,
+  type CharacterId, type Look, type MapTheme, type RankBadge, type Vec2, type VehicleId, type WeaponId,
 } from '@game/shared';
-import { art, isBlinking, rankBadgeLabel, UNIT_VISUAL_TOP, type UnitPose } from './art';
+import {
+  art, isBlinking, PHONE_OUTLINE_BOOST, rankBadgeLabel, SHOT_SCALE, SS_SHOT_SCALE, UNIT_VISUAL_TOP,
+  type ProjectileLook, type UnitPose,
+} from './art';
+import { FAMILY_FX } from './art/fx/families';
+import { TRAIL_LIFE, TRAIL_STYLES, TrailBuffer, drawTrail, type TrailStyle } from './art/fx/trails';
+import { MAX_BODY_R, projectileScale } from './art/projectiles';
 import { CHARACTER_ART, drawCharacterPortrait } from './art/characters';
 import { BEANIE_GREEN, BEANIE_RED, FIT, drawReferenceOutfit, hatOutline } from './art/characters/fit';
 import { drawRiderUnit, type Rider } from './art/vehicles';
@@ -453,48 +459,110 @@ const THEMES: MapTheme[] = ['sunny', 'kitchen', 'garden'];
 /** WEAPON_IDS run three per vehicle, in VEHICLE_IDS order: column = vehicle, row = slot (S1, S2, SS). */
 const SHOT_COLS = VEHICLE_IDS.length;
 const SHOT_ROWS = 3;
-/** Seed Rain bursts into seeds that fall straight down (no sideways speed); each grid shows one beside the packet. */
-function drawShotGrid(ctx: CanvasRenderingContext2D, t: number, colW: number, rowH: number, zoom: number, labels: boolean): void {
+/** The gallery's flight: across at FLY_SPEED units/s, weaving FLY_WEAVE units up and down. */
+const FLY_SPEED = 260;
+const FLY_WEAVE = 10;
+const FLY_HZ = 0.5;
+type Flight = (s: number, out: Vec2) => Vec2;
+/** Level flight that weaves gently, so the trail curves and the shot turns. */
+const level: Flight = (s, out) => {
+  out.x = FLY_SPEED * s;
+  out.y = FLY_WEAVE * Math.sin(s * FLY_HZ * Math.PI * 2);
+  return out;
+};
+/** Straight down: a Seed Rain seed. */
+const falling: Flight = (s, out) => {
+  out.x = 0;
+  out.y = FLY_SPEED * 0.7 * s;
+  return out;
+};
+const trailBuffers = Object.fromEntries(TRAIL_STYLES.map((st) => [st, new TrailBuffer(TRAIL_LIFE[st])])) as Record<TrailStyle, TrailBuffer>;
+const here = { x: 0, y: 0 };
+const then = { x: 0, y: 0 };
+
+/**
+ * One shot at the origin `t` seconds into `flight`, as a match draws it: its family's trail (rebuilt
+ * from the flight's last moments, 16 ms apart), then the shot at the match look.
+ */
+function shotInFlight(ctx: CanvasRenderingContext2D, weapon: WeaponId, t: number, flight: Flight, look: ProjectileLook, child: boolean): void {
+  const style = FAMILY_FX[weaponInfo(weapon).vehicle].trail;
+  const buf = trailBuffers[style];
+  const now = t * 1000;
+  flight(t, here);
+  buf.clear();
+  for (let ms = TRAIL_LIFE[style] + 32; ms >= 0; ms -= 16) {
+    flight(t - ms / 1000, then);
+    buf.push(0, then.x - here.x, then.y - here.y, now - ms);
+  }
+  drawTrail(ctx, style, buf.points(0, now), now);
+  flight(t + 0.01, then);
+  art.drawProjectile(ctx, weapon, 0, 0, then.x - here.x, then.y - here.y, t, look, child);
+}
+
+/**
+ * Every weapon in flight as a match draws it: 1.6× (SS 2×, with its aura), capped so the solid body
+ * stays inside MAX_BODY_R (`guide` dashes that circle), with its family's trail. Seed Rain shows its
+ * packet and one falling seed.
+ */
+function drawShotGrid(
+  ctx: CanvasRenderingContext2D, t: number, colW: number, rowH: number, zoom: number, outlineBoost: number, guide: boolean,
+): void {
   WEAPON_IDS.forEach((weapon, i) => {
-    const x = colW * Math.floor(i / SHOT_ROWS) + colW / 2;
-    const y = rowH * (i % SHOT_ROWS) + rowH * (labels ? 0.4 : 0.5);
+    const col = Math.floor(i / SHOT_ROWS);
+    const row = i % SHOT_ROWS;
+    const ss = row === 2;
+    const look: ProjectileLook = { scale: ss ? SS_SHOT_SCALE : SHOT_SCALE, ss, outlineBoost };
+    const x = colW * col + colW * 0.62;
+    const y = rowH * row + rowH * (guide ? 0.4 : 0.5);
     const seedRain = weapon === 'seed-rain';
-    const dx = seedRain ? -colW * 0.16 : 0;
     ctx.save();
-    ctx.translate(x + dx, y);
+    ctx.beginPath();
+    ctx.rect(colW * col, rowH * row, colW, rowH);
+    ctx.clip();
+    ctx.translate(seedRain ? x - colW * 0.16 : x, y);
     ctx.scale(zoom, zoom);
-    art.drawProjectile(ctx, weapon, 0, 0, 300, -120, t);
-    if (seedRain) art.drawProjectile(ctx, weapon, (colW * 0.36) / zoom, 0, 0, 160, t);
+    shotInFlight(ctx, weapon, t, level, look, false);
+    if (guide) radiusGuide(ctx, 0, 0, MAX_BODY_R);
+    if (seedRain) {
+      ctx.translate((colW * 0.34) / zoom, -rowH * 0.1 / zoom);
+      shotInFlight(ctx, weapon, t, falling, look, true);
+      if (guide) radiusGuide(ctx, 0, 0, MAX_BODY_R);
+    }
     ctx.restore();
-    if (labels) label(ctx, seedRain ? 'Seed Rain + seed' : WEAPONS[weapon].name, x, y + 44);
+    if (guide) {
+      const scale = projectileScale(weapon, look, false).toFixed(2);
+      label(ctx, seedRain ? `Seed Rain + seed ${scale}×` : `${WEAPONS[weapon].name} ${scale}×`, colW * col + colW / 2, y + 48);
+    }
   });
 }
 
+const SHOT_DESK_W = 1320;
+const SHOT_DESK_ROW = 130;
 addPanels([{
-  title: 'Projectiles',
-  note: 'Every weapon in flight (2.5×), heading up-right; one vehicle per column (S1, S2, SS down). Seed Rain shows its packet and one falling seed.',
-  w: 1320,
-  h: 330,
+  title: 'Projectiles in flight',
+  note: 'As a match draws them (zoom 2): 1.6×, SS 2× with its glow, capped so the solid body stays inside the dashed 12-unit circle (the label is the drawn scale). Each family leaves its own trail: smoke, vine, juice, heat, popcorn bits, root spiral. One vehicle per column (S1, S2, SS down); Seed Rain shows its packet and a falling seed.',
+  w: SHOT_DESK_W,
+  h: SHOT_DESK_ROW * SHOT_ROWS,
   draw(ctx, t) {
-    const sky = ctx.createLinearGradient(0, 0, 0, 330);
+    const sky = ctx.createLinearGradient(0, 0, 0, SHOT_DESK_ROW * SHOT_ROWS);
     sky.addColorStop(0, '#2b6fd6');
     sky.addColorStop(1, '#a8dcff');
     ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, 1320, 330);
-    drawShotGrid(ctx, t, 1320 / SHOT_COLS, 110, 2.5, true);
+    ctx.fillRect(0, 0, SHOT_DESK_W, SHOT_DESK_ROW * SHOT_ROWS);
+    drawShotGrid(ctx, t, SHOT_DESK_W / SHOT_COLS, SHOT_DESK_ROW, 2, 0, true);
   },
 }]);
 
-const SHOT_PHONE_COL = 64;
-const SHOT_PHONE_ROW = 40;
+const SHOT_PHONE_COL = 96;
+const SHOT_PHONE_ROW = 56;
 addPanels(THEMES.map((theme) => ({
   title: `Projectiles at phone scale: ${theme}`,
-  note: 'Zoom 0.55, as in a phone match, over the map sky; same grid.',
+  note: 'Zoom 0.55, as in a phone match, over the map sky; outlines 2 units thicker; same grid.',
   w: SHOT_PHONE_COL * SHOT_COLS,
   h: SHOT_PHONE_ROW * SHOT_ROWS,
   draw(ctx: CanvasRenderingContext2D, t: number) {
     art.drawBackground(ctx, theme, { x: 400, y: 0, zoom: 1 }, SHOT_PHONE_COL * SHOT_COLS, SHOT_PHONE_ROW * SHOT_ROWS, t);
-    drawShotGrid(ctx, t, SHOT_PHONE_COL, SHOT_PHONE_ROW, PHONE_ZOOM, false);
+    drawShotGrid(ctx, t, SHOT_PHONE_COL, SHOT_PHONE_ROW, PHONE_ZOOM, PHONE_OUTLINE_BOOST, false);
   },
 })));
 

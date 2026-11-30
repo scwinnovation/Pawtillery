@@ -8,12 +8,13 @@ import { drawLettering } from './fx/lettering';
 import { drawCharacterPortrait } from './characters';
 import type { Expression } from './characters/face';
 import { drawUnit, type UnitPose } from './vehicles';
-import { drawProjectile } from './projectiles';
+import { drawProjectile, type ProjectileLook } from './projectiles';
 import { drawStrike } from './effects';
 import { drawBackground, terrainStyle, type Cam, type TerrainStyle } from './background';
 import { drawRankBadge } from './rank';
 
 export { UNIT_VISUAL_TOP, type UnitPose } from './vehicles';
+export { PHONE_OUTLINE_BOOST, SHOT_SCALE, SS_SHOT_SCALE, type ProjectileLook } from './projectiles';
 export type { Cam, TerrainStyle } from './background';
 export { OUTLINE } from './palette';
 export { isBlinking } from './characters/face';
@@ -32,8 +33,14 @@ export interface ArtKit {
    * The drawing reaches `UNIT_VISUAL_TOP` above the feet.
    */
   drawUnit(ctx: Ctx, vehicle: VehicleId, look: Look, pose: UnitPose): void;
-  /** `t` is seconds since launch (spin, flicker); `vx, vy` orient the shot and its speed lines. */
-  drawProjectile(ctx: Ctx, weapon: WeaponId, x: number, y: number, vx: number, vy: number, t: number): void;
+  /**
+   * `t` is seconds since launch (spin, flicker); `vx, vy` orient the shot. Drawn at `look.scale`, capped
+   * so the solid body reaches at most 12 units; a Special Shot (`look.ss`) glows. `child`: split from
+   * another projectile (Seed Rain's seed).
+   */
+  drawProjectile(
+    ctx: Ctx, weapon: WeaponId, x: number, y: number, vx: number, vy: number, t: number, look: ProjectileLook, child: boolean,
+  ): void;
   /**
    * The layered blast at (x, y) for blast radius `radius` (world units), `ageMs` into its 900 ms
    * life (nothing after). The fire core and ring stay within `radius`; the shockwave line and the

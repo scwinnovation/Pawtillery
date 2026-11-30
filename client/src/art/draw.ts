@@ -24,19 +24,15 @@ export interface Bounds { x0: number; y0: number; x1: number; y1: number }
 /** Numbers each command takes; arcs are not supported. */
 const PATH_ARITY: Record<string, number> = { M: 2, L: 2, H: 1, V: 1, C: 6, Q: 4, Z: 0 };
 
+type SegmentKind = 'M' | 'L' | 'C' | 'Q';
+
 /**
- * The box around every point of SVG path data `d`, control points included, so it bounds the drawn
- * curve (ink not included). Handles M L H V C Q Z, absolute and relative.
+ * Walks SVG path data `d` (M L H V C Q Z, absolute and relative), calling `seg` once per command in
+ * absolute coordinates: it starts at (x0, y0) and `p` holds its points, control points first and the
+ * end point last. H and V arrive as L, and Z as an L back to the subpath start.
  */
-export function pathBounds(d: string): Bounds {
+function walkPath(d: string, seg: (kind: SegmentKind, x0: number, y0: number, p: readonly number[]) => void): void {
   const toks = d.match(/[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)(?:e-?\d+)?/g) ?? [];
-  const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
-  const see = (x: number, y: number): void => {
-    b.x0 = Math.min(b.x0, x);
-    b.y0 = Math.min(b.y0, y);
-    b.x1 = Math.max(b.x1, x);
-    b.y1 = Math.max(b.y1, y);
-  };
   let x = 0;
   let y = 0;
   let startX = 0;
@@ -47,8 +43,9 @@ export function pathBounds(d: string): Bounds {
     if (/[a-zA-Z]/.test(toks[i]!)) cmd = toks[i++]!;
     const up = cmd.toUpperCase();
     const n = PATH_ARITY[up];
-    if (n === undefined) throw new Error(`pathBounds: unsupported command ${cmd}`);
+    if (n === undefined) throw new Error(`path data: unsupported command ${cmd}`);
     if (n === 0) {
+      seg('L', x, y, [startX, startY]);
       x = startX;
       y = startY;
       continue;
@@ -56,14 +53,13 @@ export function pathBounds(d: string): Bounds {
     const rel = cmd !== up;
     const v = toks.slice(i, i + n).map(Number);
     i += n;
-    if (up === 'H') x = rel ? x + v[0]! : v[0]!;
-    else if (up === 'V') y = rel ? y + v[0]! : v[0]!;
-    else {
-      for (let j = 0; j < n; j += 2) see(rel ? x + v[j]! : v[j]!, rel ? y + v[j + 1]! : v[j + 1]!);
-      x = rel ? x + v[n - 2]! : v[n - 2]!;
-      y = rel ? y + v[n - 1]! : v[n - 1]!;
-    }
-    see(x, y);
+    let p: number[];
+    if (up === 'H') p = [rel ? x + v[0]! : v[0]!, y];
+    else if (up === 'V') p = [x, rel ? y + v[0]! : v[0]!];
+    else p = v.map((c, j) => (rel ? c + (j % 2 ? y : x) : c));
+    seg(up === 'M' ? 'M' : up === 'C' ? 'C' : up === 'Q' ? 'Q' : 'L', x, y, p);
+    x = p[p.length - 2]!;
+    y = p[p.length - 1]!;
     if (up === 'M') {
       startX = x;
       startY = y;
@@ -71,7 +67,71 @@ export function pathBounds(d: string): Bounds {
       cmd = rel ? 'l' : 'L';
     }
   }
+}
+
+/**
+ * The box around every point of SVG path data `d`, control points included, so it bounds the drawn
+ * curve (ink not included). Handles M L H V C Q Z, absolute and relative.
+ */
+export function pathBounds(d: string): Bounds {
+  const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  walkPath(d, (_kind, _x0, _y0, p) => {
+    for (let j = 0; j < p.length; j += 2) {
+      b.x0 = Math.min(b.x0, p[j]!);
+      b.y0 = Math.min(b.y0, p[j + 1]!);
+      b.x1 = Math.max(b.x1, p[j]!);
+      b.y1 = Math.max(b.y1, p[j + 1]!);
+    }
+  });
   return b;
+}
+
+/** Steps each curve is sampled at when measuring its reach. */
+const REACH_STEPS = 16;
+
+/**
+ * How far the drawn curve of SVG path data `d` gets from the origin (ink not included). Each C or Q
+ * segment is sampled at 16 steps; control points are not counted, as the curve never reaches them.
+ */
+export function pathReach(d: string): number {
+  let reach = 0;
+  const see = (x: number, y: number): void => {
+    reach = Math.max(reach, Math.hypot(x, y));
+  };
+  walkPath(d, (kind, x0, y0, p) => {
+    if (kind === 'M' || kind === 'L') {
+      see(p[0]!, p[1]!);
+      return;
+    }
+    for (let k = 1; k <= REACH_STEPS; k++) {
+      const t = k / REACH_STEPS;
+      const u = 1 - t;
+      if (kind === 'Q') {
+        see(u * u * x0 + 2 * u * t * p[0]! + t * t * p[2]!, u * u * y0 + 2 * u * t * p[1]! + t * t * p[3]!);
+      } else {
+        const a = u * u * u;
+        const b = 3 * u * u * t;
+        const c = 3 * u * t * t;
+        const e = t * t * t;
+        see(a * x0 + b * p[0]! + c * p[2]! + e * p[4]!, a * y0 + b * p[1]! + c * p[3]! + e * p[5]!);
+      }
+    }
+  });
+  return reach;
+}
+
+/**
+ * Extra width for ink: added to every outline `paint` strokes and to every `line` drawn in OUTLINE, in the
+ * current drawing units. 0 except while a projectile draws on a phone (see `drawProjectile`); code
+ * that scales its drawing by `k` divides it by `k` for the duration (`scaleInk`).
+ */
+export const inkBoost = { width: 0 };
+
+/** Divides the ink boost by `k` for drawing scaled by `k`; returns the boost to put back afterwards. */
+export function scaleInk(k: number): number {
+  const prev = inkBoost.width;
+  inkBoost.width = prev / k;
+  return prev;
 }
 
 /** Fill `p` (or the current path) and ink it with the outline colour when `lw > 0`. */
@@ -82,7 +142,7 @@ export function paint(ctx: Ctx, p: Path2D | null, fill: Fill, lw = 3, ink: strin
     else ctx.fill();
   }
   if (lw > 0) {
-    ctx.lineWidth = lw;
+    ctx.lineWidth = lw + inkBoost.width;
     ctx.strokeStyle = ink;
     if (p) ctx.stroke(p);
     else ctx.stroke();
@@ -91,7 +151,7 @@ export function paint(ctx: Ctx, p: Path2D | null, fill: Fill, lw = 3, ink: strin
 
 /** Stroke only, in a given colour. */
 export function line(ctx: Ctx, p: Path2D | null, color: string, lw: number): void {
-  ctx.lineWidth = lw;
+  ctx.lineWidth = color === OUTLINE ? lw + inkBoost.width : lw;
   ctx.strokeStyle = color;
   if (p) ctx.stroke(p);
   else ctx.stroke();

@@ -10,7 +10,8 @@ import { type UnitState, UNIT_HEIGHT, unitCollisionBox, settleUnit } from './uni
 import { bounce, drill, explodeOnContact, rainAtApex, roll, splitAtApex, beam } from './shot-behaviors';
 
 export type ShotEvent =
-  | { t: number; type: 'projectile'; id: number; weapon: WeaponId; path: [number, number][] }
+  /** `parent`: the projectile this one split from (Seed Rain's seeds, popcorn sub-shells); absent for a launched shot. */
+  | { t: number; type: 'projectile'; id: number; weapon: WeaponId; path: [number, number][]; parent?: number }
   | { t: number; type: 'explosion'; x: number; y: number; radius: number; weapon: WeaponId }
   | { t: number; type: 'terrain'; change: TerrainChange }
   | { t: number; type: 'damage'; unitId: string; amount: number; hpAfter: number; direct: boolean }
@@ -117,6 +118,8 @@ export interface SpawnOptions {
   delayMs?: number;
   windFactor?: number;
   gravityFactor?: number;
+  /** The id of the projectile this one split from; recorded on its event, nothing else. */
+  parent?: number;
 }
 
 /**
@@ -182,6 +185,7 @@ export class Sim {
       event: { t: 0, type: 'projectile', id: 0, weapon: weapon.id, path: [] },
       sampledAge: 0,
     };
+    if (opts.parent !== undefined) proj.event.parent = opts.parent;
     const delaySteps = Math.round((opts.delayMs ?? 0) / 1000 / SIM_DT);
     if (delaySteps > 0) this.pending.push({ proj, startStep: this.step + delaySteps });
     else this.start(proj);

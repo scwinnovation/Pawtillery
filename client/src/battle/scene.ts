@@ -15,14 +15,18 @@
  * hands the result to `onResult` (the battle screen shows the results).
  */
 import {
-  UNIT_HEIGHT, MAPS, MOVE_GAUGE, VEHICLES, WEAPONS, barrelPivot, barrelTip, clamp,
+  UNIT_HEIGHT, MAPS, MOVE_GAUGE, VEHICLES, WEAPONS, barrelPivot, barrelTip, clamp, weaponInfo,
   type UnitState, type ChatMessage, type MapDef, type MatchAngleMessage, type MatchEventsMessage, type MatchItemMessage,
   type MatchResult, type MatchSelectShotMessage, type MatchShotMessage, type MatchSnapshot, type MatchTurnMessage,
   type MatchWalkMessage, type RankBadge, type RoomState, type ShotEvent, type ShotSlot, type TeamId, type TurnInfo, type Vec2,
   type WeaponId,
 } from '@game/shared';
-import { art, isBlinking, OUTLINE, rankBadgeCanvas, UNIT_VISUAL_TOP, type Cam, type UnitPose } from '../art';
+import {
+  art, isBlinking, OUTLINE, PHONE_OUTLINE_BOOST, rankBadgeCanvas, SHOT_SCALE, SS_SHOT_SCALE, UNIT_VISUAL_TOP,
+  type Cam, type ProjectileLook, type UnitPose,
+} from '../art';
 import { FAMILY_FX } from '../art/fx/families';
+import { Trails } from '../art/fx/trails';
 import { BARREL_W, SHOUT_MS, hullSquashAt, recoilAt, slideAt } from '../art/fx/muzzle';
 import { muteButton } from '../audio/mute-button';
 import { h, toast } from '../dom';
@@ -298,6 +302,9 @@ export class BattleScene implements DragFeedback {
   private readonly bgCam: Cam = { x: 0, y: 0, zoom: 1 };
   private readonly target = { x: 0, y: 0 };
   private readonly spot: CutInSpot = { x: 0, y: 0, r: 0 };
+  /** The shot's projectile trails, on the world clock (they hold still in a hit-stop). */
+  private readonly trails = new Trails();
+  private readonly shotLook: ProjectileLook = { scale: SHOT_SCALE, ss: false, outlineBoost: 0 };
   /** The HUD's top corners are stepped back for a cut-in (the `cut-in` class on the HUD root). */
   private hudFaded = false;
   /** The one canvas the SS cut-in's portrait is drawn into, redrawn for each Special Shot. */
@@ -419,6 +426,7 @@ export class BattleScene implements DragFeedback {
     this.clock.sync(msg.serverNow);
     const now = this.perfNow();
     this.fastForward();
+    this.trails.clear();
     const fired = this.mirror.turn;
     // The time bends come from the events and where the shooter's enemies stood as it fired.
     const team = this.mirror.unit(msg.unitId)?.team;
@@ -607,6 +615,7 @@ export class BattleScene implements DragFeedback {
       }
       this.shotFrame = f;
       this.shotMs = ms;
+      for (const p of f.projectiles) this.trails.push(FAMILY_FX[weaponInfo(p.weapon).vehicle].trail, p.id, p.x, p.y, this.fxNow);
       if (shot.pb.done(ms)) this.endShot();
     }
     for (let i = this.extras.length - 1; i >= 0; i--) {
@@ -1181,12 +1190,17 @@ export class BattleScene implements DragFeedback {
     }
     g.globalAlpha = 1;
 
+    this.trails.draw(g, wnow);
     const f = this.shotFrame;
-    if (f) {
+    if (f && shot) {
       const st = this.shotMs / 1000;
+      const sl = this.shotLook;
+      sl.ss = shot.ss;
+      sl.scale = shot.ss ? SS_SHOT_SCALE : SHOT_SCALE;
+      sl.outlineBoost = isPhoneView(w, hgt) ? PHONE_OUTLINE_BOOST : 0;
       for (const p of f.projectiles) {
         if (p.x < left - 40 || p.x > right + 40 || p.y < top - 40 || p.y > bottom + 40) continue;
-        art.drawProjectile(g, p.weapon, p.x, p.y, p.vx, p.vy, st);
+        art.drawProjectile(g, p.weapon, p.x, p.y, p.vx, p.vy, st, sl, p.child);
       }
     }
     this.fx.drawWorld(g, view, this.lastFrameMs <= ADDITIVE_MAX_MS);

@@ -240,6 +240,37 @@ test('seed-rain drops 5 bones spread over 200 units', () => {
   expect(blasts.every((b) => b.y >= GROUND && b.y <= GROUND + 1 && b.radius === 38)).toBe(true);
 });
 
+test('split and rain children name their parent', () => {
+  // Seed Rain: the packet, then five seeds that name it.
+  const rain = simulateShot(
+    makeCtx([makeUnit('a', 'A', 400, { vehicle: 'salad-slinger' }), makeUnit('b', 'B', 2300)]),
+    input({ slot: 'ss', angle: 60, power: 50 }),
+  );
+  const [packet, ...seeds] = ofType(rain.events, 'projectile');
+  expect(packet).not.toHaveProperty('parent');
+  expect(seeds).toHaveLength(5);
+  expect(seeds.every((s) => s.parent === packet!.id)).toBe(true);
+
+  // Popcorn: three sub-shells name the shell.
+  const pop = simulateShot(
+    makeCtx([makeUnit('a', 'A', 400, { vehicle: 'popcorn-mortar' }), makeUnit('b', 'B', 2300)]),
+    input({ slot: 's1', angle: 60, power: 50 }),
+  );
+  const [shell, ...kids] = ofType(pop.events, 'projectile');
+  expect(shell).not.toHaveProperty('parent');
+  expect(kids).toHaveLength(3);
+  expect(kids.every((k) => k.parent === shell!.id)).toBe(true);
+
+  // A double shot launches two projectiles, neither a child.
+  const twice = simulateShot(
+    makeCtx([makeUnit('a', 'A', 400, { vehicle: 'crate-tank' }), makeUnit('b', 'B', 2300)]),
+    input({ power: 40 }, { double: true }),
+  );
+  const launched = ofType(twice.events, 'projectile');
+  expect(launched).toHaveLength(2);
+  for (const p of launched) expect(p).not.toHaveProperty('parent');
+});
+
 // --- drill ------------------------------------------------------------------
 
 test('drill stops at hard terrain', () => {

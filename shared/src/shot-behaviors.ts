@@ -161,7 +161,7 @@ export function splitAtApex(sim: Sim, proj: Projectile, b: Behavior<'split-apex'
   for (let i = 0; i < b.count; i++) {
     const dvx = b.count > 1 ? b.spreadSpeed * ((2 * i) / (b.count - 1) - 1) : 0;
     sim.spawn(weapon, proj.pos, { x: proj.vel.x + dvx, y: proj.vel.y },
-      { windFactor: proj.windFactor, gravityFactor: proj.gravityFactor });
+      { windFactor: proj.windFactor, gravityFactor: proj.gravityFactor, parent: proj.event.id });
   }
 }
 
@@ -171,7 +171,7 @@ export function rainAtApex(sim: Sim, proj: Projectile, b: Behavior<'rain-apex'>)
   const weapon = childWeapon(proj.weapon);
   for (let i = 0; i < b.count; i++) {
     const dx = b.count > 1 ? -b.spread / 2 + (b.spread * i) / (b.count - 1) : 0;
-    sim.spawn(weapon, { x: proj.pos.x + dx, y: proj.pos.y }, { x: 0, y: 0 }, { windFactor: 0, gravityFactor: 1 });
+    sim.spawn(weapon, { x: proj.pos.x + dx, y: proj.pos.y }, { x: 0, y: 0 }, { windFactor: 0, gravityFactor: 1, parent: proj.event.id });
   }
 }
 

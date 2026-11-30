@@ -1,25 +1,37 @@
 import { beforeAll, describe, expect, test } from 'vitest';
-import { CHARACTERS, MAP_IDS, MAPS, VEHICLE_IDS, WEAPON_IDS } from '@game/shared';
+import { CHARACTERS, MAP_IDS, MAPS, VEHICLE_IDS, WEAPON_IDS, type WeaponId } from '@game/shared';
 import type { ArtKit, UnitPose } from '../src/art';
+import { FakePath2D, mockContext as spriteContext } from './mock-canvas';
+import { SPRITE_SCALE, setSpriteFactory } from '../src/art/fx/sprites';
 
 /**
  * A recording stand-in for CanvasRenderingContext2D: every method call is logged by name,
  * property writes are kept, and gradient/pattern factories return a stub with addColorStop.
+ * `scale` in each log entry is the uniform scale in force (save/restore/scale tracked), so a
+ * line width can be read in the caller's units.
  */
 function mockContext() {
   const calls: string[] = [];
-  /** Every call with its arguments and the fill, composite and alpha state at the time. */
-  const log: { name: string; args: unknown[]; fillStyle: unknown; composite: unknown; alpha: unknown }[] = [];
+  /** Every call with its arguments and the fill, stroke, composite and alpha state at the time. */
+  const log: {
+    name: string; args: unknown[]; fillStyle: unknown; strokeStyle: unknown; lineWidth: unknown;
+    composite: unknown; alpha: unknown; scale: number;
+  }[] = [];
   const props: Record<string | symbol, unknown> = {};
   const gradient = { addColorStop: () => {} };
+  const scales: number[] = [];
+  let scale = 1;
   const ctx = new Proxy(props, {
     get(target, key) {
       if (key in target) return target[key];
       return (...args: unknown[]) => {
         calls.push(String(key));
+        if (key === 'save') scales.push(scale);
+        if (key === 'restore') scale = scales.pop() ?? 1;
+        if (key === 'scale') scale *= Math.sqrt(Math.abs((args[0] as number) * (args[1] as number)));
         log.push({
-          name: String(key), args, fillStyle: target.fillStyle,
-          composite: target.globalCompositeOperation, alpha: target.globalAlpha,
+          name: String(key), args, fillStyle: target.fillStyle, strokeStyle: target.strokeStyle,
+          lineWidth: target.lineWidth, composite: target.globalCompositeOperation, alpha: target.globalAlpha, scale,
         });
         if (key === 'measureText') return { width: String(args[0] ?? '').length * 6 };
         if (key === 'getTransform') return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
@@ -39,19 +51,14 @@ const paintCount = (calls: string[]) => calls.filter((c) => PAINT.has(c)).length
 const balanced = (calls: string[]) =>
   calls.filter((c) => c === 'save').length === calls.filter((c) => c === 'restore').length;
 
-class FakePath2D {
-  constructor(public readonly d?: unknown) {}
-}
-for (const m of ['moveTo', 'lineTo', 'arc', 'ellipse', 'rect', 'closePath', 'bezierCurveTo', 'quadraticCurveTo', 'addPath', 'roundRect']) {
-  (FakePath2D.prototype as unknown as Record<string, () => void>)[m] = () => {};
-}
-
 let art: ArtKit;
 let palette: typeof import('../src/art/palette');
 
 beforeAll(async () => {
   // jsdom has no Path2D; the art kit builds its cached paths lazily, so a stub is enough.
   (globalThis as { Path2D?: unknown }).Path2D = FakePath2D;
+  // The SS aura and trails draw from pre-rendered sprites.
+  setSpriteFactory((w, h) => ({ width: w, height: h, getContext: () => spriteContext().ctx }) as unknown as HTMLCanvasElement);
   ({ art } = await import('../src/art'));
   palette = await import('../src/art/palette');
 });
@@ -345,16 +352,23 @@ describe('projectiles and effects', () => {
     expect({ ...SHOT_RADIUS }).toEqual(RECORDED_RADIUS);
   });
 
+  const LOOK = { scale: 1.6, ss: false, outlineBoost: 0 };
+  const SS_LOOK = { scale: 2, ss: true, outlineBoost: 0 };
+  /** Every weapon with the child flag it can draw with: Seed Rain's seed is a child. */
+  const SHOT_CASES: [WeaponId, boolean][] = [...WEAPON_IDS.map((w) => [w, false] as [WeaponId, boolean]), ['seed-rain', true]];
+
   test('every projectile draws without throwing', () => {
     // Up-right, straight down (a Seed Rain seed), at rest, and leftwards; early and late in flight.
     const VELOCITIES: [number, number][] = [[300, -120], [0, 200], [0, 0], [-250, 90]];
-    for (const weapon of WEAPON_IDS) {
+    for (const [weapon, child] of SHOT_CASES) {
       for (const [vx, vy] of VELOCITIES) {
         for (const t of [0, 0.4, 3.33]) {
-          const { ctx, calls } = mockContext();
-          expect(() => art.drawProjectile(ctx, weapon, 50, 60, vx, vy, t), `${weapon} ${vx},${vy} t${t}`).not.toThrow();
-          expect(paintCount(calls), weapon).toBeGreaterThan(2);
-          expect(balanced(calls), weapon).toBe(true);
+          for (const look of [LOOK, SS_LOOK, { ...LOOK, outlineBoost: 2 }]) {
+            const { ctx, calls } = mockContext();
+            expect(() => art.drawProjectile(ctx, weapon, 50, 60, vx, vy, t, look, child), `${weapon} ${vx},${vy} t${t}`).not.toThrow();
+            expect(paintCount(calls), weapon).toBeGreaterThan(2);
+            expect(balanced(calls), weapon).toBe(true);
+          }
         }
       }
     }
@@ -362,9 +376,157 @@ describe('projectiles and effects', () => {
 
   test.each([...WEAPON_IDS])('drawProjectile %s paints something', (weapon) => {
     const { ctx, calls } = mockContext();
-    art.drawProjectile(ctx, weapon, 50, 60, 120, -80, 0.4);
+    art.drawProjectile(ctx, weapon, 50, 60, 120, -80, 0.4, LOOK, false);
     expect(paintCount(calls)).toBeGreaterThan(2);
     expect(balanced(calls)).toBe(true);
+  });
+
+  test('pathReach measures the curve, not its control points', async () => {
+    const { pathReach } = await import('../src/art/draw');
+    expect(pathReach('M0 0 Q10 10 20 0')).toBeCloseTo(20, 9);
+    expect(Math.abs(pathReach('M-3 0 Q0 -9 3 0') - 4.5)).toBeLessThanOrEqual(0.01);
+    // The same shapes written with absolute and relative commands.
+    expect(pathReach('m-3 0 q3 -9 6 0')).toBeCloseTo(pathReach('M-3 0 Q0 -9 3 0'), 9);
+    const abs = 'M2 2 L6 2 H8 V-3 C8 -6 4 -6 4 -3 Q2 -1 2 2Z';
+    const rel = 'm2 2 l4 0 h2 v-5 c0 -3 -4 -3 -4 0 q-2 2 -2 5z';
+    expect(pathReach(rel)).toBeCloseTo(pathReach(abs), 9);
+    // The cubic bulges past its end point (8, -3) but stops short of its control point (8, -6).
+    expect(pathReach(abs)).toBeGreaterThan(Math.hypot(8, -3) + 0.1);
+    expect(pathReach(abs)).toBeLessThan(Math.hypot(8, -6) - 0.5);
+  });
+
+  /** Measured from the art at scale 1 (Task 11's table). */
+  const EXTENT: Record<WeaponId, number> = {
+    'cabbage': 7.68, 'twin-sprouts': 8.02, 'mega-melon': 13,
+    'bouncy-pea': 7, 'rolling-onion': 11.5, 'giant-pea': 13,
+    'carrot-dart': 13, 'pickle-jar': 12.09, 'seed-rain': 11.66,
+    'hot-chili': 8.3, 'double-chili': 8.3, 'chili-beam': 4.8,
+    'popcorn': 7.26, 'mega-popcorn': 9.36, 'popcorn-storm': 14.1,
+    'radish-drill': 11, 'deep-root': 15.3, 'groundbreaker': 13.43,
+  };
+
+  test("every weapon's body extent is measured", async () => {
+    const { bodyExtent } = await import('../src/art/projectiles');
+    for (const w of WEAPON_IDS) expect(Math.abs(bodyExtent(w) - EXTENT[w]), w).toBeLessThanOrEqual(0.05);
+    expect(bodyExtent('seed-rain', true)).toBeCloseTo(8, 9);
+  });
+
+  test('solid body never reaches past 12', async () => {
+    const { MAX_BODY_R, bodyExtent, projectileScale } = await import('../src/art/projectiles');
+    expect(MAX_BODY_R).toBe(12);
+    for (const [w, child] of SHOT_CASES) {
+      for (const look of [LOOK, SS_LOOK]) {
+        const s = projectileScale(w, look, child);
+        expect(s * bodyExtent(w, child), `${w} ${look.scale}`).toBeLessThanOrEqual(12 + 1e-9);
+        expect(s).toBe(Math.min(look.scale, 12 / bodyExtent(w, child)));
+        const { ctx, log } = mockContext();
+        art.drawProjectile(ctx, w, 0, 0, 300, -120, 0.4, look, child);
+        const first = log.find((e) => e.name === 'scale')!;
+        expect(first.args, w).toEqual([s, s]);
+      }
+    }
+  });
+
+  test('every filled path is a measured part, a tuft or an inner detail', async () => {
+    const { PACKET_SPROUT, SHOTS, TUFT } = await import('../src/art/projectiles');
+    for (const [w, child] of SHOT_CASES) {
+      const entry = SHOTS[w];
+      const parts = child && entry.childBody ? entry.childBody : entry.body;
+      const measured = new Set(parts.flatMap((p) => (p.kind === 'path' ? [p.ref.d] : [])));
+      const allowed = new Set([...measured, TUFT.d, PACKET_SPROUT.d]);
+      for (const t of [0, 0.4, 3.33]) {
+        const { ctx, log } = mockContext();
+        art.drawProjectile(ctx, w, 0, 0, 300, -120, t, LOOK, child);
+        const filled = log.filter((e) => e.name === 'fill' && e.args[0] instanceof FakePath2D).map((e) => (e.args[0] as FakePath2D).d);
+        for (const d of filled) expect(allowed.has(d), `${w} fills an unmeasured path: ${d}`).toBe(true);
+        // Every measured path is actually drawn.
+        for (const d of measured) expect(filled, w).toContain(d);
+      }
+    }
+  });
+
+  test('aura alpha ≤ 0.35 and unoutlined', async () => {
+    const { AURA_ALPHA, AURA_R, AURA_SPRITE, bodyExtent, projectileScale } = await import('../src/art/projectiles');
+    expect(AURA_ALPHA).toBeLessThanOrEqual(0.35);
+    for (const [w, child] of SHOT_CASES) {
+      for (const t of [0, 0.03, 0.06, 0.4]) {
+        for (const look of [LOOK, SS_LOOK]) {
+          const { ctx, log } = mockContext();
+          ctx.globalAlpha = 1;
+          art.drawProjectile(ctx, w, 0, 0, 300, -120, t, look, child);
+          const aura = log.slice(0, log.findIndex((e) => e.name === 'scale'));
+          const paints = aura.filter((e) => PAINT.has(e.name));
+          if (!look.ss) {
+            expect(paints, w).toEqual([]);
+            continue;
+          }
+          expect(paints.length, w).toBeGreaterThan(0);
+          for (const e of paints) {
+            expect(e.name, w).not.toBe('stroke');
+            expect(e.alpha as number, w).toBeGreaterThan(0);
+            expect(e.alpha as number, w).toBeLessThanOrEqual(AURA_ALPHA);
+          }
+          // A soft puff centred on the shot, its glow reaching at most AURA_R times the drawn body radius.
+          const reach = AURA_R * projectileScale(w, look, child) * bodyExtent(w, child);
+          const blits = aura.filter((c) => c.name === 'drawImage');
+          expect(blits.length, w).toBeGreaterThan(0);
+          for (const e of blits) {
+            const [img, x, y, dw, dh] = e.args as [{ width: number }, number, number, number, number];
+            expect(x + dw / 2).toBeCloseTo(0, 9);
+            expect(y + dh / 2).toBeCloseTo(0, 9);
+            // The puff fills AURA_SPRITE units of a bitmap SPRITE_SCALE px per unit.
+            const glow = (dw / 2) * ((AURA_SPRITE * SPRITE_SCALE) / img.width);
+            expect(glow, w).toBeLessThanOrEqual(reach + 1e-9);
+            expect(glow, w).toBeGreaterThan(reach * 0.7);
+          }
+        }
+      }
+    }
+  });
+
+  test('outlineBoost thickens lines by 2', () => {
+    for (const [w, child] of SHOT_CASES) {
+      for (const look of [LOOK, SS_LOOK]) {
+        /** Ink strokes' widths, and the radii of ink discs (popcorn lobes are inked by a disc under each), in world units. */
+        const ink = (boost: number) => {
+          const { ctx, log } = mockContext();
+          art.drawProjectile(ctx, w, 0, 0, 300, -120, 0.4, { ...look, outlineBoost: boost }, child);
+          const strokes: number[] = [];
+          const discs: number[] = [];
+          let arcR = 0;
+          for (const e of log) {
+            if (e.name === 'arc') arcR = (e.args[2] as number) * e.scale;
+            if (e.name === 'stroke' && e.strokeStyle === palette.OUTLINE) strokes.push((e.lineWidth as number) * e.scale);
+            if (e.name === 'fill' && e.fillStyle === palette.OUTLINE && e.args.length === 0) discs.push(arcR);
+          }
+          return { strokes, discs };
+        };
+        const plain = ink(0);
+        const boosted = ink(2);
+        expect(plain.strokes.length + plain.discs.length, w).toBeGreaterThan(0);
+        expect(boosted.strokes.length, w).toBe(plain.strokes.length);
+        expect(boosted.discs.length, w).toBe(plain.discs.length);
+        // A stroke 2 wider; a disc 1 wider all round, as the outer half of that stroke.
+        boosted.strokes.forEach((b, i) => expect(b - plain.strokes[i]!, `${w} stroke ${i}`).toBeCloseTo(2, 6));
+        boosted.discs.forEach((b, i) => expect(b - plain.discs[i]!, `${w} disc ${i}`).toBeCloseTo(1, 6));
+      }
+    }
+  });
+
+  test('seed rain: the packet stays a packet', async () => {
+    const { SEED } = await import('../src/art/projectiles');
+    const fills = (child: boolean, vx: number, vy: number, t: number) => {
+      const { ctx, log } = mockContext();
+      art.drawProjectile(ctx, 'seed-rain', 0, 0, vx, vy, t, SS_LOOK, child);
+      return log.filter((e) => e.name === 'fill' && e.args[0] instanceof FakePath2D).map((e) => (e.args[0] as FakePath2D).d);
+    };
+    // Straight down, as the packet's velocity sample can be near the apex: still the packet.
+    for (const t of [0, 0.4, 3.33]) {
+      for (const [vx, vy] of [[0, 120], [0, 0], [300, -120]] as const) {
+        expect(fills(false, vx, vy, t)).not.toContain(SEED.d);
+        expect(fills(true, vx, vy, t)).toContain(SEED.d);
+      }
+    }
   });
 
   test('blast, lettering and strike paint through their whole lifetime', () => {
