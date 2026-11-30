@@ -27,12 +27,12 @@ export interface AppContext {
   /** Sound effects (absent in tests and wherever audio isn't wanted). */
   sound?: SoundBoard;
   /**
-   * "Change unit": ends the session on the server, forgets the token and shows the nickname
+   * "Change character": ends the session on the server, forgets the token and shows the nickname
    * form. Resolves with the server's answer (on failure nothing changes). Set by createApp.
    */
   endSession?: () => Promise<RequestResult>;
   /**
-   * Signs out: ends the cookie session, then the socket session (the "Change unit" way), and shows
+   * Signs out: ends the cookie session, then the socket session (the "Change character" way), and shows
    * the nickname form. If the server can't be reached it says so and nothing changes. Set by createApp.
    */
   signOut?: () => Promise<void>;

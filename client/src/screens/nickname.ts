@@ -1,7 +1,7 @@
 import { GAME_NAME, validateNickname, type CharacterId, type Look } from '@game/shared';
 import { enabledProviders } from '../account';
 import { h } from '../dom';
-import { lookPicker } from '../look-picker';
+import { describeByHint, lookPicker } from '../look-picker';
 import { errorText, loadProfile, loadToken, request, saveToken } from '../net';
 import type { AppContext, Screen } from '../router';
 import { signInButtons } from '../sign-in-buttons';
@@ -45,12 +45,13 @@ export function nicknameScreen(): Screen {
       });
       const error = h('p', { id: 'nickname-error', class: 'form-error', role: 'alert' });
       const play = h('button', { type: 'submit', class: 'btn btn-yellow btn-big' }, 'Play!');
-      const hint = h('p', { class: 'pick-hint' }, 'Pick your character');
+      const hint = h('p', { id: 'nickname-pick-hint', class: 'pick-hint' }, 'Pick your character');
 
       let busy = false;
       const sync = () => {
         play.disabled = busy || character === null;
         hint.hidden = character !== null;
+        describeByHint([play, input], hint);
       };
       const setError = (msg: string) => { error.textContent = msg; };
       const setBusy = (on: boolean, label = 'Play!') => {
@@ -90,7 +91,7 @@ export function nicknameScreen(): Screen {
         void hello(nickname, { character }, loadToken() ?? undefined);
       };
 
-      // Below Play (the primary action): sign in to a saved unit, carrying this browser's guest.
+      // Below Play (the primary action): sign in to a saved account, carrying this browser's guest.
       const signIn = signInButtons(enabledProviders(), loadToken);
 
       setError(opts.error ?? '');
@@ -101,7 +102,7 @@ export function nicknameScreen(): Screen {
           h('div', { class: 'nickname-hero' },
             h('h1', { class: 'logo' }, GAME_NAME),
             picker,
-            h('p', { class: 'tagline' }, 'Units. Cardboard tanks. Big booms.')),
+            h('p', { class: 'tagline' }, 'Veggies. Garden tanks. Big booms.')),
           h('div', { class: 'nickname-form' },
             h('label', { class: 'field-label', for: 'nickname' }, 'Your name'),
             input,

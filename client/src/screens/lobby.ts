@@ -277,7 +277,7 @@ export function lobbyScreen(): Screen {
               h('table', { class: 'room-table' },
                 h('thead', null, h('tr', null,
                   h('th', null, 'Name'), h('th', null, 'Size'), h('th', { class: 'col-map' }, 'Map'),
-                  h('th', null, 'Units'), h('th', null, 'Status'),
+                  h('th', null, 'Players'), h('th', null, 'Status'),
                   h('th', { class: 'col-lock' }, h('span', { 'aria-label': 'Password' }, '🔒')), h('th', null, ''))),
                 tbody),
               empty)),

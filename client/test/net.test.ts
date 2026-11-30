@@ -79,7 +79,12 @@ describe('errorText', () => {
   });
 
   test('session-expired welcomes the player back', () => {
-    expect(errorText('session-expired')).toBe('Welcome back! Pick your unit and jump in.');
+    expect(errorText('session-expired')).toBe('Welcome back! Pick your character and jump in.');
+  });
+
+  test('no message uses the engine word "unit" or the old cushion line', () => {
+    for (const code of [...ERROR_CODES, 'timeout' as const]) expect(errorText(code), code).not.toMatch(/\bunits?\b|cushion/i);
+    expect(errorText('room-full')).toBe("That's full — no room in the garden!");
   });
 
   test('has a message for every server error code', () => {

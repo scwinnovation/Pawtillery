@@ -84,7 +84,7 @@ describe('leaderboard modal', () => {
 
   test('an empty ladder has a friendly note', async () => {
     await open({ top: [], me: null }, { account: null });
-    expect(document.querySelector('.leaderboard-modal')!.textContent).toMatch(/No ranked units yet/);
+    expect(document.querySelector('.leaderboard-modal')!.textContent).toMatch(/No ranked players yet/);
   });
 
   test('a name opens that profile; names are text only', async () => {

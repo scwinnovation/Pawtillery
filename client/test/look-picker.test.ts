@@ -73,6 +73,10 @@ describe('the nickname screen (first time)', () => {
     expect(playButton().disabled).toBe(true);
     expect(hint()!.textContent).toBe('Pick your character');
     expect((hint() as HTMLElement).hidden).toBe(false);
+    expect(document.querySelector('.tagline')!.textContent).toBe('Veggies. Garden tanks. Big booms.');
+    // The disabled Play and the name field say why: both are described by the hint.
+    expect(playButton().getAttribute('aria-describedby')).toBe(hint()!.id);
+    expect(nicknameInput().getAttribute('aria-describedby')!.split(' ')).toEqual(['nickname-error', hint()!.id]);
 
     pressEnter();
     expect(hellos(sock)).toHaveLength(0);
@@ -80,6 +84,8 @@ describe('the nickname screen (first time)', () => {
     card(document, 'tomato').click();
     expect(playButton().disabled).toBe(false);
     expect((hint() as HTMLElement).hidden).toBe(true);
+    expect(playButton().hasAttribute('aria-describedby')).toBe(false);
+    expect(nicknameInput().getAttribute('aria-describedby')).toBe('nickname-error');
     pressEnter();
     expect(hellos(sock)).toHaveLength(1);
     expect(hellos(sock)[0]!.payload).toEqual({ nickname: 'Mochi', look: { character: 'tomato' } });

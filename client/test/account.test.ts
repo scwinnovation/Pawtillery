@@ -434,7 +434,7 @@ describe('sign out', () => {
     await flush();
     expect(document.querySelector('.nickname-screen')).not.toBeNull();
     expect(field.value).toBe('Radish');
-    expect(document.querySelector('#nickname-error')!.textContent).toBe('That name belongs to a saved unit — try another!');
+    expect(document.querySelector('#nickname-error')!.textContent).toBe('That name belongs to a saved player — try another!');
     expect(document.activeElement).toBe(field);
   });
 

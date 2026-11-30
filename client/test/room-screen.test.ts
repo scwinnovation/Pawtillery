@@ -179,7 +179,7 @@ describe('ranked rooms', () => {
     ctx.room = guestSeat;
     sock.fire('room.state', guestSeat);
     expect(startOf(root).button.disabled).toBe(true);
-    expect(startOf(root).hint).toBe('Ranked matches need every unit signed in.');
+    expect(startOf(root).hint).toBe('Ranked matches need every player signed in.');
 
     // A seat with an account id but no rank badge doesn't count either.
     const noBadge = ready(rankedState({ ranked: true }));
@@ -209,6 +209,7 @@ describe('ranked rooms', () => {
     document.body.textContent = '';
     const casual = mountRanked(rankedState());
     expect(casual.root.querySelector('.room-meta')!.textContent).not.toMatch(/Ranked/);
+    expect(casual.root.querySelector('.room-meta')!.textContent).toMatch(/ · \d+\/\d+ players$/);
   });
 });
 

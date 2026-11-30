@@ -87,11 +87,16 @@ describe('signup step', () => {
     const hint = document.querySelector<HTMLElement>('.signup-screen .pick-hint')!;
     expect(hint.textContent).toBe('Pick your character');
     expect(hint.hidden).toBe(false);
+    expect(saveButton().getAttribute('aria-describedby')).toBe(hint.id);
+    expect(nameInput().getAttribute('aria-describedby')!.split(' ')).toEqual(['signup-error', hint.id]);
+    expect(saveButton().textContent).toBe('Save my character!');
     submit(); // Enter in the name field
     expect(sock.sent).toHaveLength(0);
     pick('tomato');
     expect(saveButton().disabled).toBe(false);
     expect(hint.hidden).toBe(true);
+    expect(saveButton().hasAttribute('aria-describedby')).toBe(false);
+    expect(nameInput().getAttribute('aria-describedby')).toBe('signup-error');
     submit();
     expect(sock.sent[0]).toMatchObject({ event: 'hello', payload: { nickname: 'Radish', look: { character: 'tomato' } } });
   });
@@ -177,7 +182,7 @@ describe('signup step', () => {
     sock.sent[1]!.ack(null, { ok: false, error: 'nickname-reserved' });
     await flush();
     expect(ctx.router.current).toBe('signup');
-    expect(formError()).toBe('That name belongs to a saved unit — try another!');
+    expect(formError()).toBe('That name belongs to a saved player — try another!');
     expect(document.querySelector<HTMLButtonElement>('.signup-screen button[type="submit"]')!.disabled).toBe(false);
 
     nameInput().value = 'Tabitha';
@@ -216,7 +221,7 @@ describe('signup step', () => {
     submit();
     sock.sent[0]!.ack(null, { ok: false, error: 'nickname-reserved' });
     await flush();
-    expect(formError()).toBe('That name belongs to a saved unit — try another!');
+    expect(formError()).toBe('That name belongs to a saved player — try another!');
     expect(sock.sent).toHaveLength(1);
   });
 

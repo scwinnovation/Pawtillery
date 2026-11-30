@@ -1,6 +1,6 @@
 import { GAME_NAME, validateNickname, type CharacterId } from '@game/shared';
 import { h } from '../dom';
-import { lookPicker } from '../look-picker';
+import { describeByHint, lookPicker } from '../look-picker';
 import { errorText, loadProfile } from '../net';
 import type { AppContext, Screen } from '../router';
 
@@ -41,20 +41,21 @@ export function signupScreen(): Screen {
         'aria-describedby': 'signup-error',
       });
       const error = h('p', { id: 'signup-error', class: 'form-error', role: 'alert' });
-      const save = h('button', { type: 'submit', class: 'btn btn-yellow btn-big' }, 'Save my unit!');
+      const save = h('button', { type: 'submit', class: 'btn btn-yellow btn-big' }, 'Save my character!');
       const notNow = h('button', { type: 'button', class: 'btn btn-plain btn-small', on: { click: () => void cancel() } }, 'Not now');
 
-      const hint = h('p', { class: 'pick-hint' }, 'Pick your character');
+      const hint = h('p', { id: 'signup-pick-hint', class: 'pick-hint' }, 'Pick your character');
 
       let busy = false;
       const sync = () => {
         save.disabled = busy || character === null;
         hint.hidden = character !== null;
+        describeByHint([save, input], hint);
       };
       const setBusy = (on: boolean) => {
         busy = on;
         notNow.disabled = on;
-        save.textContent = on ? 'Saving…' : 'Save my unit!';
+        save.textContent = on ? 'Saving…' : 'Save my character!';
         sync();
       };
 

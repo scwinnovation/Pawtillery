@@ -34,3 +34,17 @@ export function lookPicker(opts: LookPickerOptions): HTMLElement {
 
   return h('div', { class: 'character-picker', role: 'group', 'aria-label': 'Character' }, buttons);
 }
+
+/**
+ * Points each of `els` at the "Pick your character" `hint` through `aria-describedby` while the
+ * hint shows, and drops it once hidden (a hidden element named there would still be read out).
+ * Other ids already in the attribute stay.
+ */
+export function describeByHint(els: HTMLElement[], hint: HTMLElement): void {
+  for (const el of els) {
+    const ids = (el.getAttribute('aria-describedby') ?? '').split(' ').filter((id) => id && id !== hint.id);
+    if (!hint.hidden) ids.push(hint.id);
+    if (ids.length) el.setAttribute('aria-describedby', ids.join(' '));
+    else el.removeAttribute('aria-describedby');
+  }
+}

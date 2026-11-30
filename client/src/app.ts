@@ -286,7 +286,7 @@ export async function createApp(
   const takeover = h('div', { class: 'takeover', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'takeover-title', hidden: true },
     h('div', { class: 'panel takeover-card' },
       h('h2', { id: 'takeover-title', class: 'modal-title' }, `${GAME_NAME} is open in another tab`),
-      h('p', { class: 'muted' }, 'Your unit can only play in one place at a time.'),
+      h('p', { class: 'muted' }, 'You can only play in one place at a time.'),
       playHere));
   document.body.append(banner, takeover);
   /** While shown, the UI underneath is inert (no clicks, no focus) so stale intents can't queue. */

@@ -50,7 +50,7 @@ export function openLeaderboard(ctx: AppContext): () => void {
     }
     replaceChildren(body,
       v.top.length === 0
-        ? h('p', { class: 'empty-note' }, `No ranked units yet. Play ${RANKED_MIN_GAMES} ranked matches to get on the ladder!`)
+        ? h('p', { class: 'empty-note' }, `No ranked players yet. Play ${RANKED_MIN_GAMES} ranked matches to get on the ladder!`)
         : null,
       rows.length > 0 ? h('ol', { class: 'lb-list' }, rows.map(row)) : null);
     // Your own row in view: highlighted in place, or pinned at the bottom.

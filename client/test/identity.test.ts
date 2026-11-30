@@ -13,7 +13,7 @@ import { FakeSocket } from './fake-socket';
 const look: Look = { character: 'avocado' };
 const you: PlayerProfile = { id: 'p1', nickname: 'Mochi', look };
 const welcome: WelcomeMessage = { token: 'tok-1', you, resume: 'lobby' };
-const EXPIRED_TEXT = 'Welcome back! Pick your unit and jump in.';
+const EXPIRED_TEXT = 'Welcome back! Pick your character and jump in.';
 
 const flush = async () => {
   for (let i = 0; i < 5; i++) await Promise.resolve();

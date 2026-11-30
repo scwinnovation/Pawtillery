@@ -263,13 +263,13 @@ export function roomScreen(): Screen {
           mainBtn.disabled = !teamsOk || !signedInOk || !evenOk || waiting > 0;
           mainBtn.onclick = () => void act(request(ctx.socket, 'room.start', {}));
           hint.textContent = !teamsOk
-            ? 'Each team needs at least one unit.'
+            ? 'Each team needs at least one player.'
             : !signedInOk
-              ? 'Ranked matches need every unit signed in.'
+              ? 'Ranked matches need every player signed in.'
               : !evenOk
               ? 'Ranked matches need even teams.'
               : waiting > 0
-              ? `Waiting for ${waiting} unit${waiting > 1 ? 's' : ''} to get ready…`
+              ? `Waiting for ${waiting} player${waiting > 1 ? 's' : ''} to get ready…`
               : 'Everyone is ready. Start the battle!';
         } else {
           mainBtn.textContent = me.ready ? 'Ready ✓' : 'Ready?';
@@ -292,7 +292,7 @@ export function roomScreen(): Screen {
         title.textContent = room.name;
         replaceChildren(meta,
           room.ranked ? h('span', { class: 'ranked-tag' }, '🏆 Ranked') : null,
-          `${sizeLabel(room.teamSize)} · ${mapName(room.mapId)} · ${room.members.length}/${room.teamSize * 2} units`);
+          `${sizeLabel(room.teamSize)} · ${mapName(room.mapId)} · ${room.members.length}/${room.teamSize * 2} players`);
         settingsBtn.hidden = room.hostId !== meId;
         saveBtn.hidden = ctx.account !== null || enabledProviders().length === 0 || room.status !== 'waiting';
 
