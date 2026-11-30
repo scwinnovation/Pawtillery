@@ -2,13 +2,13 @@
  * The salad family (Carrot Dart, Pickle Jar, Seed Rain): a juice-splash crown thrown up within the
  * blast radius, bubbles and leaf shreds; the Pickle Jar's lid spins up 120 units. Seed Rain's
  * payoff: a cloud forms at the apex as the packet bursts there, and a shadow darkens on the ground
- * for the 250 ms before each seed lands.
+ * for the 250 ms before each seed lands. Its dust: creamy puffs and juice droplets.
  */
 import type { ShotEvent } from '@game/shared';
 import type { BattleFx } from '../../../battle/fx';
 import { spawnDebris } from '../blast';
-import type { FamilyFx } from './base';
-import { DEFAULT_FAMILY } from './base';
+import type { DustLook, FamilyFx } from './base';
+import { DEFAULT_FAMILY, spawnDust } from './base';
 
 /** Carrot juice and pickle brine: the brine reads against the fire. */
 const JUICE = ['#ffb347', '#9ad84a'] as const;
@@ -39,12 +39,16 @@ const CLOUD_MIN_MS = 600;
 const CLOUD_MAX_MS = 3000;
 /** Half the cloud's width when the seeds don't say (a single seed). */
 const CLOUD_HALF = 40;
+export const SALAD_DUST: DustLook = { puff: '#f6ecd2', kind: 'droplet', bits: JUICE };
 
 type Projectile = Extract<ShotEvent, { type: 'projectile' }>;
 
 export const SALAD_FX: FamilyFx = {
   ...DEFAULT_FAMILY,
   trail: 'juice',
+  dust(fx, x, y) {
+    spawnDust(fx, x, y, SALAD_DUST);
+  },
   onImpact(fx, imp) {
     spawnDebris(fx.particles, imp.x, imp.y, imp.slot, fx.terrainColors, fx.rand);
     if (imp.kind !== 'explosion' || !(imp.radius > 0)) return;

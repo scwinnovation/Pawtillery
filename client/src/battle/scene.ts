@@ -19,7 +19,7 @@ import {
   type UnitState, type ChatMessage, type MapDef, type MatchAngleMessage, type MatchEventsMessage, type MatchItemMessage,
   type MatchResult, type MatchSelectShotMessage, type MatchShotMessage, type MatchSnapshot, type MatchTurnMessage,
   type MatchWalkMessage, type RankBadge, type RoomState, type ShotEvent, type ShotSlot, type TeamId, type TurnInfo, type Vec2,
-  type WeaponId,
+  type VehicleId, type WeaponId,
 } from '@game/shared';
 import {
   art, isBlinking, OUTLINE, PHONE_OUTLINE_BOOST, rankBadgeCanvas, SHOT_SCALE, SS_SHOT_SCALE, UNIT_VISUAL_TOP,
@@ -42,7 +42,7 @@ import { CUT_IN_MS, CutIn, introCharge, type CutInSpot } from './cut-in';
 import { DirectDrag, type AimScreen, type DragFeedback, type DragReadout } from './drag';
 import { BattleFx, LATE_MS, hitReaction, type HitReaction } from './fx';
 import { Hud, type HudState } from './hud';
-import { bendsAfter, findImpacts, planBends, type Impact } from './impact-plan';
+import { bendsAfter, drillEntries, findImpacts, planBends, type Impact } from './impact-plan';
 import { installKeyboard } from './input-keyboard';
 import { installTouch } from './input-touch';
 import { createMatchChat, type MatchChat } from './match-chat';
@@ -158,6 +158,10 @@ interface ShotRun extends Running {
   impacts: Impact[];
   /** The shot's events, for the families' look-ahead on its first frame. */
   events: readonly ShotEvent[];
+  /** The shooter's family (from the first launch), for its dust; null if nothing launched. */
+  vehicle: VehicleId | null;
+  /** The terrain carves where a drill bites in, which kick up the family's dust. */
+  drillEntries: ReadonlySet<ShotEvent>;
   /** The slow-motion window (presentation ms), if any. */
   slow: Extract<Bend, { kind: 'slow' }> | null;
   /** Presentation ms as of the last frame (null before the first). */
@@ -441,8 +445,11 @@ export class BattleScene implements DragFeedback {
     // joiner starts level with real time: the bends behind it are not replayed.
     const elapsed = Math.max(0, this.clock.now() - msg.serverNow);
     const ahead = bendsAfter(bends, elapsed);
+    const launch = msg.events.find((e) => e.type === 'projectile');
+    if (team) this.fx.shotColor = this.teamColor[team];
     this.shot = {
       pb: new Playback(msg.events, msg.durationMs), start: now - elapsed, warp: new TimeWarp(ahead, msg.durationMs), impacts, events: msg.events,
+      vehicle: launch?.type === 'projectile' ? weaponInfo(launch.weapon).vehicle : null, drillEntries: drillEntries(msg.events),
       slow: ahead.find((b): b is Extract<Bend, { kind: 'slow' }> => b.kind === 'slow') ?? null, lastMs: null, landed: false,
       ss: msg.slot === 'ss', released: false, cutIn: msg.slot === 'ss' && elapsed < CUT_IN_MS ? this.cutInFor(msg) : null,
     };
@@ -614,7 +621,7 @@ export class BattleScene implements DragFeedback {
           shot.released = true;
           if (live) this.release(shot, ms - e.t);
         }
-        this.play(e, live);
+        this.play(e, live, shot);
       }
       this.shotFrame = f;
       this.shotMs = ms;
@@ -684,12 +691,15 @@ export class BattleScene implements DragFeedback {
   }
 
   /**
-   * One event, as it happens on screen (world clock `fxNow`). A `live` event also sounds and
-   * gets the flashy effects; a skipped (fast-forwarded) or late one is silent: no particles,
-   * lettering, flash or shake, though craters and scorch still apply.
+   * One event, as it happens on screen (world clock `fxNow`), of `shot` (null: an item's or a
+   * forfeit's). A `live` event also sounds and gets the flashy effects; a skipped
+   * (fast-forwarded) or late one is silent: no particles, lettering, flash or shake, though
+   * craters and scorch still apply. A shot's bounces, beam shafts and drill bites kick up its
+   * family's dust.
    */
-  private play(e: ShotEvent, live: boolean): void {
+  private play(e: ShotEvent, live: boolean, shot: ShotRun | null = null): void {
     const now = this.fxNow;
+    const vehicle = shot?.vehicle ?? null;
     if (live) this.sound(e);
     switch (e.type) {
       case 'projectile':
@@ -701,7 +711,8 @@ export class BattleScene implements DragFeedback {
         break;
       case 'terrain':
         this.terrain.apply(e.change);
-        if (live && e.change.kind === 'column') this.fx.dust(e.change.x, e.change.fromY, now);
+        if (live && e.change.kind === 'column') this.fx.dust(e.change.x, e.change.fromY, now, vehicle);
+        else if (live && e.change.kind === 'circle' && shot?.drillEntries.has(e)) this.fx.dust(e.change.x, e.change.y, now, vehicle);
         break;
       case 'damage': {
         const u = this.byId.get(e.unitId);
@@ -742,7 +753,7 @@ export class BattleScene implements DragFeedback {
         break;
       }
       case 'bounce':
-        if (live) this.fx.dust(e.x, e.y, now);
+        if (live) this.fx.dust(e.x, e.y, now, vehicle);
         break;
       case 'strike':
         if (live) this.fx.strike(e.x, e.fromY, e.toY, now);

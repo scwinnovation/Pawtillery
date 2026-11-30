@@ -2,13 +2,14 @@
  * The pod family (Bouncy Pea, Rolling Onion, Giant Pea): three staggered springy rings out to the
  * blast radius and vine curls. Giant Pea's payoff: a glowing vine thread grows from each bounce to
  * the next as the pea hops there, and every thread snaps (a burst of fibres) at the last impact.
+ * Its dust: pale green puffs and leaf fibres.
  */
 import type { BattleFx } from '../../../battle/fx';
 import type { Impact } from '../../../battle/impact-plan';
 import { spawnDebris } from '../blast';
 import { linkPoint } from '../marks';
-import type { FamilyFx } from './base';
-import { DEFAULT_FAMILY } from './base';
+import type { DustLook, FamilyFx } from './base';
+import { DEFAULT_FAMILY, spawnDust } from './base';
 
 const LEAF = ['#4fa83a', '#8fdc3e', '#c4ec7a'] as const;
 /** The springy rings start this long after the impact. */
@@ -20,12 +21,16 @@ const CURL_DRAG = 2.5;
 const SNAP_FIBRES = 6;
 /** At most this many threads in one shot. */
 const MAX_THREADS = 8;
+export const POD_DUST: DustLook = { puff: '#dcefc0', kind: 'fibre', bits: LEAF };
 
 const at = { x: 0, y: 0 };
 
 export const POD_FX: FamilyFx = {
   ...DEFAULT_FAMILY,
   trail: 'vine',
+  dust(fx, x, y) {
+    spawnDust(fx, x, y, POD_DUST);
+  },
   onImpact(fx, imp, now) {
     spawnDebris(fx.particles, imp.x, imp.y, imp.slot, fx.terrainColors, fx.rand);
     if (imp.kind !== 'explosion' || !(imp.radius > 0)) return;

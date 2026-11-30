@@ -1,9 +1,11 @@
 /**
  * The short-lived world marks the family recipes compose (world units, ages in ms):
- * - pulses: a core re-flare, a shock ring and a springy ring. Each stays within the radius it is
- *   given, ink and stroke width included, so a recipe passing the real blast radius stays honest;
+ * - pulses: a core re-flare, a shock ring, a springy ring and a heat ring. Each stays within the
+ *   radius it is given, ink and stroke width included, so a recipe passing the real blast radius
+ *   stays honest;
  * - links: a glowing vine thread arching between two points, grown towards the second;
- * - decals: lingering marks on the ground (a seed splat, a landing shadow).
+ * - decals: lingering marks on the ground (a seed splat, a landing shadow, ground cracks, a scorch
+ *   dot) and the molten glow of a beam's shaft.
  * Everything but the flare's hot core is translucent (alpha ≤ 0.6), so none of it reads as solid.
  * Drawing is pure (no randomness) and allocation-free.
  */
@@ -12,11 +14,11 @@ import { easeOutElastic, easeOutExpo, easeOutQuad } from './ease';
 
 type Ctx = CanvasRenderingContext2D;
 
-export type PulseKind = 'flare' | 'shock' | 'spring';
-export type DecalKind = 'splat' | 'crack' | 'molten' | 'shadow';
+export type PulseKind = 'flare' | 'shock' | 'spring' | 'heat';
+export type DecalKind = 'splat' | 'crack' | 'molten' | 'shadow' | 'scorch';
 
 /** How long each pulse lasts. */
-export const PULSE_MS: Readonly<Record<PulseKind, number>> = { flare: 260, shock: 240, spring: 700 };
+export const PULSE_MS: Readonly<Record<PulseKind, number>> = { flare: 260, shock: 240, spring: 700, heat: 320 };
 
 const FLARE_GROW_MS = 60;
 const FLARE_HOT = '#ffe066';
@@ -26,6 +28,9 @@ const SHOCK_FROM = 0.35;
 const SHOCK_WIDTH = 6;
 const SPRING_COLOR = '#8fdc3e';
 const SPRING_WIDTH = 4;
+const HEAT_COLOR = '#ff6a2a';
+const HEAT_FROM = 0.3;
+const HEAT_WIDTH = 9;
 /** Decorations never paint above this alpha. */
 const MAX_ALPHA = 0.6;
 
@@ -67,6 +72,12 @@ export function drawPulse(ctx: Ctx, kind: PulseKind, x: number, y: number, r: nu
       // Springs out to exactly r (its outer edge) and settles back inside, fading.
       const edge = (r * easeOutElastic(q)) / ELASTIC_PEAK;
       ring(ctx, x, y, edge, SPRING_WIDTH, SPRING_COLOR, alpha0 * MAX_ALPHA * (1 - q) * (1 - q));
+      break;
+    }
+    case 'heat': {
+      // A thick shimmer of heat rolling out from 0.3r to exactly r (its outer edge), thinning.
+      const lw = HEAT_WIDTH * (1 - 0.7 * q);
+      ring(ctx, x, y, r * (HEAT_FROM + (1 - HEAT_FROM) * easeOutQuad(q)), lw, HEAT_COLOR, alpha0 * MAX_ALPHA * (1 - q));
       break;
     }
   }
@@ -157,12 +168,30 @@ const SPLAT_LOBES = 7;
 const SPLAT_SEEDS = 7;
 const SHADOW_COLOR = '#1a1420';
 const SHADOW_LEAD_MS = 250;
+const CRACK_INK = '#2a1a10';
+const CRACK_ALPHA = 0.55;
+const CRACK_WIDTH = 2.5;
+const CRACK_GROW_MS = 150;
+const CRACK_FADE_MS = 500;
+/** Cracks per decal, and the jagged segments in each. */
+const CRACKS = 6;
+const CRACK_STEPS = 4;
+const MOLTEN = '#ff4a1e';
+const MOLTEN_HOT = '#ffd04a';
+const MOLTEN_FADE_MS = 1200;
+const SCORCH = '#2a1a10';
+const SCORCH_ALPHA = 0.45;
+const SCORCH_FLAT = 0.45;
+const SCORCH_FADE_MS = 500;
 
 /**
  * A decal of radius `r` at (x, y): `ageMs` since it was laid (NaN or negative: fully formed) and
- * `leftMs` until it goes. Every decal stays within r.
+ * `leftMs` until it goes. Every decal stays within r; a `molten` shaft is `r` tall either side of
+ * y and `halfW` wide either side of x.
  */
-export function drawDecal(ctx: Ctx, kind: DecalKind, x: number, y: number, r: number, ageMs: number, leftMs: number): void {
+export function drawDecal(
+  ctx: Ctx, kind: DecalKind, x: number, y: number, r: number, ageMs: number, leftMs: number, halfW = r,
+): void {
   if (!(leftMs > 0) || !(r > 0)) return;
   const alpha0 = ctx.globalAlpha;
   ctx.save();
@@ -212,10 +241,54 @@ export function drawDecal(ctx: Ctx, kind: DecalKind, x: number, y: number, r: nu
       ctx.fill();
       break;
     }
-    case 'crack':
-    case 'molten':
-      // Laid by the root and chili recipes; not drawn yet.
+    case 'crack': {
+      // Jagged cracks running out along and into the ground, reaching at most r (ink included).
+      const grow = ageMs >= 0 ? easeOutQuad(Math.min(1, ageMs / CRACK_GROW_MS)) : 1;
+      const lw = Math.min(CRACK_WIDTH, r * 0.2);
+      const reach = (r - lw / 2) * grow;
+      ctx.globalAlpha = alpha0 * CRACK_ALPHA * Math.min(1, leftMs / CRACK_FADE_MS);
+      ctx.strokeStyle = CRACK_INK;
+      ctx.lineWidth = lw;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      for (let i = 0; i < CRACKS; i++) {
+        // Fanned below the surface, from nearly flat on the left to nearly flat on the right.
+        const a = Math.PI * (0.06 + (0.88 * i) / (CRACKS - 1));
+        ctx.moveTo(x, y);
+        for (let k = 1; k <= CRACK_STEPS; k++) {
+          const d = (reach * k) / CRACK_STEPS * (0.75 + 0.25 * (((i + k) * 3) % 4) / 3);
+          const zig = (k % 2 ? 1 : -1) * 0.22 * (k < CRACK_STEPS ? 1 : 0);
+          ctx.lineTo(x + Math.cos(a + zig) * d, y + Math.sin(a + zig) * d);
+        }
+      }
+      ctx.stroke();
       break;
+    }
+    case 'molten': {
+      // The shaft's walls glowing molten, cooling from the centre out as it fades.
+      const fade = Math.min(1, leftMs / MOLTEN_FADE_MS);
+      ctx.globalAlpha = alpha0 * MAX_ALPHA * fade;
+      ctx.fillStyle = MOLTEN;
+      ctx.beginPath();
+      ctx.rect(x - halfW, y - r, halfW * 2, r * 2);
+      ctx.fill();
+      ctx.globalAlpha = alpha0 * MAX_ALPHA * fade * fade;
+      ctx.fillStyle = MOLTEN_HOT;
+      ctx.beginPath();
+      ctx.rect(x - halfW * 0.5, y - r, halfW, r * 2);
+      ctx.fill();
+      break;
+    }
+    case 'scorch': {
+      // A small dark burn lying flat on the ground.
+      ctx.globalAlpha = alpha0 * SCORCH_ALPHA * Math.min(1, leftMs / SCORCH_FADE_MS);
+      ctx.fillStyle = SCORCH;
+      ctx.beginPath();
+      ctx.ellipse(x, y, r, r * SCORCH_FLAT, 0, 0, TAU);
+      ctx.fill();
+      break;
+    }
   }
   ctx.restore();
 }

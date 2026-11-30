@@ -9,7 +9,6 @@ import { drawCharacterPortrait } from './characters';
 import type { Expression } from './characters/face';
 import { drawUnit, type UnitPose } from './vehicles';
 import { drawProjectile, type ProjectileLook } from './projectiles';
-import { drawStrike } from './effects';
 import { drawBackground, terrainStyle, type Cam, type TerrainStyle } from './background';
 import { drawRankBadge } from './rank';
 
@@ -49,8 +48,6 @@ export interface ArtKit {
   drawBlast(ctx: Ctx, x: number, y: number, radius: number, ageMs: number, style?: BlastStyle): void;
   /** Comic lettering on a starburst centred on (x, y) (screen px), `ageMs` into its life, `px` tall. */
   drawLettering(ctx: Ctx, text: string, x: number, y: number, ageMs: number, px: number): void;
-  /** The beam from the sky at column `x`. */
-  drawStrike(ctx: Ctx, x: number, fromY: number, toY: number, progress: number): void;
   /**
    * Fills a `w`×`h` viewport in screen space (call it before applying the camera transform).
    * `cam.x, cam.y` is the world point at the viewport's top-left corner and `cam.zoom` the screen
@@ -73,7 +70,6 @@ export const art: ArtKit = {
   drawProjectile,
   drawBlast: (ctx, x, y, radius, ageMs, style = BASE_BLAST) => drawBlast(ctx, x, y, radius, ageMs, style),
   drawLettering,
-  drawStrike,
   drawBackground,
   terrainStyle,
   drawPortrait: (ctx, look, size, expression) => drawCharacterPortrait(ctx, look.character, size, expression),

@@ -611,12 +611,11 @@ describe('projectiles and effects', () => {
     }
   });
 
-  test('blast, lettering and strike paint through their whole lifetime', () => {
+  test('blast and lettering paint through their whole lifetime', () => {
     for (const p of [0, 0.2, 0.5, 0.8, 1]) {
       for (const draw of [
         (ctx: CanvasRenderingContext2D) => art.drawBlast(ctx, 10, 10, 40, p * 900),
         (ctx: CanvasRenderingContext2D) => art.drawLettering(ctx, 'THWOMP!', 10, 10, p * 620, 40),
-        (ctx: CanvasRenderingContext2D) => art.drawStrike(ctx, 10, -300, 200, p),
       ]) {
         const { ctx, calls } = mockContext();
         expect(() => draw(ctx)).not.toThrow();

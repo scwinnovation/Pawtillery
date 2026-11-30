@@ -1,7 +1,7 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, it, test } from 'vitest';
 import { weaponInfo, type ShotEvent, type WeaponId } from '@game/shared';
 import {
-  DIRECT_STOP_MS, HIT_STOP_MS, SLOW_FACTOR, SLOW_LEAD_MS, bendsAfter, findImpacts, planBends, type Impact,
+  DIRECT_STOP_MS, HIT_STOP_MS, SLOW_FACTOR, SLOW_LEAD_MS, bendsAfter, drillEntries, findImpacts, planBends, type Impact,
 } from '../src/battle/impact-plan';
 import type { Bend } from '../src/battle/time-warp';
 
@@ -96,5 +96,20 @@ describe('bendsAfter', () => {
     ]);
     expect(bendsAfter(bends, 1500)).toEqual([{ kind: 'freeze', at: 1500, ms: 140 }]);
     expect(bendsAfter(bends, 1600)).toEqual([]);
+  });
+});
+
+describe('drillEntries', () => {
+  const carve = (t: number, x: number, y: number, r = 14): ShotEvent => ({ t, type: 'terrain', change: { kind: 'circle', x, y, r } });
+
+  it("marks where each drill bites in: a tunnel's first carve, not the carves along it or a crater", () => {
+    const a = [carve(300, 100, 400), carve(310, 105, 406), carve(320, 110, 412)];
+    // A second drill (the double mod), its carves interleaved with the first's.
+    const b = [carve(305, 300, 380), carve(315, 305, 386)];
+    const boom: ShotEvent = { t: 330, type: 'explosion', x: 115, y: 418, radius: 40, weapon: 'radish-drill' };
+    const crater = carve(330, 115, 418, 36);
+    const events: ShotEvent[] = [a[0]!, b[0]!, a[1]!, b[1]!, a[2]!, boom, crater];
+    expect([...drillEntries(events)]).toEqual([a[0], b[0]]);
+    expect(drillEntries([boom, crater]).size).toBe(0);
   });
 });

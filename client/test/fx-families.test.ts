@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { WEAPONS, weaponInfo, type ShotEvent, type VehicleId, type WeaponId } from '@game/shared';
+import { BASE_BLAST } from '../src/art/fx/blast';
+import { drawBeam } from '../src/art/fx/beam';
 import { FAMILY_FX } from '../src/art/fx/families';
+import { POD_DUST } from '../src/art/fx/families/pod-launcher';
+import { ROOT_DUST, SOIL } from '../src/art/fx/families/root-drill';
 import { PULSE_MS, drawPulse } from '../src/art/fx/marks';
 import { MAX_PARTICLES, Particles, type ParticleSpec } from '../src/art/fx/particles';
 import { setSpriteFactory } from '../src/art/fx/sprites';
@@ -266,6 +270,7 @@ describe('family recipes: salad', () => {
 describe('family recipes: budget and timers', () => {
   const SHOTS: [VehicleId, WeaponId][] = [
     ['crate-tank', 'mega-melon'], ['pod-launcher', 'giant-pea'], ['salad-slinger', 'seed-rain'], ['salad-slinger', 'pickle-jar'],
+    ['chili-blaster', 'hot-chili'], ['popcorn-mortar', 'popcorn-storm'], ['root-drill', 'deep-root'], ['root-drill', 'groundbreaker'],
   ];
 
   /** One impact's share of the pool: six impacts in flight together fit without evicting any. */
@@ -282,7 +287,12 @@ describe('family recipes: budget and timers', () => {
     let next = 0;
     for (let t = 10; t <= 3000; t += 10) {
       fx.update(t, 10, ground);
-      while (next < impacts.length && impacts[next]!.t <= t) fx.impact(impacts[next++]!, t);
+      while (next < impacts.length && impacts[next]!.t <= t) {
+        const imp = impacts[next++]!;
+        // As the scene plays a strike: the beam, then the impact.
+        if (imp.kind === 'strike') fx.strike(imp.x, imp.y, imp.y + 80, t);
+        fx.impact(imp, t);
+      }
       expect(fx.particles.count).toBeLessThanOrEqual(MAX_PARTICLES);
     }
     return { fx, spawned: spawn.mock.calls.length };
@@ -309,6 +319,9 @@ describe('family recipes: budget and timers', () => {
       ['crate-tank', [hit('mega-melon', { t: 400 })], []],
       ['pod-launcher', pea, []],
       ['salad-slinger', rain.impacts, rain.events],
+      ['chili-blaster', beamShot(400).impacts, beamShot(400).events],
+      ['popcorn-mortar', Array.from({ length: 8 }, (_, i) => hit('popcorn-storm', { t: 400 + i * 40, x: 200 + i * 40, index: i })), []],
+      ['root-drill', [hit('groundbreaker', { t: 400 })], []],
     ];
     for (const [vehicle, impacts, events] of shots) {
       const { spawned } = play(vehicle, impacts, events);
@@ -375,6 +388,295 @@ describe('family recipes: budget and timers', () => {
       if (e.name !== 'fill' && e.name !== 'stroke') continue;
       if (e.name === 'fill' && flareFills.has(e.fillStyle as string)) continue;
       expect(e.alpha as number).toBeLessThanOrEqual(0.6 + 1e-9);
+    }
+  });
+});
+
+/** The beam's half width: the real damage column is twice it (24 units). */
+const HALF = (() => {
+  const b = WEAPONS['chili-beam'].behavior;
+  return b.kind === 'beam' ? b.halfWidth : Number.NaN;
+})();
+
+/** A Chili Beam striking column x = 600 at contact y 300, its shaft dug to 380, at shot time t. */
+function beamShot(t: number): { events: ShotEvent[]; impacts: Impact[] } {
+  const events: ShotEvent[] = [
+    { t: 0, type: 'projectile', id: 1, weapon: 'chili-beam', path: [[100, 500], [600, 300]] },
+    { t, type: 'strike', x: 600, fromY: 300, toY: 380, weapon: 'chili-beam' },
+  ];
+  return { events, impacts: [hit('chili-beam', { t, kind: 'strike', x: 600, y: 300, radius: 0 })] };
+}
+
+describe('family recipes: chili', () => {
+  it('chili beam core is exactly 24 wide and glow 48 with alpha ≤ 0.35', () => {
+    expect(HALF).toBe(12);
+    const fx = make();
+    run(fx, 0, 0);
+    fx.strike(600, 300, 380, 0);
+    expect(fx.liveColumns()).toEqual([{ kind: 'beam', x: 600, fromY: 300, toY: 380, halfW: HALF, until: 500 }]);
+    let cores = 0;
+    let glows = 0;
+    for (let age = 0; age < 500; age += 10) {
+      const { ctx, log } = mockContext();
+      ctx.globalAlpha = 1;
+      drawBeam(ctx, 600, 0, 300, 380, HALF, age);
+      for (const e of log) {
+        if (e.name !== 'fillRect') continue;
+        const [x0, , w] = e.args as number[];
+        if ((e.alpha as number) > 0.35 + 1e-9) {
+          // Solid: inside the damage column, and the widest solid band is exactly it.
+          expect(x0!).toBeGreaterThanOrEqual(600 - HALF - 1e-9);
+          expect(x0! + w!).toBeLessThanOrEqual(600 + HALF + 1e-9);
+          if (Math.abs(x0! - (600 - HALF)) < 1e-9 && Math.abs(w! - 2 * HALF) < 1e-9) cores++;
+        } else {
+          // Glow: translucent, reaching at most 24 either side (48 across).
+          expect(x0!).toBeGreaterThanOrEqual(600 - 2 * HALF - 1e-9);
+          expect(x0! + w!).toBeLessThanOrEqual(600 + 2 * HALF + 1e-9);
+          if (Math.abs(w! - 4 * HALF) < 1e-9) glows++;
+        }
+      }
+    }
+    expect(cores).toBeGreaterThan(30);
+    expect(glows).toBeGreaterThan(30);
+  });
+
+  it('chili beam draws no fire blast', () => {
+    const fx = make();
+    const { impacts } = beamShot(0);
+    run(fx, 0, 0);
+    fx.strike(600, 300, 380, 0);
+    fx.impact(impacts[0]!, 0);
+    expect(fx.livePulses()).toHaveLength(0);
+    const fire = new Set<string>(BASE_BLAST.fire);
+    for (let t = 0; t <= 600; t += 20) {
+      if (t > 0) run(fx, t, t);
+      const { ctx, log } = mockContext();
+      ctx.globalAlpha = 1;
+      fx.drawWorld(ctx, { left: 0, top: 0, right: 1000, bottom: 800 }, true);
+      for (const e of log) {
+        if (e.name === 'fill') expect(fire.has(e.fillStyle as string)).toBe(false);
+      }
+      // Nothing round is drawn wider than the beam's glow where it meets the ground.
+      for (const ext of arcExtents(log, 600, 300)) expect(ext).toBeLessThanOrEqual(2 * HALF + 1e-9);
+    }
+  });
+
+  it('chili beam targeting line appears 400 ms before the strike', () => {
+    const fx = make();
+    fx.shotColor = '#3ea8ff';
+    const { events, impacts } = beamShot(1000);
+    run(fx, 0, 0);
+    FAMILY_FX['chili-blaster'].onShotStart!(fx, impacts, 0, events);
+    run(fx, 10, 590);
+    expect(fx.liveColumns()).toHaveLength(0);
+    run(fx, 600, 600);
+    expect(fx.liveColumns()).toEqual([{ kind: 'aim', x: 600, fromY: 300, toY: 300, halfW: 0, until: 1000 }]);
+    const { ctx, log } = mockContext();
+    fx.drawWorld(ctx, { left: 0, top: 0, right: 1000, bottom: 800 }, true);
+    expect(log.some((e) => e.name === 'setLineDash')).toBe(true);
+    expect(log.some((e) => e.name === 'stroke' && e.strokeStyle === '#3ea8ff')).toBe(true);
+    run(fx, 610, 1000);
+    expect(fx.liveColumns()).toHaveLength(0);
+  });
+
+  it('molten decal lasts 2 s', () => {
+    const fx = make();
+    run(fx, 0, 0);
+    fx.strike(600, 300, 380, 0);
+    expect(fx.liveDecals()).toEqual([{ kind: 'molten', x: 600, y: 340, r: 40, until: 2000 }]);
+    run(fx, 10, 1990);
+    expect(fx.liveDecals().map((d) => d.kind)).toEqual(['molten']);
+    run(fx, 2000, 2000);
+    expect(fx.liveDecals()).toHaveLength(0);
+  });
+
+  it('a chili impact: a heat ring within r, 10 additive crackle sparks and a scorch dot', () => {
+    const fx = make();
+    run(fx, 0, 0);
+    const spawn = vi.spyOn(fx.particles, 'spawn');
+    const chili = hit('hot-chili');
+    fx.impact(chili, 0);
+    const sparks = spawn.mock.calls.map(([s]) => s).filter((s) => s.kind === 'spark');
+    expect(sparks).toHaveLength(10);
+    for (const s of sparks) expect(s.additive).toBe(true);
+    expect(fx.livePulses()).toEqual([expect.objectContaining({ kind: 'heat', r: chili.radius })]);
+    for (let age = 0; age <= PULSE_MS.heat; age += 5) {
+      const { ctx, log } = mockContext();
+      drawPulse(ctx, 'heat', chili.x, chili.y, chili.radius, age);
+      for (const e of arcExtents(log, chili.x, chili.y)) expect(e).toBeLessThanOrEqual(chili.radius + 1e-9);
+    }
+    run(fx, 10, 10);
+    const dot = fx.liveDecals().find((d) => d.kind === 'scorch')!;
+    expect(dot).toMatchObject({ x: 500, y: 420 });
+    expect(dot.r).toBeLessThan(chili.radius / 2);
+  });
+});
+
+describe('family recipes: popcorn', () => {
+  /** Popcorn Storm's eight sub-shells landing 1000–1280 ms into the shot. */
+  const storm = (): Impact[] => Array.from({ length: 8 }, (_, i) => hit('popcorn-storm', { t: 1000 + i * 40, x: 300 + i * 40, index: i }));
+
+  it('popcorn storm dims the sky by 0.25 until the last impact + 400 ms', () => {
+    const fx = make();
+    run(fx, 0, 0);
+    FAMILY_FX['popcorn-mortar'].onShotStart!(fx, storm(), 0, []);
+    run(fx, 10, 200);
+    expect(fx.skyDimAlpha).toBeCloseTo(0.25, 5);
+    run(fx, 210, 1680);
+    expect(fx.skyDimAlpha).toBeCloseTo(0.25, 5);
+    const { ctx, log } = mockContext();
+    fx.drawScreen(ctx, 800, 600, { x: 500, y: 400, zoom: 1 }, 1680);
+    const dim = log.find((e) => e.name === 'fillRect')!;
+    expect(dim.args).toEqual([0, 0, 800, 600]);
+    expect(dim.alpha).toBeCloseTo(0.25, 5);
+    run(fx, 1690, 2000);
+    expect(fx.skyDimAlpha).toBe(0);
+    // Other popcorn shots leave the sky alone.
+    const plain = make();
+    run(plain, 0, 0);
+    FAMILY_FX['popcorn-mortar'].onShotStart!(plain, [hit('popcorn', { t: 800 })], 0, []);
+    run(plain, 10, 300);
+    expect(plain.skyDimAlpha).toBe(0);
+  });
+
+  it('motion off skips the sky dim', () => {
+    const fx = new BattleFx({ motion: () => MOTION.off, phone: () => false, terrainColors: ['#b88a5a'], rand: () => 0 });
+    run(fx, 0, 0);
+    fx.skyDim(0.25, 1000);
+    run(fx, 10, 500);
+    expect(fx.skyDimAlpha).toBe(0);
+    const { ctx, calls } = mockContext();
+    fx.drawScreen(ctx, 800, 600, { x: 500, y: 400, zoom: 1 }, 500);
+    expect(calls).not.toContain('fillRect');
+  });
+
+  it('a new shot clears the sky dim', () => {
+    const fx = make();
+    run(fx, 0, 0);
+    fx.skyDim(0.25, 1000);
+    run(fx, 10, 300);
+    expect(fx.skyDimAlpha).toBeGreaterThan(0);
+    fx.clearTransient();
+    expect(fx.skyDimAlpha).toBe(0);
+  });
+
+  it('a popcorn impact: a buttery puff and 10 kernels falling over 2.5 s', () => {
+    const fx = make();
+    const spawn = vi.spyOn(fx.particles, 'spawn');
+    fx.impact(hit('popcorn'), 0);
+    const kernels = spawn.mock.calls.map(([s]) => s).filter((s) => s.kind === 'tuft');
+    expect(kernels).toHaveLength(10);
+    for (const k of kernels) {
+      expect(k.lifeMs).toBe(2500);
+      expect(k.drag).toBeGreaterThan(0);
+      expect(['#fffbe8', '#ffcf4a']).toContain(k.color);
+    }
+  });
+});
+
+describe('family recipes: root', () => {
+  it('groundbreaker adds two aftershocks of 0.35 trauma at +250 and +550 ms', () => {
+    const fx = make();
+    run(fx, 900, 1000);
+    const add = vi.spyOn(fx.trauma, 'add');
+    fx.impact(hit('groundbreaker'), 1000);
+    expect(add.mock.calls).toEqual([[0.8]]);
+    run(fx, 1010, 1240);
+    expect(add).toHaveBeenCalledTimes(1);
+    run(fx, 1250, 1250);
+    expect(add.mock.calls).toEqual([[0.8], [0.35]]);
+    run(fx, 1260, 1540);
+    expect(add).toHaveBeenCalledTimes(2);
+    run(fx, 1550, 1550);
+    expect(add.mock.calls).toEqual([[0.8], [0.35], [0.35]]);
+    run(fx, 1560, 3000);
+    expect(add).toHaveBeenCalledTimes(3);
+    // The other root shots have no aftershocks.
+    const radish = make();
+    run(radish, 0, 0);
+    const radishAdd = vi.spyOn(radish.trauma, 'add');
+    radish.impact(hit('radish-drill'), 0);
+    run(radish, 10, 1000);
+    expect(radishAdd).toHaveBeenCalledTimes(1);
+  });
+
+  it('the aftershocks fire even when they come due late (a stalled frame)', () => {
+    const fx = make();
+    run(fx, 0, 0);
+    const add = vi.spyOn(fx.trauma, 'add');
+    fx.impact(hit('groundbreaker'), 0);
+    fx.update(600, 600, ground); // 350 ms past the first aftershock
+    expect(add.mock.calls).toEqual([[0.8], [0.35], [0.35]]);
+  });
+
+  it('the root geyser rises 2r', () => {
+    const fx = make(Math.random);
+    const spawn = vi.spyOn(fx.particles, 'spawn');
+    const radish = hit('radish-drill');
+    fx.impact(radish, 0);
+    const specs = spawn.mock.calls.map(([s]) => s);
+    const soil = new Set<string>(SOIL);
+    const geyser = specs.filter((s) => s.kind === 'chunk' && soil.has(s.color));
+    expect(geyser).toHaveLength(16);
+    const peaks = geyser.map((s) => (s.vy * s.vy) / (2 * s.gravity!));
+    for (const s of geyser) {
+      expect(s.vy).toBeLessThan(0);
+      expect(s.drag ?? 0).toBe(0);
+    }
+    expect(Math.max(...peaks)).toBeLessThanOrEqual(2 * radish.radius + 1e-9);
+    expect(Math.max(...peaks)).toBeGreaterThan(1.8 * radish.radius);
+    const rocks = specs.filter((s) => s.kind === 'chunk' && !soil.has(s.color));
+    expect(rocks).toHaveLength(6);
+    run(fx, 0, 10);
+    expect(fx.liveDecals()).toEqual([expect.objectContaining({ kind: 'crack', x: 500, y: 420 })]);
+    expect(fx.liveDecals()[0]!.r).toBeLessThanOrEqual(radish.radius);
+  });
+
+  it('a drill bursting underground erupts its geyser from the surface above', () => {
+    const fx = make();
+    run(fx, 0, 0);
+    const spawn = vi.spyOn(fx.particles, 'spawn');
+    fx.impact(hit('radish-drill', { y: 460 }), 0); // 40 below the surface (420)
+    const soil = new Set<string>(SOIL);
+    const geyser = spawn.mock.calls.map(([s]) => s).filter((s) => s.kind === 'chunk' && soil.has(s.color));
+    expect(geyser).toHaveLength(16);
+    for (const s of geyser) expect(s.y).toBe(420);
+  });
+
+  it('groundbreaker shakes dust off the nearest terrain edges within 2r', () => {
+    // Flat ground at 420 with a cliff dropping to 520 at x = 600 (100 right of the impact).
+    const cliff = (x: number): number => (x < 600 ? 420 : 520);
+    const fx = make();
+    for (let t = 0; t <= 0; t += 10) fx.update(t, 10, cliff);
+    fx.impact(hit('groundbreaker'), 0);
+    const spawn = vi.spyOn(fx.particles, 'spawn');
+    for (let t = 10; t <= 600; t += 10) fx.update(t, 10, cliff);
+    const edge = spawn.mock.calls.map(([s]) => s).filter((s) => s.kind === 'puff' && Math.abs(s.x - 600) <= 8 && s.vy >= 0);
+    expect(edge).toHaveLength(8);
+    for (const s of edge) expect(s.y).toBeLessThanOrEqual(420 + 1e-9);
+  });
+});
+
+describe('family dust', () => {
+  it('a pod bounce kicks up pod-coloured dust; a root drill soil; anything else the generic dust', () => {
+    const colours = (vehicle: VehicleId | null): string[] => {
+      const fx = make();
+      const spawn = vi.spyOn(fx.particles, 'spawn');
+      fx.dust(400, 420, 0, vehicle);
+      return spawn.mock.calls.map(([s]) => s.color);
+    };
+    const pod = colours('pod-launcher');
+    expect(pod.length).toBeGreaterThan(0);
+    for (const c of pod) expect([POD_DUST.puff, ...POD_DUST.bits]).toContain(c);
+    const root = colours('root-drill');
+    expect(root.length).toBeGreaterThan(0);
+    for (const c of root) expect([ROOT_DUST.puff, ...SOIL]).toContain(c);
+    expect(ROOT_DUST.bits).toEqual(SOIL);
+    const generic = colours(null);
+    expect(generic).not.toEqual(pod);
+    expect(generic).not.toEqual(root);
+    for (const v of ['crate-tank', 'pod-launcher', 'salad-slinger', 'chili-blaster', 'popcorn-mortar', 'root-drill'] as const) {
+      expect(FAMILY_FX[v].dust, v).toBeDefined();
     }
   });
 });

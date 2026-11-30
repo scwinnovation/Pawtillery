@@ -90,3 +90,26 @@ export function bendsAfter(bends: readonly Bend[], elapsedMs: number): Bend[] {
   }
   return out;
 }
+
+/** A drill carve this close to an earlier one continues that tunnel (they are 8 units apart). */
+const TUNNEL_GAP = 24;
+
+/**
+ * Where each drill bites into the ground: the first carve of every tunnel. A drill carves a circle
+ * every few units as it tunnels; a carve that is not an explosion's crater, with no earlier such
+ * carve within TUNNEL_GAP, starts a tunnel. The events themselves, for the scene to dust.
+ */
+export function drillEntries(events: readonly ShotEvent[]): Set<ShotEvent> {
+  const craters = new Set<string>();
+  for (const e of events) if (e.type === 'explosion') craters.add(`${e.x},${e.y}`);
+  const carves: { x: number; y: number }[] = [];
+  const out = new Set<ShotEvent>();
+  for (const e of events) {
+    if (e.type !== 'terrain' || e.change.kind !== 'circle') continue;
+    const { x, y } = e.change;
+    if (craters.has(`${x},${y}`)) continue;
+    if (!carves.some((c) => Math.hypot(c.x - x, c.y - y) < TUNNEL_GAP)) out.add(e);
+    carves.push({ x, y });
+  }
+  return out;
+}

@@ -5,6 +5,8 @@ import {
 } from '@game/shared';
 import { art } from '../src/art';
 import { FAMILY_FX } from '../src/art/fx/families';
+import { POD_DUST } from '../src/art/fx/families/pod-launcher';
+import { ROOT_DUST, SOIL } from '../src/art/fx/families/root-drill';
 import { MAX_PARTICLES } from '../src/art/fx/particles';
 import { drawRankBadge } from '../src/art/rank';
 import { CutIn } from '../src/battle/cut-in';
@@ -1064,6 +1066,64 @@ describe('BattleScene', () => {
       expect(seen.pendingAfterFirstFrame).toBeGreaterThan(0);
       expect(seen.shotMsBefore).toBeLessThan(seen.boomT);
       expect(seen.shotMsAtBoom).toBeGreaterThanOrEqual(seen.boomT);
+    });
+
+    test('groundbreaker aftershocks survive the catch-up and snap when its impact is the last event', () => {
+      const { scene, fire } = setup();
+      const { msg } = fire(70);
+      const t0 = performance.now();
+      scene.tick(t0);
+      // The impact is the shot's last event, so the shot ends SETTLE_TAIL_MS (900) after it.
+      scene.onShot({
+        ...msg,
+        events: [
+          { t: 0, type: 'projectile', id: 1, weapon: 'groundbreaker', path: [[400, 300], [500, 350], [600, 400]] },
+          { t: 300, type: 'explosion', x: 600, y: 400, radius: 70, weapon: 'groundbreaker' },
+        ],
+        durationMs: 1200,
+      });
+      const add = vi.spyOn(inner(scene).fx.trauma, 'add');
+      run(scene, t0, 10, 600);
+      expect(add.mock.calls).toEqual([[0.8]]);
+      // A stalled frame: presentation jumps from ~500 to ~940, the first aftershock (at 550) coming
+      // due ~390 ms late.
+      scene.tick(t0 + 950);
+      run(scene, t0, 960, 1600);
+      expect(add.mock.calls).toEqual([[0.8], [0.35], [0.35]]);
+    });
+
+    test("bounces and drill entries kick up the shooter family's dust", () => {
+      const { scene, fire } = setup();
+      const { msg } = fire(70);
+      const t0 = performance.now();
+      const colours = (events: ShotEvent[], from: number, to: number): string[] => {
+        scene.tick(t0);
+        scene.onShot({ ...msg, events, durationMs: 2000 });
+        run(scene, t0, 10, from - 10);
+        const spawn = vi.spyOn(inner(scene).fx.particles, 'spawn');
+        run(scene, t0, from, to);
+        const out = spawn.mock.calls.map(([sp]) => sp.color);
+        spawn.mockRestore();
+        return out;
+      };
+      const pod = colours([
+        { t: 0, type: 'projectile', id: 1, weapon: 'bouncy-pea', path: [[400, 300], [500, 350], [600, 400]] },
+        { t: 200, type: 'bounce', x: 500, y: 400 },
+      ], 150, 250);
+      expect(pod.length).toBeGreaterThan(0);
+      for (const c of pod) expect([POD_DUST.puff, ...POD_DUST.bits]).toContain(c);
+      const root = colours([
+        { t: 0, type: 'projectile', id: 1, weapon: 'radish-drill', path: [[400, 300], [500, 350], [600, 400]] },
+        { t: 300, type: 'terrain', change: { kind: 'circle', x: 600, y: 400, r: 14 } },
+        { t: 310, type: 'terrain', change: { kind: 'circle', x: 605, y: 406, r: 14 } },
+        { t: 320, type: 'terrain', change: { kind: 'circle', x: 610, y: 412, r: 14 } },
+      ], 250, 400);
+      expect(root.length).toBeGreaterThan(0);
+      expect(root.length).toBe(colours([
+        { t: 0, type: 'projectile', id: 1, weapon: 'radish-drill', path: [[400, 300], [500, 350], [600, 400]] },
+        { t: 300, type: 'terrain', change: { kind: 'circle', x: 600, y: 400, r: 14 } },
+      ], 250, 400).length); // one puff of dust at the entry, none along the tunnel
+      for (const c of root) expect([ROOT_DUST.puff, ...SOIL]).toContain(c);
     });
 
     test('additive blending only while frames take at most 20 ms', () => {

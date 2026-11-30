@@ -13,6 +13,7 @@ import {
   art, isBlinking, PHONE_OUTLINE_BOOST, rankBadgeLabel, SHOT_SCALE, SS_SHOT_SCALE, UNIT_VISUAL_TOP,
   type ProjectileLook, type UnitPose,
 } from './art';
+import { AIM_MS, BEAM_MS, drawAimLine, drawBeam } from './art/fx/beam';
 import { FAMILY_FX } from './art/fx/families';
 import { TRAIL_LIFE, TRAIL_STYLES, TrailBuffer, drawTrail, type TrailStyle } from './art/fx/trails';
 import { MAX_BODY_R, projectileScale } from './art/projectiles';
@@ -607,17 +608,19 @@ addPanels([{
   },
 }]);
 addPanels([{
-  title: 'Strike and lettering',
-  note: 'The beam strike, and comic lettering at 40 / 80 / 120 / 400 ms (pop 0.4 → 1.25 → 1.0, then the fade).',
+  title: 'Chili Beam and lettering',
+  note: 'The Chili Beam\'s targeting line and beam (core exactly 24 across, glow 48), and comic lettering at 40 / 80 / 120 / 400 ms (pop 0.4 → 1.25 → 1.0, then the fade).',
   w: 1320,
   h: 220,
   draw(ctx, t) {
     ctx.fillStyle = '#7cc6ff';
     ctx.fillRect(0, 0, 1320, 220);
     ground(ctx, 0, 1320, 174, 'sunny');
-    const loop = (t * 0.8) % 1;
-    art.drawStrike(ctx, 90, 0, 174, FROZEN === null ? loop : 0.3);
-    label(ctx, 'strike', 90, 202);
+    const loop = (t * 1000 * 0.8) % (AIM_MS + BEAM_MS);
+    const age = FROZEN === null ? loop : AIM_MS + 150;
+    if (age < AIM_MS) drawAimLine(ctx, 90, 0, 174, '#3ea8ff', AIM_MS - age);
+    else drawBeam(ctx, 90, 0, 174, 214, 12, age - AIM_MS);
+    label(ctx, 'chili beam', 90, 202);
     const words = ['THWOMP!', 'SPLAT!', 'SIZZLE!', 'KER-SPROUT!'];
     [40, 80, 120, 400].forEach((age, i) => {
       const x = 330 + i * 270;

@@ -10,16 +10,21 @@
  *   damage numbers, the trauma decay and the firing camera kick.
  *
  * Recipes build timed and lingering effects from generic primitives on the world clock: `later`
- * (a timer), `pulse` (a flare or ring within a radius), `link` (a vine thread between two points)
- * and `decal` (a mark on the ground). `clearTransient` drops pending timers, threads and decals.
+ * (a timer), `pulse` (a flare or ring within a radius), `link` (a vine thread between two points),
+ * `decal` (a mark on the ground), `column` (a beam or targeting line down a column) and `skyDim`
+ * (the whole view darkened). `clearTransient` drops pending timers, threads, decals, targeting
+ * lines and the dim.
  *
  * Everything is pooled: nothing is allocated per frame.
  */
-import { WEAPONS } from '@game/shared';
-import { art, OUTLINE } from '../art';
+import { WEAPONS, type VehicleId } from '@game/shared';
+import { OUTLINE } from '../art';
+import { drawAimLine, drawBeam } from '../art/fx/beam';
 import { BLAST_MS, drawBlast, drawFlashDisc, drawScreenFlash, screenFlashAlpha, type BlastStyle } from '../art/fx/blast';
 import { easeOutElastic, easeOutQuad } from '../art/fx/ease';
 import { FAMILY_FX } from '../art/fx/families';
+import { spawnDust, type DustLook } from '../art/fx/families/base';
+import { chiliBeam } from '../art/fx/families/chili-blaster';
 import { LETTER_MS, LETTER_PEAK, WORDS, drawLettering, letterHalfH, letterHalfW } from '../art/fx/lettering';
 import { PULSE_MS, drawDecal, drawLink, drawPulse, type DecalKind, type PulseKind } from '../art/fx/marks';
 import { CAM_KICK_PX, MUZZLE_MS, camKickAt, drawMuzzleFlash } from '../art/fx/muzzle';
@@ -33,7 +38,6 @@ type Ctx = CanvasRenderingContext2D;
 
 const FONT = 'ui-rounded, "Nunito", "Segoe UI Rounded", system-ui, sans-serif';
 const FLASH_DISC_MS = 50;
-const STRIKE_MS = 500;
 const NUMBER_MS = 1000;
 const NUMBER_POP_MS = 180;
 const NUMBER_PX = 38;
@@ -49,10 +53,10 @@ const EMBER_COLOR = '#ff7a2e';
 const EMBER_HZ = 6;
 const EMBER_MS = 1500;
 const WISP_COLOR = '#c9c2d4';
-const DUST_COLOR = '#f0dcbc';
-const PEBBLE_COLOR = '#7a5230';
+/** Dust where no family's own applies (an item's teleport, a family without dust). */
+const GENERIC_DUST: DustLook = { puff: '#f0dcbc', kind: 'chunk', bits: ['#7a5230'] };
 const MAX_BLASTS = 16;
-const MAX_STRIKES = 4;
+const MAX_COLUMNS = 4;
 const MAX_NUMBERS = 16;
 const MAX_MUZZLES = 4;
 const MAX_PULSES = 32;
@@ -71,6 +75,12 @@ const MUZZLE_SMOKE_MS = 450;
 const MUZZLE_SMOKE_SPEED = 90;
 /** A Special Shot's muzzle flash is this much bigger. */
 const SS_FLASH = 2;
+/** The sky dim comes in over this long and goes over this long after its end. */
+const DIM_IN_MS = 150;
+const DIM_OUT_MS = 200;
+const DIM_COLOR = '#140f2a';
+/** A beam column is culled this far either side of its centre (its glow). */
+const COLUMN_CULL = 60;
 
 export type NumberKind = 'damage' | 'direct' | 'heal';
 
@@ -130,12 +140,16 @@ export function hitReaction(ageMs: number, out: HitReaction): HitReaction {
 }
 
 interface BlastFx { live: boolean; x: number; y: number; r: number; start: number; style: BlastStyle }
-interface StrikeFx { live: boolean; x: number; fromY: number; toY: number; start: number }
+export type ColumnKind = 'aim' | 'beam';
+
+interface ColumnFx {
+  live: boolean; kind: ColumnKind; x: number; fromY: number; toY: number; halfW: number; color: string; start: number; until: number;
+}
 interface MuzzleFx { live: boolean; x: number; y: number; dir: number; w: number; scale: number; start: number }
 interface PulseFx { live: boolean; kind: PulseKind; x: number; y: number; r: number; start: number }
 interface LinkFx { live: boolean; x1: number; y1: number; x2: number; y2: number; start: number; reach: number; until: number }
-interface DecalFx { live: boolean; kind: DecalKind; x: number; y: number; r: number; start: number; until: number }
-interface Timer { live: boolean; at: number; seq: number; fn: (now: number) => void }
+interface DecalFx { live: boolean; kind: DecalKind; x: number; y: number; r: number; halfW: number; start: number; until: number }
+interface Timer { live: boolean; at: number; seq: number; followOn: boolean; fn: (now: number) => void }
 interface NumberFx {
   live: boolean; x: number; y: number; text: string; color: string; px: number; font: string; tag: string | null; start: number;
 }
@@ -155,6 +169,8 @@ export class BattleFx {
   readonly terrainColors: readonly string[];
   /** Asked to scorch the terrain around a crater (x, y, crater radius). */
   onScorch: (x: number, y: number, r: number) => void = () => {};
+  /** The shooter's team colour, set by the scene for each shot (the Chili Beam's targeting line). */
+  shotColor = '#ffffff';
 
   private readonly motion: () => MotionLook;
   private readonly phone: () => boolean;
@@ -164,7 +180,7 @@ export class BattleFx {
   private real = 0;
   private flashAt = -Infinity;
   private readonly blasts: BlastFx[] = [];
-  private readonly strikes: StrikeFx[] = [];
+  private readonly columns: ColumnFx[] = [];
   private readonly muzzles: MuzzleFx[] = [];
   private readonly pulses: PulseFx[] = [];
   private readonly links: LinkFx[] = [];
@@ -180,6 +196,8 @@ export class BattleFx {
   private kickY = 0;
   private readonly numbers: NumberFx[] = [];
   private readonly letter = { live: false, text: '', x: 0, y: 0, start: 0 };
+  /** The sky dim (world clock): from `from` until `until`, then fading out. */
+  private readonly dim = { amount: 0, from: 0, until: -Infinity };
 
   constructor(opts: BattleFxOptions) {
     this.motion = opts.motion;
@@ -225,50 +243,81 @@ export class BattleFx {
     family.onImpact(this, imp, now);
   }
 
-  /** Dust kicked up where a shot bounces or the ground is dug. */
-  dust(x: number, y: number, _now: number): void {
-    const rand = this.rand;
-    for (let i = 0; i < 5; i++) {
-      this.particles.spawn({
-        kind: 'puff', x: x + (rand() * 2 - 1) * 10, y, vx: (rand() * 2 - 1) * 60, vy: -30 - rand() * 40,
-        lifeMs: 600, size: 14, color: DUST_COLOR, drag: 2, grow: 0.6, fadeFrom: 0.4,
-      });
-    }
-    for (let i = 0; i < 4; i++) {
-      this.particles.spawn({
-        kind: 'chunk', x, y: y - 2, vx: (rand() * 2 - 1) * 80, vy: -150 - rand() * 100,
-        lifeMs: 700, size: 4, color: PEBBLE_COLOR, gravity: 1400, spin: (rand() * 2 - 1) * 8, bounce: 0.35, fadeFrom: 0.7,
-      });
-    }
+  /** The sky dim's alpha right now (0 when none, or when the motion setting is off). */
+  get skyDimAlpha(): number {
+    const d = this.dim;
+    const now = this.world;
+    if (this.motion().flash === 0 || !(d.amount > 0) || !(now < d.until + DIM_OUT_MS)) return 0;
+    const fadeIn = Math.min(1, Math.max(0, (now - d.from) / DIM_IN_MS));
+    const fadeOut = now > d.until ? 1 - (now - d.until) / DIM_OUT_MS : 1;
+    return d.amount * fadeIn * fadeOut;
   }
 
-  /** The beam down column `x`. */
+  /**
+   * Dust kicked up where a shot bounces or the ground is dug: in the colours of the shooter's
+   * family (`vehicle`) when it has its own, else the generic dust.
+   */
+  dust(x: number, y: number, now: number, vehicle: VehicleId | null = null): void {
+    const family = vehicle ? FAMILY_FX[vehicle] : null;
+    if (family?.dust) family.dust(this, x, y, now);
+    else spawnDust(this, x, y, GENERIC_DUST);
+  }
+
+  /** The beam down column `x`, hitting the ground at `fromY` and digging to `toY`: the chili recipe's. */
   strike(x: number, fromY: number, toY: number, now: number): void {
-    const s = acquire(this.strikes, MAX_STRIKES, () => ({ live: false, x: 0, fromY: 0, toY: 0, start: 0 }));
-    s.live = true;
-    s.x = x;
-    s.fromY = fromY;
-    s.toY = toY;
-    s.start = now;
+    chiliBeam(this, x, fromY, toY, now);
   }
 
   /**
    * Calls `fn` once the world clock reaches `atNow`, with `atNow` (the clock may be up to a frame
    * past it). At most MAX_LATER are pending: past that a call is dropped. `clearTransient` cancels
-   * them all, and one come due more than 250 ms late is dropped unfired.
+   * them all. One come due more than 250 ms late is dropped unfired, unless it is a `followOn`:
+   * an effect a live impact scheduled for its own aftermath (an aftershock), which still plays
+   * however late it comes due (a stalled frame, the presentation clock catching up).
    */
-  later(atNow: number, fn: (now: number) => void): void {
+  later(atNow: number, fn: (now: number) => void, followOn = false): void {
     if (this.pending >= MAX_LATER) return;
     let t = this.timers.find((e) => !e.live);
     if (!t) {
-      t = { live: false, at: 0, seq: 0, fn: NOOP };
+      t = { live: false, at: 0, seq: 0, followOn: false, fn: NOOP };
       this.timers.push(t);
     }
     t.live = true;
     t.at = atNow;
     t.seq = ++this.timerSeq;
+    t.followOn = followOn;
     t.fn = fn;
     this.pending++;
+  }
+
+  /**
+   * The whole view darkened by `amount` (0–1) from now until world time `untilNow`, fading in and
+   * out. Drawn under the numbers and lettering; none when the motion setting is off.
+   */
+  skyDim(amount: number, untilNow: number): void {
+    this.dim.amount = amount;
+    this.dim.from = this.world;
+    this.dim.until = untilNow;
+  }
+
+  /**
+   * A column down x from the sky, from world time `startNow` until `untilNow`: a `beam` hitting the
+   * ground at `fromY` and digging to `toY`, its core 2 × `halfW` across; or an `aim` targeting line
+   * down to the ground at `fromY`, in `color`.
+   */
+  column(kind: ColumnKind, x: number, fromY: number, toY: number, halfW: number, startNow: number, untilNow: number, color = ''): void {
+    const c = acquire(this.columns, MAX_COLUMNS, () => ({
+      live: false, kind, x: 0, fromY: 0, toY: 0, halfW: 0, color: '', start: 0, until: 0,
+    }));
+    c.live = untilNow > this.world;
+    c.kind = kind;
+    c.x = x;
+    c.fromY = fromY;
+    c.toY = toY;
+    c.halfW = halfW;
+    c.color = color;
+    c.start = startNow;
+    c.until = untilNow;
   }
 
   /** The surface at x below height y (null over a gap), as the last `update` saw it. */
@@ -308,14 +357,18 @@ export class BattleFx {
     l.until = untilNow;
   }
 
-  /** A mark of radius `r` on the ground at (x, y) from now until world time `untilNow`. */
-  decal(kind: DecalKind, x: number, y: number, r: number, untilNow: number): void {
-    const d = acquire(this.decals, MAX_DECALS, () => ({ live: false, kind, x: 0, y: 0, r: 0, start: 0, until: 0 }));
+  /**
+   * A mark of radius `r` on the ground at (x, y) from now until world time `untilNow` (`halfW`: a
+   * molten shaft's half width, `r` being its half height).
+   */
+  decal(kind: DecalKind, x: number, y: number, r: number, untilNow: number, halfW = r): void {
+    const d = acquire(this.decals, MAX_DECALS, () => ({ live: false, kind, x: 0, y: 0, r: 0, halfW: 0, start: 0, until: 0 }));
     d.live = untilNow > this.world;
     d.kind = kind;
     d.x = x;
     d.y = y;
     d.r = r;
+    d.halfW = halfW;
     d.start = this.world;
     d.until = untilNow;
   }
@@ -398,21 +451,21 @@ export class BattleFx {
     for (const p of this.pulses) if (p.live && !(now - p.start < PULSE_MS[p.kind])) p.live = false;
     for (const l of this.links) if (l.live && !(l.until > now)) l.live = false;
     for (const d of this.decals) if (d.live && !(d.until > now)) d.live = false;
-    for (const s of this.strikes) if (s.live && !(now - s.start < STRIKE_MS)) s.live = false;
+    for (const c of this.columns) if (c.live && !(c.until > now)) c.live = false;
     for (const m of this.muzzles) if (m.live && !(now - m.start < MUZZLE_MS)) m.live = false;
     for (const n of this.numbers) if (n.live && this.real - n.start >= NUMBER_MS) n.live = false;
     if (this.letter.live && this.real - this.letter.start >= LETTER_MS) this.letter.live = false;
   }
 
   /**
-   * World pass: decals, blasts, pulses, vine threads, strike beams, particles, muzzle flashes, then
-   * frame-0 flash discs. Culled to `view`.
+   * World pass: decals, blasts, pulses, vine threads, targeting lines and beams (from the view's
+   * top), particles, muzzle flashes, then frame-0 flash discs. Culled to `view`.
    */
   drawWorld(ctx: Ctx, view: { left: number; top: number; right: number; bottom: number }, allowAdditive: boolean): void {
     const now = this.world;
     for (const d of this.decals) {
-      if (!d.live || outside(view, d.x, d.y, d.r)) continue;
-      drawDecal(ctx, d.kind, d.x, d.y, d.r, now - d.start, d.until - now);
+      if (!d.live || outside(view, d.x, d.y, Math.max(d.r, d.halfW))) continue;
+      drawDecal(ctx, d.kind, d.x, d.y, d.r, now - d.start, d.until - now, d.halfW);
     }
     for (const b of this.blasts) {
       if (!b.live || outside(view, b.x, b.y, b.r * 2)) continue;
@@ -428,9 +481,10 @@ export class BattleFx {
       const glow = l.until > l.start ? (now - l.start) / (l.until - l.start) : 1;
       drawLink(ctx, l.x1, l.y1, l.x2, l.y2, grown, glow);
     }
-    for (const s of this.strikes) {
-      if (!s.live || s.x + 40 < view.left || s.x - 40 > view.right) continue;
-      art.drawStrike(ctx, s.x, s.fromY, s.toY, (now - s.start) / STRIKE_MS);
+    for (const c of this.columns) {
+      if (!c.live || !(now >= c.start) || c.x + COLUMN_CULL < view.left || c.x - COLUMN_CULL > view.right) continue;
+      if (c.kind === 'aim') drawAimLine(ctx, c.x, view.top, c.fromY, c.color, c.until - now);
+      else drawBeam(ctx, c.x, view.top, c.fromY, c.toY, c.halfW, now - c.start);
     }
     this.particles.draw(ctx, allowAdditive);
     for (const m of this.muzzles) {
@@ -444,11 +498,19 @@ export class BattleFx {
   }
 
   /**
-   * Screen pass (CSS px, `cam` as rendered): damage numbers, the lettering above them, the screen
-   * flash. These run on the real clock kept by `update`, so `_now` (the world clock) is not read.
+   * Screen pass (CSS px, `cam` as rendered): the sky dim under everything, damage numbers, the
+   * lettering above them, the screen flash. The numbers, lettering and flash run on the real clock
+   * kept by `update`, the dim on the world clock as of `update`, so `_now` is not read.
    */
   drawScreen(ctx: Ctx, w: number, h: number, cam: Camera, _now: number): void {
+    const dim = this.skyDimAlpha;
     ctx.save();
+    if (dim > 0) {
+      ctx.globalAlpha = dim;
+      ctx.fillStyle = DIM_COLOR;
+      ctx.fillRect(0, 0, w, h);
+      ctx.globalAlpha = 1;
+    }
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
@@ -485,11 +547,13 @@ export class BattleFx {
 
   /**
    * Drops what must not outlive a skipped shot: the screen flash, the lettering, the camera kick,
-   * pending timers, vine threads and decals. World effects (particles, blasts, pulses, muzzle
-   * flashes) may finish.
+   * the sky dim, pending timers, vine threads, decals and targeting lines. World effects
+   * (particles, blasts, pulses, beams, muzzle flashes) may finish.
    */
   clearTransient(): void {
     this.flashAt = -Infinity;
+    this.dim.until = -Infinity;
+    for (const c of this.columns) if (c.kind === 'aim') c.live = false;
     this.kickAt = -Infinity;
     this.letter.live = false;
     for (const t of this.timers) {
@@ -513,6 +577,12 @@ export class BattleFx {
   liveDecals(): { kind: DecalKind; x: number; y: number; r: number; until: number }[] {
     return this.decals.filter((d) => d.live).map(({ kind, x, y, r, until }) => ({ kind, x, y, r, until }));
   }
+  /** @internal: the columns showing now (a targeting line waiting for its start is not). */
+  liveColumns(): { kind: ColumnKind; x: number; fromY: number; toY: number; halfW: number; until: number }[] {
+    return this.columns
+      .filter((c) => c.live && this.world >= c.start)
+      .map(({ kind, x, fromY, toY, halfW, until }) => ({ kind, x, fromY, toY, halfW, until }));
+  }
 
   /** Fires the timers come due, earliest first (a timer may schedule another). */
   private fireDue(): void {
@@ -522,11 +592,11 @@ export class BattleFx {
         if (t.live && t.at <= this.world && (!due || t.at < due.at || (t.at === due.at && t.seq < due.seq))) due = t;
       }
       if (!due) return;
-      const { at, fn } = due;
+      const { at, fn, followOn } = due;
       due.live = false;
       due.fn = NOOP;
       this.pending--;
-      if (this.world - at <= LATE_MS) fn(at);
+      if (followOn || this.world - at <= LATE_MS) fn(at);
     }
   }
 
