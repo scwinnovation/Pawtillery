@@ -7,6 +7,7 @@
  * even when they come due late. Its dust: soil.
  */
 import type { BattleFx } from '../../../battle/fx';
+import type { Impact } from '../../../battle/impact-plan';
 import type { DustLook, FamilyFx } from './base';
 import { DEFAULT_FAMILY, spawnDust } from './base';
 
@@ -32,6 +33,12 @@ const EDGE_STEP = 4;
 const EDGE_DROP = 10;
 export const ROOT_DUST: DustLook = { puff: DUST, kind: 'chunk', bits: SOIL };
 
+/**
+ * Where each of the shot's impacts erupts from, decided at shot start: by the burst, a drill has
+ * dug its tunnel up to its tip, so the ground it is buried in is read as it stood before the shot.
+ */
+const origins = new WeakMap<Impact, number>();
+
 /** The lips found by `edges`: x, y and the side the ground falls away to (reused, no allocation per call). */
 const lips = [
   { x: 0, y: 0, fall: 1 },
@@ -48,7 +55,7 @@ export const ROOT_FX: FamilyFx = {
     const p = fx.particles;
     // The geyser: clods thrown nearly straight up, the tallest to exactly 2r (v² = 2gh, no drag).
     // A drill bursts underground: its geyser erupts from the top of the ground it is buried in.
-    const from = fx.solidTop(x, y) ?? y;
+    const from = origins.get(imp) ?? fx.solidTop(x, y) ?? y;
     for (let i = 0; i < GEYSER; i++) {
       const h = GEYSER_RISE * r * (1 - (0.45 * (i + 0.5 * rand())) / GEYSER);
       const vy = -Math.sqrt(2 * GEYSER_GRAVITY * h);
@@ -76,6 +83,13 @@ export const ROOT_FX: FamilyFx = {
     if (imp.weapon !== 'groundbreaker') return;
     for (let i = 0; i < AFTERSHOCK_MS.length; i++) {
       fx.later(now + AFTERSHOCK_MS[i]!, () => aftershock(fx, x, y, r, i === 0), true);
+    }
+  },
+  onShotStart(fx, impacts) {
+    for (const imp of impacts) {
+      if (imp.vehicle !== 'root-drill' || imp.kind !== 'explosion') continue;
+      const top = fx.solidTop(imp.x, imp.y);
+      if (top !== null) origins.set(imp, top);
     }
   },
   dust(fx, x, y) {

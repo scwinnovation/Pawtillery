@@ -11,6 +11,7 @@ import { MAX_PARTICLES } from '../src/art/fx/particles';
 import { drawRankBadge } from '../src/art/rank';
 import { CutIn } from '../src/battle/cut-in';
 import { BattleFx } from '../src/battle/fx';
+import { MatchMirror } from '../src/battle/mirror';
 import { findImpacts, planBends } from '../src/battle/impact-plan';
 import type { SoundBoard } from '../src/audio/sfx';
 import type { AppContext, Router } from '../src/router';
@@ -73,15 +74,17 @@ afterEach(() => {
 
 /** `as: 'current'` plays as whoever has the first turn; `'other'` as the one waiting. */
 function setup(
-  snapshot?: MatchSnapshot, as: 'p1' | 'current' | 'other' = 'p1', opts: SceneOptions & { sound?: SoundBoard } = {},
+  snapshot?: MatchSnapshot, as: 'p1' | 'current' | 'other' = 'p1',
+  opts: SceneOptions & { sound?: SoundBoard; config?: MatchConfig } = {},
 ) {
-  const match = new Match(config, Date.now());
+  const cfg = opts.config ?? config;
+  const match = new Match(cfg, Date.now());
   const sock = new FakeSocket();
   const root = document.createElement('div');
   document.body.appendChild(root);
   const first = match.snapshot().turn!.unitId;
   const id = as === 'p1' ? 'p1' : as === 'current' ? first : first === 'p1' ? 'p2' : 'p1';
-  const profile = { ...me, id, nickname: config.players.find((p) => p.playerId === id)!.nickname };
+  const profile = { ...me, id, nickname: cfg.players.find((p) => p.playerId === id)!.nickname };
   const ctx: AppContext = {
     socket: sock.asSocket(), me: profile, account: null, router: {} as Router, room: null, lobby: null, match: null, sound: opts.sound,
   };
@@ -1124,6 +1127,54 @@ describe('BattleScene', () => {
         { t: 300, type: 'terrain', change: { kind: 'circle', x: 600, y: 400, r: 14 } },
       ], 250, 400).length); // one puff of dust at the entry, none along the tunnel
       for (const c of root) expect([ROOT_DUST.puff, ...SOIL]).toContain(c);
+    });
+
+    test('a drill bursting underground erupts its geyser from the visible surface above it', () => {
+      const drillers: MatchConfig = { ...config, players: config.players.map((p) => ({ ...p, vehicle: 'root-drill' as const })) };
+      // A real Radish Drill shot that bursts underground (not on a unit).
+      let found: { msg: MatchShotMessage; boom: Extract<ShotEvent, { type: 'explosion' }>; surface: number } | null = null;
+      for (let power = 40; power <= 100 && !found; power += 2) {
+        const trial = setup(undefined, 'p1', { config: drillers });
+        const before = new MatchMirror(trial.match.snapshot()).terrain;
+        const { msg } = trial.fire(power);
+        const boom = msg.events.find((e): e is Extract<ShotEvent, { type: 'explosion' }> => e.type === 'explosion');
+        if (!boom || boom.weapon !== 'radish-drill' || msg.events.some((e) => e.type === 'damage')) continue;
+        // The top of the ground the burst is buried in, as it stood before the shot.
+        let surface = Math.floor(boom.y);
+        if (!before.isSolid(boom.x, surface)) continue;
+        while (before.isSolid(boom.x, surface - 1)) surface--;
+        if (boom.y - surface < 20) continue;
+        found = { msg, boom, surface };
+        const t0 = performance.now();
+        trial.scene.tick(t0);
+        trial.scene.onShot(msg);
+        const spawn = vi.spyOn(inner(trial.scene).fx.particles, 'spawn');
+        run(trial.scene, t0, 10, boom.t + 200);
+        const soil = new Set<string>(SOIL);
+        const geyser = spawn.mock.calls.map(([sp]) => sp).filter((sp) => sp.kind === 'chunk' && soil.has(sp.color) && sp.vy < -300); // not the entry dust
+        expect(geyser).toHaveLength(16);
+        for (const sp of geyser) expect(sp.y).toBe(surface);
+      }
+      expect(found).not.toBeNull();
+    });
+
+    test("the effects' ground is the terrain as shown: a crater only once its explosion plays", () => {
+      const { scene, fire, match } = setup();
+      const before = new MatchMirror(match.snapshot()).terrain;
+      const { msg } = fire(70);
+      const boom = msg.events.find((e): e is Extract<ShotEvent, { type: 'explosion' }> => e.type === 'explosion')!;
+      const after = new MatchMirror(match.snapshot()).terrain;
+      const fx = inner(scene).fx;
+      const top = boom.y - 80;
+      expect(after.surfaceBelow(boom.x, top)).not.toBe(before.surfaceBelow(boom.x, top)); // it digs a crater
+      const t0 = performance.now();
+      scene.tick(t0);
+      scene.onShot(msg);
+      let r = 0;
+      while (inner(scene).shotMs < boom.t - 20) scene.tick(t0 + (r += 10));
+      expect(fx.groundBelow(boom.x, top)).toBe(before.surfaceBelow(boom.x, top));
+      while (inner(scene).shotMs < boom.t + 20) scene.tick(t0 + (r += 10));
+      expect(fx.groundBelow(boom.x, top)).toBe(after.surfaceBelow(boom.x, top));
     });
 
     test('the sky dim is drawn under the name plates and the aim guide', () => {

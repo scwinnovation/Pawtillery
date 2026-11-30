@@ -19,7 +19,7 @@ import {
   type UnitState, type ChatMessage, type MapDef, type MatchAngleMessage, type MatchEventsMessage, type MatchItemMessage,
   type MatchResult, type MatchSelectShotMessage, type MatchShotMessage, type MatchSnapshot, type MatchTurnMessage,
   type MatchWalkMessage, type RankBadge, type RoomState, type ShotEvent, type ShotSlot, type TeamId, type TurnInfo, type Vec2,
-  type VehicleId, type WeaponId,
+  type Terrain, type VehicleId, type WeaponId,
 } from '@game/shared';
 import {
   art, isBlinking, OUTLINE, PHONE_OUTLINE_BOOST, rankBadgeCanvas, SHOT_SCALE, SS_SHOT_SCALE, UNIT_VISUAL_TOP,
@@ -302,7 +302,12 @@ export class BattleScene implements DragFeedback {
   private readonly squash: [number, number] = [1, 1];
   private readonly view = { left: 0, top: 0, right: 0, bottom: 0 };
   /** The surface at x below height y, for debris bounces. */
-  private readonly groundY = (x: number, y: number): number | null => this.mirror.terrain.surfaceBelow(x, y);
+  /**
+   * The terrain as shown at this moment of playback, carved event by event with the terrain layer
+   * (the mirror's is already the shot's end state). The effects read the ground from it.
+   */
+  private readonly shown: Terrain;
+  private readonly groundY = (x: number, y: number): number | null => this.shown.surfaceBelow(x, y);
   private readonly bgCam: Cam = { x: 0, y: 0, zoom: 1 };
   private readonly target = { x: 0, y: 0 };
   private readonly spot: CutInSpot = { x: 0, y: 0, r: 0 };
@@ -328,6 +333,7 @@ export class BattleScene implements DragFeedback {
     this.meId = ctx.me?.id ?? null;
     this.map = MAPS[snapshot.mapId];
     this.mirror = new MatchMirror(snapshot);
+    this.shown = this.mirror.terrain.clone();
     // The resume snapshot is taken before the server marks us back: we are here, so connected.
     const mine = this.meId ? this.mirror.unit(this.meId) : undefined;
     if (mine) mine.connected = true;
@@ -340,7 +346,7 @@ export class BattleScene implements DragFeedback {
       motion: () => MOTION[this.motion],
       phone: () => isPhoneView(this.viewW, this.viewH),
       terrainColors: [ground.dirt, ground.dirtShade, ground.grass],
-      solid: (x, y) => this.mirror.terrain.isSolid(x, y),
+      solid: (x, y) => this.shown.isSolid(x, y),
     });
     this.fx.onScorch = (x, y, r) => this.terrain.scorch(x, y, r);
 
@@ -712,6 +718,7 @@ export class BattleScene implements DragFeedback {
         break;
       case 'terrain':
         this.terrain.apply(e.change);
+        this.shown.apply(e.change);
         if (live && e.change.kind === 'column') this.fx.dust(e.change.x, e.change.fromY, now, vehicle);
         else if (live && e.change.kind === 'circle' && shot?.drillEntries.has(e)) this.fx.dust(e.change.x, e.change.y, now, vehicle);
         break;

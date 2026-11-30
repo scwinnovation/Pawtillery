@@ -705,6 +705,25 @@ describe('family recipes: root', () => {
     for (const s of puffs) expect(s.y).toBe(420 - 4);
   });
 
+  it("a drill's geyser comes from the ground as it stood at shot start, its tunnel since dug", () => {
+    // Ground from 420 down; by the burst the drill's tunnel has opened the ground round its tip.
+    let tunnel = false;
+    const solid = (_x: number, y: number): boolean => y >= 420 && !(tunnel && y > 440);
+    const fx = new BattleFx({ motion: () => MOTION.full, phone: () => false, terrainColors: ['#b88a5a'], rand: () => 0, solid });
+    run(fx, 0, 0);
+    const burst = hit('radish-drill', { t: 500, y: 460 });
+    FAMILY_FX['root-drill'].onShotStart!(fx, [burst], 0, []);
+    tunnel = true;
+    expect(fx.solidTop(500, 460)).toBeNull();
+    run(fx, 10, 500);
+    const spawn = vi.spyOn(fx.particles, 'spawn');
+    fx.impact(burst, 500);
+    const soil = new Set<string>(SOIL);
+    const geyser = spawn.mock.calls.map(([sp]) => sp).filter((sp) => sp.kind === 'chunk' && soil.has(sp.color));
+    expect(geyser).toHaveLength(16);
+    for (const sp of geyser) expect(sp.y).toBe(420);
+  });
+
   it('groundbreaker shakes dust off the nearest terrain edges within 2r', () => {
     // Flat ground at 420 with a cliff dropping to 520 at x = 600 (100 right of the impact).
     const cliff = (x: number): number => (x < 600 ? 420 : 520);
