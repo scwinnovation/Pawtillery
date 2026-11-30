@@ -49,6 +49,25 @@ function arcExtents(log: ReturnType<typeof mockContext>['log'], x: number, y: nu
   return out;
 }
 
+/** A Seed Rain: the packet climbs to (300, 250), bursts at t 1200 into 5 seeds, which land at 1600–2000. */
+function seedRain(): { events: ShotEvent[]; impacts: Impact[] } {
+  const events: ShotEvent[] = [
+    { t: 500, type: 'projectile', id: 1, weapon: 'seed-rain', path: [[100, 500], [200, 300], [300, 250], [310, 251]] },
+  ];
+  const impacts: Impact[] = [];
+  for (let i = 0; i < 5; i++) {
+    const x = 210 + i * 45;
+    events.push({ t: 1200, type: 'projectile', id: 2 + i, weapon: 'seed-rain', path: [[x, 251], [x, 400]], parent: 1 });
+  }
+  for (let i = 0; i < 5; i++) {
+    const x = 210 + i * 45;
+    const t = 1600 + i * 100;
+    events.push({ t, type: 'explosion', x, y: 400, radius: 38, weapon: 'seed-rain' });
+    impacts.push(hit('seed-rain', { t, x, y: 400, index: i }));
+  }
+  return { events, impacts };
+}
+
 describe('family recipes: crate', () => {
   it('mega melon: second pulse at +180 ms stays within r', () => {
     const fx = make();
@@ -83,7 +102,8 @@ describe('family recipes: crate', () => {
     const melon = hit('mega-melon');
     fx.impact(melon, 1000);
     run(fx, 1010, 1180);
-    expect(fx.liveDecals()).toEqual([{ kind: 'splat', x: 500, y: 400, r: melon.radius * 0.8, until: 1180 + 1500 }]);
+    // On the ground under the impact (ground at 420), not where the melon burst.
+    expect(fx.liveDecals()).toEqual([{ kind: 'splat', x: 500, y: 420, r: melon.radius * 0.8, until: 1180 + 1500 }]);
     run(fx, 1190, 2680);
     expect(fx.liveDecals()).toHaveLength(0);
     // The crate's S1 is the base recipe: no pulse or decal.
@@ -93,6 +113,16 @@ describe('family recipes: crate', () => {
     run(cabbage, 10, 400);
     expect(cabbage.liveDecals()).toHaveLength(0);
     expect(cabbage.livePulses()).toHaveLength(0);
+  });
+
+  it('mega melon over a gap leaves no splat', () => {
+    const fx = make();
+    for (let t = 0; t <= 180; t += 10) {
+      fx.update(t, 10, () => null);
+      if (t === 0) fx.impact(hit('mega-melon'), 0);
+    }
+    expect(fx.livePulses().map((p) => p.kind).sort()).toEqual(['flare', 'shock']);
+    expect(fx.liveDecals()).toHaveLength(0);
   });
 
   it('mega melon bursts six rind chunks', () => {
@@ -196,25 +226,6 @@ describe('family recipes: salad', () => {
     expect(Math.abs(lid.spin ?? 0)).toBeGreaterThan(0);
   });
 
-  /** A Seed Rain: the packet climbs to (300, 250), bursts at t 1200 into 5 seeds, which land at 1600–2000. */
-  function seedRain(): { events: ShotEvent[]; impacts: Impact[] } {
-    const events: ShotEvent[] = [
-      { t: 500, type: 'projectile', id: 1, weapon: 'seed-rain', path: [[100, 500], [200, 300], [300, 250], [310, 251]] },
-    ];
-    const impacts: Impact[] = [];
-    for (let i = 0; i < 5; i++) {
-      const x = 210 + i * 45;
-      events.push({ t: 1200, type: 'projectile', id: 2 + i, weapon: 'seed-rain', path: [[x, 251], [x, 400]], parent: 1 });
-    }
-    for (let i = 0; i < 5; i++) {
-      const x = 210 + i * 45;
-      const t = 1600 + i * 100;
-      events.push({ t, type: 'explosion', x, y: 400, radius: 38, weapon: 'seed-rain' });
-      impacts.push(hit('seed-rain', { t, x, y: 400, index: i }));
-    }
-    return { events, impacts };
-  }
-
   it('seed rain schedules one shadow per impact, 250 ms early', () => {
     const fx = make();
     const { events, impacts } = seedRain();
@@ -257,23 +268,52 @@ describe('family recipes: budget and timers', () => {
     ['crate-tank', 'mega-melon'], ['pod-launcher', 'giant-pea'], ['salad-slinger', 'seed-rain'], ['salad-slinger', 'pickle-jar'],
   ];
 
+  /** One impact's share of the pool: six impacts in flight together fit without evicting any. */
+  const IMPACT_BUDGET = MAX_PARTICLES / 6;
+  /** The worst case of every random count (the most sparks, embers). */
+  const most = (): number => 0.999;
+
+  /** Plays `impacts` from shot start (world 0) to 3 s, counting every particle spawned. */
+  function play(vehicle: VehicleId, impacts: Impact[], events: ShotEvent[]): { fx: BattleFx; spawned: number } {
+    const fx = make(most);
+    const spawn = vi.spyOn(fx.particles, 'spawn');
+    run(fx, 0, 0);
+    FAMILY_FX[vehicle].onShotStart?.(fx, impacts, 0, events);
+    let next = 0;
+    for (let t = 10; t <= 3000; t += 10) {
+      fx.update(t, 10, ground);
+      while (next < impacts.length && impacts[next]!.t <= t) fx.impact(impacts[next++]!, t);
+      expect(fx.particles.count).toBeLessThanOrEqual(MAX_PARTICLES);
+    }
+    return { fx, spawned: spawn.mock.calls.length };
+  }
+
   it("each family's impact stays under the particle cap with the popcorn-storm-sized list", () => {
     for (const [vehicle, weapon] of SHOTS) {
-      const fx = make(Math.random);
       const impacts = Array.from({ length: 8 }, (_, i) => hit(weapon, { index: i, x: 200 + i * 40, t: 400 + i * 40 }));
-      run(fx, 0, 0);
-      FAMILY_FX[vehicle].onShotStart?.(fx, impacts, 0, []);
-      let next = 0;
-      for (let t = 10; t <= 3000; t += 10) {
-        fx.update(t, 10, ground);
-        while (next < impacts.length && impacts[next]!.t <= t) fx.impact(impacts[next++]!, t);
-        expect(fx.particles.count).toBeLessThanOrEqual(MAX_PARTICLES);
-      }
+      const { fx, spawned } = play(vehicle, impacts, []);
+      // Each impact, with everything it schedules, spawns at most its share of the pool.
+      expect(spawned / impacts.length, weapon).toBeLessThanOrEqual(IMPACT_BUDGET);
       expect(fx.particles.poolSize).toBeLessThanOrEqual(MAX_PARTICLES);
       for (let i = 0; i < fx.particles.poolSize; i++) {
         const { x, y } = fx.particles.position(i);
         expect(Number.isFinite(x) && Number.isFinite(y)).toBe(true);
       }
+    }
+  });
+
+  it('a whole Special Shot never evicts its own particles', () => {
+    const pea = [300, 500, 700].map((x, i) => hit('giant-pea', { t: 400 + i * 400, x, index: i }));
+    const rain = seedRain();
+    const shots: [VehicleId, Impact[], ShotEvent[]][] = [
+      ['crate-tank', [hit('mega-melon', { t: 400 })], []],
+      ['pod-launcher', pea, []],
+      ['salad-slinger', rain.impacts, rain.events],
+    ];
+    for (const [vehicle, impacts, events] of shots) {
+      const { spawned } = play(vehicle, impacts, events);
+      expect(spawned, vehicle).toBeGreaterThan(0);
+      expect(spawned, vehicle).toBeLessThanOrEqual(MAX_PARTICLES);
     }
   });
 

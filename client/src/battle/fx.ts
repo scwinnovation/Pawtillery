@@ -60,8 +60,11 @@ const MAX_LINKS = 8;
 const MAX_DECALS = 16;
 /** Pending `later` timers; more are dropped. */
 export const MAX_LATER = 32;
-/** A timer that comes due this far behind the world clock (a late join, a long stall) is dropped, not fired. */
-const LATER_LATE_MS = 250;
+/**
+ * Late: an event that comes due this far behind the presentation clock (frames stopped: a hidden
+ * tab, a late join) plays silently, and a `later` timer this far behind the world clock is dropped.
+ */
+export const LATE_MS = 250;
 const NOOP = (): void => {};
 /** Muzzle smoke: 3–5 puffs living 450 ms, drifting out along the barrel. */
 const MUZZLE_SMOKE_MS = 450;
@@ -169,6 +172,8 @@ export class BattleFx {
   private readonly timers: Timer[] = [];
   private timerSeq = 0;
   private pending = 0;
+  /** The ground as of the last `update`. */
+  private ground: (x: number, y: number) => number | null = () => null;
   /** The firing camera kick: when (real clock), and its direction: a unit vector against the barrel. */
   private kickAt = -Infinity;
   private kickX = 0;
@@ -264,6 +269,11 @@ export class BattleFx {
     t.seq = ++this.timerSeq;
     t.fn = fn;
     this.pending++;
+  }
+
+  /** The surface at x below height y (null over a gap), as the last `update` saw it. */
+  groundBelow(x: number, y: number): number | null {
+    return this.ground(x, y);
   }
 
   /** Timers waiting to fire. */
@@ -378,6 +388,7 @@ export class BattleFx {
   update(now: number, dtMs: number, groundY: (x: number, y: number) => number | null): void {
     const worldDt = now - this.world;
     this.world = now;
+    this.ground = groundY;
     const realDt = dtMs > 0 ? dtMs : 0;
     this.real += realDt;
     this.particles.update(worldDt, groundY);
@@ -515,7 +526,7 @@ export class BattleFx {
       due.live = false;
       due.fn = NOOP;
       this.pending--;
-      if (this.world - at <= LATER_LATE_MS) fn(at);
+      if (this.world - at <= LATE_MS) fn(at);
     }
   }
 

@@ -1008,32 +1008,62 @@ describe('BattleScene', () => {
       expect(inner(scene).shotMs).toBeCloseTo(msg.durationMs - 150, 3);
     });
 
+    /**
+     * Plays `msg` with a spy look-ahead for its family that schedules a timer for the boom; the
+     * last frame before the shot was `gap` ms before it arrived, and the viewer joined `joinAt` in.
+     */
+    const lookAheadAtBoom = (joinAt: number, gap: number) => {
+      const { scene, fire } = setup();
+      const { msg } = fire(70);
+      const boom = msg.events.find((e) => e.type === 'explosion')!;
+      expect(boom.t).toBeGreaterThan(joinAt + 100);
+      const family = FAMILY_FX[findImpacts(msg.events)[0]!.vehicle];
+      const real = family.onShotStart;
+      const seen = { events: 0, pendingAfterFirstFrame: 0, shotMsAtBoom: Number.NaN, shotMsBefore: Number.NaN, boomT: boom.t };
+      let fired = false;
+      family.onShotStart = (fx, _impacts, start, events) => {
+        seen.events = events.length;
+        fx.later(start + boom.t, () => (fired = true));
+      };
+      try {
+        const t0 = performance.now();
+        scene.tick(t0 - gap);
+        scene.onShot(joinAt ? { ...msg, serverNow: elapsedAt(joinAt) } : msg);
+        scene.tick(t0 + 10);
+        seen.pendingAfterFirstFrame = inner(scene).fx.pendingLater;
+        // The presentation time of the frame the timer fired on, and of the frame before it.
+        for (let r = 20; r <= boom.t - joinAt + 100 && !fired; r += 10) {
+          seen.shotMsBefore = inner(scene).shotMs;
+          scene.tick(t0 + r);
+          if (fired) seen.shotMsAtBoom = inner(scene).shotMs;
+        }
+      } finally {
+        family.onShotStart = real;
+      }
+      expect(seen.events).toBe(msg.events.length);
+      return seen;
+    };
+
     test("a family's look-ahead is timed from the shot's t = 0, also when joining mid-shot", () => {
       for (const joinAt of [0, 300]) {
-        const { scene, fire } = setup();
-        const { msg } = fire(70);
-        const boom = msg.events.find((e) => e.type === 'explosion')!;
-        expect(boom.t).toBeGreaterThan(joinAt + 100);
-        const family = FAMILY_FX[findImpacts(msg.events)[0]!.vehicle];
-        const real = family.onShotStart;
-        const seen: { events: number; shotMsAtBoom: number } = { events: 0, shotMsAtBoom: Number.NaN };
-        family.onShotStart = (fx, _impacts, start, events) => {
-          seen.events = events.length;
-          fx.later(start + boom.t, () => (seen.shotMsAtBoom = inner(scene).shotMs));
-        };
-        try {
-          const t0 = performance.now();
-          scene.tick(t0);
-          scene.onShot(joinAt ? { ...msg, serverNow: elapsedAt(joinAt) } : msg);
-          run(scene, t0, 10, boom.t - joinAt + 100);
-        } finally {
-          family.onShotStart = real;
-        }
-        expect(seen.events).toBe(msg.events.length);
-        // Fired on the frame the boom plays (presentation time reaches boom.t).
-        expect(seen.shotMsAtBoom).toBeGreaterThanOrEqual(boom.t);
-        expect(seen.shotMsAtBoom).toBeLessThan(boom.t + 20);
+        const seen = lookAheadAtBoom(joinAt, 0);
+        // Fired on the frame the boom plays: the first whose presentation time reaches boom.t.
+        expect(seen.shotMsBefore).toBeLessThan(seen.boomT);
+        expect(seen.shotMsAtBoom).toBeGreaterThanOrEqual(seen.boomT);
       }
+    });
+
+    test("the look-ahead keeps presentation time after a stall before the shot (400 ms gap)", () => {
+      const seen = lookAheadAtBoom(0, 400);
+      expect(seen.shotMsBefore).toBeLessThan(seen.boomT);
+      expect(seen.shotMsAtBoom).toBeGreaterThanOrEqual(seen.boomT);
+    });
+
+    test('the look-ahead survives a hidden tab before the shot (gap over 1000 ms)', () => {
+      const seen = lookAheadAtBoom(0, 1500);
+      expect(seen.pendingAfterFirstFrame).toBeGreaterThan(0);
+      expect(seen.shotMsBefore).toBeLessThan(seen.boomT);
+      expect(seen.shotMsAtBoom).toBeGreaterThanOrEqual(seen.boomT);
     });
 
     test('additive blending only while frames take at most 20 ms', () => {

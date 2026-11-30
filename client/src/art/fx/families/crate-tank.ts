@@ -2,7 +2,7 @@
  * The crate family (Cabbage, Twin Sprouts, Mega Melon): the classic fire blast with sparks and
  * debris. Mega Melon's payoff: rind chunks burst out, and 180 ms later a second pulse inside the
  * same radius (a core re-flare to 0.7r and a shock ring out to r, not a new fire blast) leaves a
- * seed-splat decal for 1.5 s.
+ * seed-splat decal on the ground below for 1.5 s.
  */
 import type { FamilyFx } from './base';
 import { DEFAULT_FAMILY } from './base';
@@ -35,7 +35,9 @@ export const CRATE_FX: FamilyFx = {
     fx.later(now + SECOND_PULSE_MS, (at) => {
       fx.pulse('flare', x, y, r * FLARE_R, at);
       fx.pulse('shock', x, y, r, at);
-      fx.decal('splat', x, y, r * SPLAT_R, at + SPLAT_MS);
+      // On the ground under the impact (a direct hit bursts mid-body); none over a gap.
+      const ground = fx.groundBelow(x, y);
+      if (ground !== null) fx.decal('splat', x, ground, r * SPLAT_R, at + SPLAT_MS);
     });
   },
 };

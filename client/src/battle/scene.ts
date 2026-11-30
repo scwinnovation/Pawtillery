@@ -40,7 +40,7 @@ import { ServerClock, secondsLeft } from './clock';
 import { BattleControls, type AimState } from './controls';
 import { CUT_IN_MS, CutIn, introCharge, type CutInSpot } from './cut-in';
 import { DirectDrag, type AimScreen, type DragFeedback, type DragReadout } from './drag';
-import { BattleFx, hitReaction, type HitReaction } from './fx';
+import { BattleFx, LATE_MS, hitReaction, type HitReaction } from './fx';
 import { Hud, type HudState } from './hud';
 import { bendsAfter, findImpacts, planBends, type Impact } from './impact-plan';
 import { installKeyboard } from './input-keyboard';
@@ -76,8 +76,6 @@ const PLATE_BADGE = 16;
 const PLATE_BADGE_GAP = 4;
 /** An explosion this big sounds at intensity 1. */
 const BOOM_RADIUS = 75;
-/** Events that come due later than this (frames stopped: a hidden tab) play silently. */
-const LATE_SOUND_MS = 250;
 /** A frame gap longer than this (a hidden tab back) drops the effects in flight instead of resuming them. */
 const HUGE_GAP_MS = 1000;
 /** Additive blending only while frames take at most this long. */
@@ -158,6 +156,8 @@ interface Running { pb: Playback; start: number }
 interface ShotRun extends Running {
   warp: TimeWarp;
   impacts: Impact[];
+  /** The shot's events, for the families' look-ahead on its first frame. */
+  events: readonly ShotEvent[];
   /** The slow-motion window (presentation ms), if any. */
   slow: Extract<Bend, { kind: 'slow' }> | null;
   /** Presentation ms as of the last frame (null before the first). */
@@ -442,13 +442,10 @@ export class BattleScene implements DragFeedback {
     const elapsed = Math.max(0, this.clock.now() - msg.serverNow);
     const ahead = bendsAfter(bends, elapsed);
     this.shot = {
-      pb: new Playback(msg.events, msg.durationMs), start: now - elapsed, warp: new TimeWarp(ahead, msg.durationMs), impacts,
+      pb: new Playback(msg.events, msg.durationMs), start: now - elapsed, warp: new TimeWarp(ahead, msg.durationMs), impacts, events: msg.events,
       slow: ahead.find((b): b is Extract<Bend, { kind: 'slow' }> => b.kind === 'slow') ?? null, lastMs: null, landed: false,
       ss: msg.slot === 'ss', released: false, cutIn: msg.slot === 'ss' && elapsed < CUT_IN_MS ? this.cutInFor(msg) : null,
     };
-    // The world clock follows presentation time, which starts `elapsed` in: t = 0 was that long ago.
-    const shotStartNow = this.fxNow - elapsed;
-    for (const vehicle of new Set(impacts.map((i) => i.vehicle))) FAMILY_FX[vehicle].onShotStart?.(this.fx, impacts, shotStartNow, msg.events);
     this.shooterId = msg.unitId;
     this.shotFrame = null;
     this.shotTurn = fired ? { turn: fired, secondsLeft: secondsLeft(fired, msg.serverNow) } : null;
@@ -598,8 +595,12 @@ export class BattleScene implements DragFeedback {
     let ms = 0;
     if (shot) {
       ms = shot.warp.at(now - shot.start);
-      this.fxNow += shot.lastMs === null ? gapMs : Math.max(0, ms - shot.lastMs);
+      const last = shot.lastMs;
+      this.fxNow += last === null ? gapMs : Math.max(0, ms - last);
       shot.lastMs = ms;
+      // The families look ahead on the shot's first frame (after any huge-gap clear), timed from
+      // its t = 0 on the world clock, which from here follows presentation time.
+      if (last === null) this.lookAhead(shot, this.fxNow - ms);
     } else {
       this.fxNow += gapMs;
     }
@@ -607,7 +608,7 @@ export class BattleScene implements DragFeedback {
     if (shot) {
       const f = shot.pb.at(ms);
       for (const e of f.newlyFired) {
-        const live = ms - e.t <= LATE_SOUND_MS;
+        const live = ms - e.t <= LATE_MS;
         // The release is the first launch, on every client (an SS's comes after its cut-in).
         if (e.type === 'projectile' && !shot.released) {
           shot.released = true;
@@ -623,8 +624,15 @@ export class BattleScene implements DragFeedback {
     for (let i = this.extras.length - 1; i >= 0; i--) {
       const r = this.extras[i]!;
       const rms = now - r.start;
-      for (const e of r.pb.at(rms).newlyFired) this.play(e, rms - e.t <= LATE_SOUND_MS);
+      for (const e of r.pb.at(rms).newlyFired) this.play(e, rms - e.t <= LATE_MS);
       if (r.pb.done(rms)) this.extras.splice(i, 1);
+    }
+  }
+
+  /** Each family in the shot schedules its look-ahead effects (shadows, threads), `shotStartNow` being t = 0. */
+  private lookAhead(shot: ShotRun, shotStartNow: number): void {
+    for (const vehicle of new Set(shot.impacts.map((i) => i.vehicle))) {
+      FAMILY_FX[vehicle].onShotStart?.(this.fx, shot.impacts, shotStartNow, shot.events);
     }
   }
 
