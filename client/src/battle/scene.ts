@@ -306,6 +306,10 @@ export class BattleScene implements DragFeedback {
     x: 0, y: 0, facing: 1, angle: 0, recoil: 0, t: 0, blink: false, expression: 'idle',
     squashX: 1, squashY: 1, charge: 0, tint: 0,
   };
+  /**
+   * The camera as rendered this frame (the follow camera pushed in and shaken; see
+   * `updateRenderCam`). The aim is hit-tested with it too, so what is drawn is what is grabbed.
+   */
   private readonly renderCam: Camera = { x: 0, y: 0, zoom: 1 };
   private readonly shakeOut = { x: 0, y: 0, rot: 0 };
   private readonly react: HitReaction = { squashX: 1, squashY: 1, knock: 0 };
@@ -412,7 +416,7 @@ export class BattleScene implements DragFeedback {
       zoom: (factor, at) => this.zoomAt(factor, at),
     }, this.perfNow);
     this.s.add(() => this.controls.dispose());
-    const getAim = () => this.aimScreen(this.cam);
+    const getAim = () => this.aimScreen(this.renderCam);
     this.drag = new DirectDrag(this.controls, this.feedback, getAim, this.perfNow);
     this.s.add(installKeyboard(this.controls, window, this.drag));
     this.s.add(installTouch(this.controls, this.canvas, this.hud.el, getAim, this.drag));
@@ -576,6 +580,7 @@ export class BattleScene implements DragFeedback {
     this.syncWhine();
     this.updateUnits(now, dt);
     this.updateCamera(dt);
+    this.updateRenderCam(now);
     if (this.e2e) this.exposeAim();
     this.draw(now);
     if (now - this.hudAt >= HUD_EVERY_MS) {
@@ -1043,7 +1048,7 @@ export class BattleScene implements DragFeedback {
    * (`"x,y,w,h"`) goes on `data-readout-chip` as it is drawn, and is removed here once none shows.
    */
   private exposeAim(): void {
-    const s = this.aimScreen(this.cam);
+    const s = this.aimScreen(this.renderCam);
     const d = this.canvas.dataset;
     if (!this.readout) delete d.readoutChip;
     if (!s) {
@@ -1190,7 +1195,27 @@ export class BattleScene implements DragFeedback {
     g.translate(-this.viewW / 2, -this.viewH / 2);
   }
 
-  /** Draws a frame: `now` is real (perfNow) time; the world (units, effects) is drawn at `fxNow`. */
+  /**
+   * The camera this frame renders with: the follow camera times the push-in, offset by the trauma
+   * shake (real time, in screen px, scaled by the motion setting; less on phones) and the firing
+   * kick. The shake's roll is kept in `shakeOut.rot`.
+   */
+  private updateRenderCam(now: number): void {
+    const look = MOTION[this.motion];
+    const so = this.shakeOut;
+    this.fx.trauma.offset(now / 1000, look.shake * (isPhoneView(this.viewW, this.viewH) ? PHONE_SHAKE : 1), look.roll, so);
+    this.fx.addKick(so);
+    const rc = this.renderCam;
+    const z = this.cam.zoom * this.push;
+    rc.zoom = z;
+    rc.x = this.cam.x + so.x / z;
+    rc.y = this.cam.y + so.y / z;
+  }
+
+  /**
+   * Draws a frame with the render camera (`updateRenderCam`): `now` is real (perfNow) time; the
+   * world (units, effects) is drawn at `fxNow`.
+   */
   private draw(now: number): void {
     const g = this.g;
     if (!g) return;
@@ -1199,17 +1224,9 @@ export class BattleScene implements DragFeedback {
     const dpr = this.dpr;
     const t = now / 1000;
     const wt = this.fxNow / 1000;
-    const z = this.cam.zoom * this.push;
-
-    // Trauma shake (real time), in screen px, scaled by the motion setting (less on phones).
-    const look = MOTION[this.motion];
     const so = this.shakeOut;
-    this.fx.trauma.offset(t, look.shake * (isPhoneView(w, hgt) ? PHONE_SHAKE : 1), look.roll, so);
-    this.fx.addKick(so);
     const rc = this.renderCam;
-    rc.zoom = z;
-    rc.x = this.cam.x + so.x / z;
-    rc.y = this.cam.y + so.y / z;
+    const z = rc.zoom;
 
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     const bg = this.bgCam;

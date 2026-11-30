@@ -9,7 +9,9 @@ import { POD_DUST } from '../src/art/fx/families/pod-launcher';
 import { ROOT_DUST, SOIL } from '../src/art/fx/families/root-drill';
 import { MAX_PARTICLES } from '../src/art/fx/particles';
 import { drawRankBadge } from '../src/art/rank';
+import { drawHandle } from '../src/battle/aim';
 import { CutIn } from '../src/battle/cut-in';
+import type { AimScreen } from '../src/battle/drag';
 import { BattleFx } from '../src/battle/fx';
 import { MatchMirror } from '../src/battle/mirror';
 import { findImpacts, planBends } from '../src/battle/impact-plan';
@@ -33,6 +35,11 @@ const config: MatchConfig = {
 };
 
 // The real badge art, watched: name plates must blit its cached bitmap, never redraw it per frame.
+// The aim handle as drawn, watched: what is drawn must be what the touch and drag controllers grab.
+vi.mock('../src/battle/aim', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/battle/aim')>();
+  return { ...actual, drawHandle: vi.fn(actual.drawHandle) };
+});
 vi.mock('../src/art/rank', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/art/rank')>();
   return { ...actual, drawRankBadge: vi.fn(actual.drawRankBadge) };
@@ -1056,6 +1063,43 @@ describe('BattleScene', () => {
         expect(canvas.dataset.aimPivot).toBeUndefined();
         expect(canvas.dataset.readoutChip).toBeUndefined();
       });
+    });
+
+    test('with the camera pushed in, the aim is grabbed where it is drawn: handle, pivot and body', () => {
+      vi.spyOn(window, 'matchMedia').mockImplementation((q: string) => ({ matches: q === '(pointer: coarse)', addEventListener: () => {}, removeEventListener: () => {} }) as unknown as MediaQueryList);
+      history.replaceState(null, '', '/?e2e');
+      try {
+        const { scene } = myTurn();
+        const canvas = document.querySelector('canvas')!;
+        // Looked away a little, so a push-in about the view's centre moves my unit on screen.
+        (scene as unknown as { pan(dx: number, dy: number): void }).pan(160, 90);
+        // An impact's push-in, still easing back as my turn starts.
+        (scene as unknown as { push: number }).push = 1.08;
+        const ctx = vi.mocked(HTMLCanvasElement.prototype.getContext).mock.results.at(-1)!.value as Record<string, unknown>;
+        const transforms: number[][] = [];
+        ctx.transform = (...a: number[]) => { transforms.push(a); };
+        vi.mocked(drawHandle).mockClear();
+        scene.tick(performance.now() + 16);
+        expect((scene as unknown as { push: number }).push).toBeGreaterThan(1.05);
+        // The world as drawn this frame (the one world transform), and my unit's body in it.
+        const [z, , , , e, f] = transforms.at(-1)!;
+        const u = inner(scene).mine();
+        const body = { x: u.x * z! + e!, y: (u.y - 60) * z! + f! };
+        expect(Math.abs(body.x - inner(scene).viewW / 2)).toBeGreaterThan(50);
+        const [, pivot, handle] = vi.mocked(drawHandle).mock.calls.at(-1)!;
+        // What the touch and drag controllers hit-test with.
+        const grab = (inner(scene).drag as unknown as { getAim(): AimScreen | null }).getAim()!;
+        for (const [got, want] of [[grab.body, body], [grab.pivot, pivot], [grab.handle, handle]] as const) {
+          expect(got.x).toBeCloseTo(want.x, 6);
+          expect(got.y).toBeCloseTo(want.y, 6);
+        }
+        // And what the e2e drag tests are told.
+        const xy = (p: { x: number; y: number }) => `${Math.round(p.x)},${Math.round(p.y)}`;
+        expect(canvas.dataset.aimBody).toBe(xy(body));
+        expect(canvas.dataset.aimPivot).toBe(xy(pivot));
+      } finally {
+        history.replaceState(null, '', '/');
+      }
     });
 
     test('the handle is drawn only on touch screens', () => {
