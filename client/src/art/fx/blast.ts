@@ -184,7 +184,10 @@ export function drawBlast(ctx: Ctx, x: number, y: number, r: number, ageMs: numb
   ctx.restore();
 }
 
-/** Frame 0 of an impact: a white disc of 1.1r with a 3-unit ink ring, gone after 50 ms. */
+/**
+ * Frame 0 of an impact: a white disc of 1.1r with a 3-unit ink ring, gone after 50 ms. `ageMs` is
+ * real time (the effects age it so), so a hit-stop never holds it over the target.
+ */
 export function drawFlashDisc(ctx: Ctx, x: number, y: number, r: number, ageMs: number): void {
   if (!(ageMs >= 0) || ageMs >= FLASH_MS || !(r > 0)) return;
   ctx.beginPath();

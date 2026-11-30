@@ -6,8 +6,8 @@
  * Two clocks:
  * - The world clock (`now` in `impact`, `dust`, `strike`, `muzzle`, `update`) is the scene's
  *   presentation-paced time: it stands still during a hit-stop, so blasts and particles hold too.
- * - A real clock, kept here from `update`'s `dtMs`, runs the screen flash, the lettering, the
- *   damage numbers, the trauma decay and the firing camera kick.
+ * - A real clock, kept here from `update`'s `dtMs`, runs the screen flash, a blast's white flash
+ *   disc, the lettering, the damage numbers, the trauma decay and the firing camera kick.
  *
  * Recipes build timed and lingering effects from generic primitives on the world clock: `later`
  * (a timer), `pulse` (a flare or ring within a radius), `link` (a vine thread between two points),
@@ -37,6 +37,7 @@ import { DIRECT_TRAUMA, TRAUMA, Trauma } from './shake';
 type Ctx = CanvasRenderingContext2D;
 
 const FONT = 'ui-rounded, "Nunito", "Segoe UI Rounded", system-ui, sans-serif';
+/** A blast's white flash disc shows this long, in real time: a hit-stop does not hold it over the target. */
 const FLASH_DISC_MS = 50;
 const NUMBER_MS = 1000;
 const NUMBER_POP_MS = 180;
@@ -143,7 +144,8 @@ export function hitReaction(ageMs: number, out: HitReaction): HitReaction {
   return out;
 }
 
-interface BlastFx { live: boolean; x: number; y: number; r: number; start: number; style: BlastStyle }
+/** A blast: `start` on the world clock; `realStart` on the real clock, for its flash disc. */
+interface BlastFx { live: boolean; x: number; y: number; r: number; start: number; realStart: number; style: BlastStyle }
 export type ColumnKind = 'aim' | 'beam';
 
 interface ColumnFx {
@@ -492,7 +494,8 @@ export class BattleFx {
 
   /**
    * World pass: decals, blasts, pulses, vine threads, targeting lines and beams (from the view's
-   * top), particles, muzzle flashes, then frame-0 flash discs. Culled to `view`.
+   * top), particles, muzzle flashes, then the blasts' flash discs (their first 50 ms of real
+   * time). Culled to `view`.
    */
   drawWorld(ctx: Ctx, view: { left: number; top: number; right: number; bottom: number }, allowAdditive: boolean): void {
     const now = this.world;
@@ -525,8 +528,9 @@ export class BattleFx {
       drawMuzzleFlash(ctx, m.x, m.y, m.dir, m.w, now - m.start, m.scale);
     }
     for (const b of this.blasts) {
-      if (!b.live || now - b.start >= FLASH_DISC_MS || outside(view, b.x, b.y, b.r * 1.2)) continue;
-      drawFlashDisc(ctx, b.x, b.y, b.r, now - b.start);
+      const age = this.real - b.realStart;
+      if (!b.live || age >= FLASH_DISC_MS || outside(view, b.x, b.y, b.r * 1.2)) continue;
+      drawFlashDisc(ctx, b.x, b.y, b.r, age);
     }
   }
 
@@ -627,12 +631,13 @@ export class BattleFx {
   }
 
   private addBlast(x: number, y: number, r: number, now: number, style: BlastStyle): void {
-    const b = acquire(this.blasts, MAX_BLASTS, () => ({ live: false, x: 0, y: 0, r: 0, start: 0, style }));
+    const b = acquire(this.blasts, MAX_BLASTS, () => ({ live: false, x: 0, y: 0, r: 0, start: 0, realStart: 0, style }));
     b.live = true;
     b.x = x;
     b.y = y;
     b.r = r;
     b.start = now;
+    b.realStart = this.real;
     b.style = style;
   }
 

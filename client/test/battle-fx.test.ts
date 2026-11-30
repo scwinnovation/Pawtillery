@@ -138,6 +138,26 @@ describe('BattleFx', () => {
     expect(fx.particles.count).toBe(live);
   });
 
+  it('the white flash disc is gone 50 ms of real time after impact, even while a hit-stop holds the world', () => {
+    const view = { left: 0, top: 0, right: 1000, bottom: 800 };
+    for (const hit of [imp(), ss({ direct: true })]) {
+      const fx = make();
+      fx.update(1000, 16, () => null);
+      fx.impact(hit, 1000);
+      // The disc: a 1.1r circle at the impact.
+      const disc = () => {
+        const m = mockContext();
+        fx.drawWorld(m.ctx, view, true);
+        return m.log.some((l) => l.name === 'arc' && l.args[0] === hit.x && l.args[1] === hit.y && l.args[2] === hit.radius * 1.1);
+      };
+      expect(disc(), hit.slot).toBe(true);
+      fx.update(1000, 40, () => null); // frozen: the world clock stands still, 40 ms of real time
+      expect(disc(), hit.slot).toBe(true);
+      fx.update(1000, 20, () => null); // real +60, the world still frozen
+      expect(disc(), hit.slot).toBe(false);
+    }
+  });
+
   it('draws the world and the screen layers with balanced canvas state', () => {
     const fx = make();
     fx.impact(ss({ direct: true }), 0);
