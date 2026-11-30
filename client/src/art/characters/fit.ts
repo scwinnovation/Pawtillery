@@ -59,12 +59,12 @@ export const FIT: Record<CharacterId, FitSpec> = {
     topperOverHat: true,
   },
   mushroom: {
-    hatAnchor: { x: 3, y: -136 },
-    hatScale: 0.42,
-    hatTilt: 0.18,
+    hatAnchor: { x: 1, y: -135 },
+    hatScale: 0.5,
+    hatTilt: 0.1,
     keepVisible: [
       eyeZone(CHARACTER_ART.mushroom.face),
-      /* the ring of cap spots below the hat */ { x: -30, y: -117, w: 60, h: 15 },
+      /* the ruffled near rim of the cap, the hat seated in the dish behind it */ { x: -38, y: -119, w: 76, h: 6 },
     ],
     topperOverHat: false,
   },

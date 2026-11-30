@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { beforeAll, describe, expect, test } from 'vitest';
 import { CHARACTER_NAMES, CHARACTERS, type CharacterId, type Vec2 } from '@game/shared';
 import { installFakePath2D, mockContext } from './mock-canvas';
@@ -84,6 +86,15 @@ describe('characters', () => {
     expect(c.halfWidth).toBeLessThanOrEqual(35);
     expect(c.decorationTop).toBeGreaterThanOrEqual(c.bodyTop);
     expect(c.decorationTop).toBeLessThanOrEqual(c.bodyTop + 20);
+  });
+
+  test('the mushroom is a chanterelle: one trumpet outline, no dome cap over a stem, no spots', async () => {
+    // A domed cap with round spots over a separate stem is the Super Mushroom's construction.
+    const src = readFileSync(resolve(__dirname, '../src/art/characters/mushroom.ts'), 'utf8');
+    expect(src).not.toMatch(/spot/i);
+    expect(src).not.toMatch(/dome/i);
+    // The cap flares out of the stem as one funnel, so the body is measured from a single outline.
+    expect(chars.CHARACTER_PARTS.mushroom.body).toHaveLength(1);
   });
 
   test('UNIT_VISUAL_TOP covers the tallest decoration on every seat at the top of the bob', async () => {
