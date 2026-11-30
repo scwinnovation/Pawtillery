@@ -158,6 +158,38 @@ describe('BattleFx', () => {
     }
   });
 
+  it('once the shot ends, live decals fade out over 250 ms (no jump) and pending timers never fire', () => {
+    const view = { left: 0, top: 0, right: 1000, bottom: 800 };
+    const fx = make();
+    fx.update(0, 16, () => 420);
+    fx.decal('crack', 500, 420, 40, 2000);
+    fx.decal('molten', 600, 380, 40, 2000, 12);
+    let fired = 0;
+    fx.later(300, () => fired++, true); // a follow-on (an aftershock)
+    fx.later(200, () => fired++);
+    // The strongest alpha any decal is drawn with.
+    const alpha = () => {
+      const m = mockContext();
+      m.ctx.globalAlpha = 1; // as a real context starts
+      fx.drawWorld(m.ctx, view, true);
+      return Math.max(0, ...m.log.filter((l) => l.name === 'fill' || l.name === 'stroke').map((l) => Number(l.alpha ?? 1)));
+    };
+    fx.update(100, 100, () => 420);
+    const before = alpha();
+    expect(before).toBeGreaterThan(0);
+    fx.shotEnded();
+    expect(fx.pendingLater).toBe(0);
+    expect(alpha()).toBeCloseTo(before, 5); // fades from where it was, not cut
+    fx.update(225, 125, () => 420);
+    expect(alpha()).toBeGreaterThan(0);
+    expect(alpha()).toBeLessThan(before * 0.6);
+    fx.update(350, 125, () => 420); // 250 ms after the end
+    expect(alpha()).toBe(0);
+    expect(fx.liveDecals()).toEqual([]);
+    fx.update(1000, 650, () => 420);
+    expect(fired).toBe(0);
+  });
+
   it('draws the world and the screen layers with balanced canvas state', () => {
     const fx = make();
     fx.impact(ss({ direct: true }), 0);

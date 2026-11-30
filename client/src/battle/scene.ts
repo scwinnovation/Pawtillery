@@ -681,8 +681,10 @@ export class BattleScene implements DragFeedback {
     this.warm = 0;
   }
 
+  /** The shot is over (the next turn starts): its follow-on effects are cut cleanly (see `shotEnded`). */
   private endShot(): void {
     this.fadeHud(false);
+    this.fx.shotEnded();
     this.shot = null;
     this.shotFrame = null;
     this.shooterId = null;

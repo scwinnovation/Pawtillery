@@ -1080,6 +1080,7 @@ describe('BattleScene', () => {
       push: number;
       shotFrame: { projectiles: { x: number; y: number }[] } | null;
       units: UnitLike[];
+      shot: unknown;
     }
     const inner = (scene: BattleScene) => scene as unknown as Internals;
     const unit = (scene: BattleScene, id: string) => inner(scene).units.find((u) => u.unit.id === id)!;
@@ -1321,6 +1322,41 @@ describe('BattleScene', () => {
       scene.tick(t0 + 950);
       run(scene, t0, 960, 1600);
       expect(add.mock.calls).toEqual([[0.8], [0.35], [0.35]]);
+    });
+
+    test("a shot's lingering marks fade out within 250 ms of its end, and its follow-on timers never fire", () => {
+      const lasts: Extract<ShotEvent, { type: 'explosion' | 'strike' }>[] = [
+        { t: 300, type: 'explosion', x: 600, y: 400, radius: 70, weapon: 'groundbreaker' }, // cracks, aftershocks at +250, +550
+        { t: 300, type: 'strike', x: 600, fromY: 400, toY: 520, weapon: 'chili-beam' }, // a molten shaft, a scorch dot
+      ];
+      for (const last of lasts) {
+        const { scene, fire } = setup();
+        const { msg } = fire(70);
+        const t0 = performance.now();
+        scene.tick(t0);
+        scene.onShot({
+          ...msg,
+          events: [{ t: 0, type: 'projectile', id: 1, weapon: last.weapon, path: [[400, 300], [500, 350], [600, 400]] }, last],
+          durationMs: 400,
+        });
+        const fx = inner(scene).fx;
+        const add = vi.spyOn(fx.trauma, 'add');
+        run(scene, t0, 10, 390);
+        expect(fx.liveDecals().length, last.weapon).toBeGreaterThan(0);
+        const traumas = add.mock.calls.length;
+        // The shot ends (the next turn starts).
+        let r = 390;
+        while (inner(scene).shot && r < 3000) scene.tick(t0 + (r += 10));
+        expect(inner(scene).shot).toBeNull();
+        const endAt = r;
+        expect(fx.pendingLater, last.weapon).toBe(0);
+        scene.tick(t0 + endAt + 100);
+        expect(fx.liveDecals().length, `${last.weapon}: fading, not cut`).toBeGreaterThan(0);
+        scene.tick(t0 + endAt + 250);
+        expect(fx.liveDecals(), last.weapon).toEqual([]);
+        run(scene, t0, endAt + 260, endAt + 1500, 50);
+        expect(add.mock.calls.length, `${last.weapon}: no aftershock`).toBe(traumas);
+      }
     });
 
     test("bounces and drill entries kick up the shooter family's dust", () => {

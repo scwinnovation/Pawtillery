@@ -13,7 +13,8 @@
  * (a timer), `pulse` (a flare or ring within a radius), `link` (a vine thread between two points),
  * `decal` (a mark on the ground), `column` (a beam or targeting line down a column) and `skyDim`
  * (the whole view darkened). `clearTransient` drops pending timers, threads, decals, targeting
- * lines and the dim.
+ * lines and the dim; `shotEnded` cancels the timers and fades the decals out, so no follow-on
+ * crosses into the next turn.
  *
  * Everything is pooled: nothing is allocated per frame.
  */
@@ -75,6 +76,8 @@ export const MAX_LATER = 32;
  */
 export const LATE_MS = 250;
 const NOOP = (): void => {};
+/** Once the shot ends, the decals still on the ground fade out over this long (world ms). */
+export const DECAL_CUT_MS = 250;
 /** Muzzle smoke: 3–5 puffs living 450 ms, drifting out along the barrel. */
 const MUZZLE_SMOKE_MS = 450;
 const MUZZLE_SMOKE_SPEED = 90;
@@ -154,7 +157,10 @@ interface ColumnFx {
 interface MuzzleFx { live: boolean; x: number; y: number; dir: number; w: number; scale: number; start: number }
 interface PulseFx { live: boolean; kind: PulseKind; x: number; y: number; r: number; start: number }
 interface LinkFx { live: boolean; x1: number; y1: number; x2: number; y2: number; start: number; reach: number; until: number }
-interface DecalFx { live: boolean; kind: DecalKind; x: number; y: number; r: number; halfW: number; start: number; until: number }
+/** A mark on the ground; `cut` is when its shot ended and it began to fade out (Infinity: not yet). */
+interface DecalFx {
+  live: boolean; kind: DecalKind; x: number; y: number; r: number; halfW: number; start: number; until: number; cut: number;
+}
 interface Timer { live: boolean; at: number; seq: number; followOn: boolean; fn: (now: number) => void }
 interface NumberFx {
   live: boolean; x: number; y: number; text: string; color: string; px: number; font: string; tag: string | null; start: number;
@@ -397,7 +403,9 @@ export class BattleFx {
    * molten shaft's half width, `r` being its half height).
    */
   decal(kind: DecalKind, x: number, y: number, r: number, untilNow: number, halfW = r): void {
-    const d = acquire(this.decals, MAX_DECALS, () => ({ live: false, kind, x: 0, y: 0, r: 0, halfW: 0, start: 0, until: 0 }));
+    const d = acquire(this.decals, MAX_DECALS, () => ({
+      live: false, kind, x: 0, y: 0, r: 0, halfW: 0, start: 0, until: 0, cut: Infinity,
+    }));
     d.live = untilNow > this.world;
     d.kind = kind;
     d.x = x;
@@ -406,6 +414,17 @@ export class BattleFx {
     d.halfW = halfW;
     d.start = this.world;
     d.until = untilNow;
+    d.cut = Infinity;
+  }
+
+  /**
+   * The shot is over (the next turn starts): its follow-ons are cut cleanly. Pending timers are
+   * cancelled, and the decals still on the ground fade out over DECAL_CUT_MS from where they
+   * are, rather than vanish or linger into the turn.
+   */
+  shotEnded(): void {
+    this.cancelTimers();
+    for (const d of this.decals) if (d.live && d.cut === Infinity) d.cut = this.world;
   }
 
   /**
@@ -485,7 +504,7 @@ export class BattleFx {
     for (const b of this.blasts) if (b.live && !(now - b.start < BLAST_MS)) b.live = false;
     for (const p of this.pulses) if (p.live && !(now - p.start < PULSE_MS[p.kind])) p.live = false;
     for (const l of this.links) if (l.live && !(l.until > now)) l.live = false;
-    for (const d of this.decals) if (d.live && !(d.until > now)) d.live = false;
+    for (const d of this.decals) if (d.live && (!(d.until > now) || now - d.cut >= DECAL_CUT_MS)) d.live = false;
     for (const c of this.columns) if (c.live && !(c.until > now)) c.live = false;
     for (const m of this.muzzles) if (m.live && !(now - m.start < MUZZLE_MS)) m.live = false;
     for (const n of this.numbers) if (n.live && this.real - n.start >= NUMBER_MS) n.live = false;
@@ -501,7 +520,13 @@ export class BattleFx {
     const now = this.world;
     for (const d of this.decals) {
       if (!d.live || outside(view, d.x, d.y, Math.max(d.r, d.halfW))) continue;
+      // Its own fade, times the cut's once its shot has ended.
+      const cut = now > d.cut ? 1 - (now - d.cut) / DECAL_CUT_MS : 1;
+      if (!(cut > 0)) continue;
+      const alpha = ctx.globalAlpha;
+      ctx.globalAlpha = alpha * cut;
       drawDecal(ctx, d.kind, d.x, d.y, d.r, now - d.start, d.until - now, d.halfW);
+      ctx.globalAlpha = alpha;
     }
     for (const b of this.blasts) {
       if (!b.live || outside(view, b.x, b.y, b.r * 2)) continue;
@@ -586,11 +611,7 @@ export class BattleFx {
     for (const c of this.columns) if (c.kind === 'aim') c.live = false;
     this.kickAt = -Infinity;
     this.letter.live = false;
-    for (const t of this.timers) {
-      t.live = false;
-      t.fn = NOOP;
-    }
-    this.pending = 0;
+    this.cancelTimers();
     for (const l of this.links) l.live = false;
     for (const d of this.decals) d.live = false;
   }
@@ -612,6 +633,15 @@ export class BattleFx {
     return this.columns
       .filter((c) => c.live && this.world >= c.start)
       .map(({ kind, x, fromY, toY, halfW, until }) => ({ kind, x, fromY, toY, halfW, until }));
+  }
+
+  /** Drops every pending timer unfired. */
+  private cancelTimers(): void {
+    for (const t of this.timers) {
+      t.live = false;
+      t.fn = NOOP;
+    }
+    this.pending = 0;
   }
 
   /** Fires the timers come due, earliest first (a timer may schedule another). */
