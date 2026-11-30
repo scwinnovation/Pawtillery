@@ -500,6 +500,7 @@ describe('BattleScene', () => {
       const { scene, fire } = setup(undefined, 'p1', { sound });
       const { msg } = fire(70);
       const events: ShotEvent[] = [
+        msg.events[0]!, // the launch, at t = 0
         { t: 100, type: 'explosion', x: 1200, y: 600, radius: 60, weapon: 'cabbage' },
         { t: 110, type: 'damage', unitId: 'p2', amount: 120, hpAfter: 0, direct: true },
         { t: 120, type: 'death', unitId: 'p2', cause: 'hp' },
@@ -510,6 +511,8 @@ describe('BattleScene', () => {
       const now = performance.now();
       scene.tick(now);
       scene.onShot({ ...msg, events, durationMs: 400 });
+      expect(play).not.toHaveBeenCalled(); // the thump is the release's, on the first frame
+      scene.tick(now);
       expect(play.mock.calls).toEqual([['fire']]);
       scene.tick(now + 105);
       expect(play.mock.calls.at(-1)).toEqual(['explosion', 60 / 75]);
@@ -524,7 +527,7 @@ describe('BattleScene', () => {
       let wall = Date.now() - 500;
       const { scene, fire } = setup(undefined, 'p1', { sound, perfNow: () => perf, now: () => wall });
       const { msg } = fire(70);
-      const events: ShotEvent[] = [{ t: 100, type: 'explosion', x: 1200, y: 600, radius: 60, weapon: 'cabbage' }];
+      const events: ShotEvent[] = [msg.events[0]!, { t: 100, type: 'explosion', x: 1200, y: 600, radius: 60, weapon: 'cabbage' }];
       // The shot message arrives 100 ms later than that offset says: the clock eases 10% toward
       // the new sample, so the shot counts as 90 ms in.
       wall = msg.serverNow - 400;
@@ -541,6 +544,7 @@ describe('BattleScene', () => {
       const { scene, fire } = setup(undefined, 'p1', { sound });
       const { msg } = fire(70);
       const events: ShotEvent[] = [
+        msg.events[0]!, // the launch, at t = 0
         { t: 100, type: 'explosion', x: 1200, y: 600, radius: 60, weapon: 'cabbage' },
         { t: 110, type: 'damage', unitId: 'p2', amount: 120, hpAfter: 0, direct: true },
         { t: 900, type: 'bounce', x: 1000, y: 600 },
@@ -548,9 +552,9 @@ describe('BattleScene', () => {
       const now = performance.now();
       scene.tick(now);
       scene.onShot({ ...msg, events, durationMs: 1000 });
-      scene.tick(now + 800); // the frames stopped while hidden: 700 ms late
+      scene.tick(now + 800); // the frames stopped while hidden: 700 ms late (the release too)
       scene.tick(now + 905); // on time again
-      expect(play.mock.calls.map((c) => c[0])).toEqual(['fire', 'bounce']);
+      expect(play.mock.calls.map((c) => c[0])).toEqual(['bounce']);
     });
 
     test('a shot cut short by a newer one is skipped silently', () => {
@@ -560,7 +564,10 @@ describe('BattleScene', () => {
       const b = fire(65);
       scene.onShot(a.msg);
       scene.onShot(b.msg);
-      expect(play.mock.calls).toEqual([['fire'], ['fire']]);
+      expect(play).not.toHaveBeenCalled();
+      // Only the newer one's release sounds.
+      scene.tick(performance.now());
+      expect(play.mock.calls).toEqual([['fire']]);
     });
 
     test('my turn starting chimes; somebody else\'s does not', () => {
@@ -623,13 +630,39 @@ describe('BattleScene', () => {
       expect(b.play).not.toHaveBeenCalledWith('ss-sting');
     });
 
+    test('the fire thump plays at the release frame: an SS after its cut-in (t = 500), an S1 at t = 0', () => {
+      const { play, sound } = sfx();
+      const { scene, fire } = setup(undefined, 'p1', { sound });
+      const { msg } = fire(70);
+      expect(msg.events[0]).toMatchObject({ t: 0, type: 'projectile' });
+      // The server holds an SS back by SS_INTRO_MS: every event shifts.
+      const ss: MatchShotMessage = {
+        ...msg, slot: 'ss', events: msg.events.map((e) => ({ ...e, t: e.t + SS_INTRO_MS })), durationMs: msg.durationMs + SS_INTRO_MS,
+      };
+      const now = performance.now();
+      scene.tick(now);
+      scene.onShot(ss);
+      expect(play).not.toHaveBeenCalledWith('fire');
+      scene.tick(now + SS_INTRO_MS - 1);
+      expect(play).not.toHaveBeenCalledWith('fire');
+      scene.tick(now + SS_INTRO_MS);
+      expect(play.mock.calls.filter((c) => c[0] === 'fire')).toEqual([['fire']]);
+      // An S1 launches at t = 0: its thump is on the shot's first frame.
+      const b = sfx();
+      const t2 = setup(undefined, 'p1', { sound: b.sound });
+      t2.scene.tick(now);
+      t2.scene.onShot(t2.fire(70).msg);
+      t2.scene.tick(now);
+      expect(b.play.mock.calls.filter((c) => c[0] === 'fire')).toEqual([['fire']]);
+    });
+
     test('the SS cut-in sweeps as it starts, for everyone, but not for a late joiner', () => {
       for (const as of ['current', 'other'] as const) {
         const { play, sound } = sfx();
         const { scene, fire } = setup(undefined, as, { sound });
         scene.tick(performance.now());
         scene.onShot({ ...fire(70).msg, slot: 'ss' });
-        expect(play.mock.calls.map((c) => c[0]).filter((n) => n !== 'turn'), as).toEqual(['fire', 'sweep']);
+        expect(play.mock.calls.map((c) => c[0]).filter((n) => n !== 'turn'), as).toEqual(['sweep']);
       }
       const { play, sound } = sfx();
       const { scene, fire } = setup(undefined, 'p1', { sound });

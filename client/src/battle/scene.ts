@@ -476,7 +476,6 @@ export class BattleScene implements DragFeedback {
     this.shotFrame = null;
     this.shotTurn = fired ? { turn: fired, secondsLeft: secondsLeft(fired, msg.serverNow) } : null;
     this.freeLook = false;
-    this.ctx.sound?.play('fire');
     // The cut-in's sweep, for everyone who sees it start (not a late joiner).
     if (this.shot.cutIn && elapsed <= LATE_MS) this.ctx.sound?.play('sweep');
   }
@@ -788,10 +787,13 @@ export class BattleScene implements DragFeedback {
   }
 
   /**
-   * The shooter fires, `lateMs` of presentation time ago: the muzzle flash at the barrel tip, and
-   * the unit's recoil, squash, slide and shout (from `firedAt`, see the pose in `draw`).
+   * The shooter fires, `lateMs` of presentation time ago: the fire thump, the muzzle flash at the
+   * barrel tip, and the unit's recoil, squash, slide and shout (from `firedAt`, see the pose in
+   * `draw`). Live releases only: a late or fast-forwarded one is silent. An SS's comes after its
+   * cut-in, so the thump lands with the flash, not with the sweep.
    */
   private release(shot: ShotRun, lateMs: number): void {
+    this.ctx.sound?.play('fire');
     const u = this.shooterId ? this.byId.get(this.shooterId) : undefined;
     if (!u) return;
     u.firedAt = this.fxNow - lateMs;
