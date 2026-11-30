@@ -7,15 +7,16 @@
  */
 import type { Vec2, WeaponId } from '@game/shared';
 import { C, OUTLINE } from './palette';
-import { circle, ellipse, inkBoost, line, paint, path, pathReach, roundRect, scaleInk, TAU, withAlpha, type PathRef } from './draw';
+import { circle, ellipse, inkBoost, line, paint, path, pathReach, roundRect, TAU, withAlpha, withInkBoost, type PathRef } from './draw';
 import { particleSprite, SPRITE_SCALE } from './fx/sprites';
 
 type Ctx = CanvasRenderingContext2D;
 /**
  * Draws at the origin. `heading` is the travel direction in radians; `t` is seconds. `child` is true
- * for a projectile split from another (a Seed Rain seed, a popcorn sub-shell).
+ * for a projectile split from another (a Seed Rain seed, a popcorn sub-shell). `scale` is the scale
+ * `drawProjectile` draws at, for pieces kept at a fixed world size.
  */
-type ShotArt = (ctx: Ctx, t: number, heading: number, child: boolean) => void;
+type ShotArt = (ctx: Ctx, t: number, heading: number, child: boolean, scale: number) => void;
 
 /** How a shot is drawn in flight. */
 export interface ProjectileLook {
@@ -39,6 +40,8 @@ export const AURA_HZ = 8;
 /** The aura is a soft puff sprite this many units across, drawn scaled to size. */
 export const AURA_SPRITE = 24;
 const AURA_COLOR = '#ffe27a';
+/** The aura's puff sprite, fetched once. */
+let auraSprite: HTMLCanvasElement | null = null;
 
 /**
  * One filled, outlined piece of a shot's body, as drawn at scale 1 (before `drawProjectile` scales it).
@@ -106,12 +109,12 @@ function tuft(ctx: Ctx, x: number, k: number, t: number): void {
   ctx.translate(x, 0);
   ctx.rotate(Math.sin(t * 22) * 0.12);
   ctx.scale(k, k);
-  const ink = scaleInk(k);
-  paint(ctx, TUFT(), C.leaf, 1.6 / k);
-  ctx.lineCap = 'round';
-  line(ctx, TUFT_VEINS(), C.leafShade, 0.9 / k);
+  withInkBoost(inkBoost() / k, () => {
+    paint(ctx, TUFT(), C.leaf, 1.6 / k);
+    ctx.lineCap = 'round';
+    line(ctx, TUFT_VEINS(), C.leafShade, 0.9 / k);
+  });
   ctx.restore();
-  inkBoost.width = ink;
 }
 
 // --- Crate Tank: round leafy greens, tumbling. ---
@@ -122,14 +125,19 @@ const BRASSICA_FOLDS = path('M-7 -1.5 Q-6 -5.5 -2 -7 M7 1.5 Q6 5.5 2 7');
 const BRASSICA_HEART = { r: 5.4, at: { x: -0.6, y: -0.6 } };
 const BRASSICA_STALK: Rect = { x: 6.4, y: -2.2, w: 4.4, h: 4.4, r: 1.4 };
 
-interface Greens { outer: string; outerShade: string; head: string; headShade: string; vein: string }
+export interface Greens { outer: string; outerShade: string; head: string; headShade: string; vein: string }
 
 /** A cabbage-like head of radius about 8.7 × `k`: a ring of leaves round a pale heart; `stem` adds a sprout's stalk. */
 function brassica(ctx: Ctx, t: number, k: number, g: Greens, stem: boolean): void {
-  const spin = t * 4;
   ctx.save();
   ctx.scale(k, k);
-  const ink = scaleInk(k);
+  withInkBoost(inkBoost() / k, () => brassicaHead(ctx, t, g, stem));
+  ctx.restore();
+}
+
+/** `brassica` at scale 1. */
+function brassicaHead(ctx: Ctx, t: number, g: Greens, stem: boolean): void {
+  const spin = t * 4;
   ctx.save();
   ctx.rotate(spin);
   if (stem) roundRect(ctx, BRASSICA_STALK.x, BRASSICA_STALK.y, BRASSICA_STALK.w, BRASSICA_STALK.h, BRASSICA_STALK.r, '#efe6b4', 1.4);
@@ -141,7 +149,7 @@ function brassica(ctx: Ctx, t: number, k: number, g: Greens, stem: boolean): voi
   crescent(ctx, 8.8, g.outerShade);
   ctx.restore();
   ctx.lineCap = 'round';
-  line(ctx, BRASSICA_FOLDS(), OUTLINE, 1.2);
+  line(ctx, BRASSICA_FOLDS(), OUTLINE, 1.2, true);
   ctx.restore();
   const heart = BRASSICA_HEART.at;
   ctx.translate(heart.x, heart.y);
@@ -156,8 +164,6 @@ function brassica(ctx: Ctx, t: number, k: number, g: Greens, stem: boolean): voi
   paint(ctx, leaves, null, 2.2);
   ctx.restore();
   shine(ctx, -3, -3.4, 0.8);
-  ctx.restore();
-  inkBoost.width = ink;
 }
 
 /** The leaves and heart at scale `k`, and the stalk. */
@@ -211,12 +217,12 @@ function pea(ctx: Ctx, t: number, heading: number, r: number, base: string, shad
   ctx.save();
   ctx.rotate(heading);
   ctx.scale(r / 10, r / 10);
-  const ink = scaleInk(r / 10);
-  ctx.lineCap = 'round';
-  line(ctx, TENDRIL(), OUTLINE, 4.2);
-  line(ctx, TENDRIL(), '#6cc93a', 2.2);
+  withInkBoost(inkBoost() / (r / 10), () => {
+    ctx.lineCap = 'round';
+    line(ctx, TENDRIL(), OUTLINE, 4.2);
+    line(ctx, TENDRIL(), '#6cc93a', 2.2);
+  });
   ctx.restore();
-  inkBoost.width = ink;
   ball(ctx, r, base, shade, 2.2, () => {
     ctx.rotate(t * 7);
     ellipse(ctx, r * 0.62, 0, r * 0.2, r * 0.12, '#e6f7a6');
@@ -276,6 +282,8 @@ function carrotDart(ctx: Ctx, t: number, heading: number): void {
 
 const JAR: Rect = { x: -7.5, y: -6, w: 15, h: 14, r: 3.5 };
 const JAR_LID: Rect = { x: -8.5, y: -9.5, w: 17, h: 4.6, r: 1.6 };
+/** The ridges on the lid: an inner detail, inside the lid. */
+const LID_RIDGES = path('M-6 -8.6 L-6 -6 M-3 -8.6 L-3 -6 M0 -8.6 L0 -6 M3 -8.6 L3 -6 M6 -8.6 L6 -6');
 
 function pickleJar(ctx: Ctx, t: number): void {
   ctx.save();
@@ -298,17 +306,12 @@ function pickleJar(ctx: Ctx, t: number): void {
   roundRect(ctx, JAR_LID.x, JAR_LID.y, JAR_LID.w, JAR_LID.h, JAR_LID.r, C.gold, 0);
   ctx.fillStyle = C.goldShade;
   ctx.fillRect(-8, -6.6, 16, 1.6);
-  ctx.beginPath();
-  for (const x of [-5.5, -2.5, 0.5, 3.5, 6.5]) {
-    ctx.moveTo(x - 0.5, -8.6);
-    ctx.lineTo(x - 0.5, -6);
-  }
-  line(ctx, null, C.goldShade, 1);
+  line(ctx, LID_RIDGES(), C.goldShade, 1);
   roundRect(ctx, JAR_LID.x, JAR_LID.y, JAR_LID.w, JAR_LID.h, JAR_LID.r, null, 2);
   ctx.restore();
 }
 
-/** Seed Rain's packet: a cream paper packet with a sprout picture, tumbling until it bursts. */
+/** Seed Rain's packet: a cream paper packet with a sprout picture, tumbling until it bursts. The crimp is an inner detail. */
 const PACKET_CRIMP = path('M-6.5 -6.2 l1.3 -1.2 l1.3 1.2 l1.3 -1.2 l1.3 1.2 l1.3 -1.2 l1.3 1.2 l1.3 -1.2 l1.3 1.2 l1.3 -1.2 l1.3 1.2');
 /** The sprout pictured on the packet: an inner detail, drawn inside the packet's measured outline. */
 export const PACKET_SPROUT = path('M0 3.2 L0 -0.4 M0 -0.4 C-1 -2.8 -3.4 -3 -3.6 -1.4 C-2.8 0 -1.2 0 0 -0.4Z M0 -0.4 C1 -2.8 3.4 -3 3.6 -1.4 C2.8 0 1.2 0 0 -0.4Z');
@@ -320,7 +323,12 @@ function seedPacket(ctx: Ctx, t: number): void {
   ctx.save();
   ctx.rotate(Math.sin(t * 5) * 0.5 + t * 2);
   ctx.scale(PACKET_K, PACKET_K);
-  const ink = scaleInk(PACKET_K);
+  withInkBoost(inkBoost() / PACKET_K, () => packet(ctx));
+  ctx.restore();
+}
+
+/** The packet at scale 1. */
+function packet(ctx: Ctx): void {
   roundRect(ctx, PACKET.x, PACKET.y, PACKET.w, PACKET.h, PACKET.r, '#fff3d6', 0);
   ctx.fillStyle = '#ecd7a8';
   ctx.fillRect(-6.5, -8.5, 13, 2.6);
@@ -334,8 +342,6 @@ function seedPacket(ctx: Ctx, t: number): void {
   paint(ctx, PACKET_SPROUT(), C.leaf, 0.9);
   line(ctx, PACKET_CRIMP(), '#c9ad74', 0.9);
   roundRect(ctx, PACKET.x, PACKET.y, PACKET.w, PACKET.h, PACKET.r, null, 1.9);
-  ctx.restore();
-  inkBoost.width = ink;
 }
 
 /** A sunflower seed, point first: what Seed Rain's packet bursts into. */
@@ -389,21 +395,27 @@ function hotChili(ctx: Ctx, t: number, heading: number): void {
   ctx.restore();
 }
 
-const SPARKS = path('M8 0 l4 -3 l2 4 l5 -2 M-8 0 l-4 3 l-2 -4 l-5 2 M0 8 l3 4 l-4 2 l2 5 M0 -8 l-3 -4 l4 -2 l-2 -5');
+export const SPARKS = path('M8 0 l4 -3 l2 4 l5 -2 M-8 0 l-4 3 l-2 -4 l-5 2 M0 8 l3 4 l-4 2 l2 5 M0 -8 l-3 -4 l4 -2 l-2 -5');
 const ORB_CALYX = path('M-2.8 -3.8 Q0 -5.8 2.8 -3.8 L1.4 -3.2 L0 -3.9 L-1.4 -3.2Z');
 const ORB_STEM = path('M0 -4.8 q0.4 -2 2.2 -2.6');
 const ORB_R = 4.8;
+/** The orb's crackle: translucent, at a fixed world size (about 19 units) whatever the shot's scale. */
+const SPARK_ALPHA = 0.6;
 
-/** Chili Beam's orb: a round red-hot pepper in a crackling glow. */
-function chiliOrb(ctx: Ctx, t: number): void {
+/** Chili Beam's orb: a round red-hot pepper in a crackling glow; `scale` is the shot's drawn scale. */
+function chiliOrb(ctx: Ctx, t: number, scale: number): void {
   const pulse = 1 + 0.15 * Math.sin(t * 20);
   heat(ctx, 15 * pulse);
   ctx.save();
   ctx.rotate(t * 9);
+  ctx.scale(1 / scale, 1 / scale);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
+  const alpha = ctx.globalAlpha;
+  ctx.globalAlpha = alpha * SPARK_ALPHA;
   line(ctx, SPARKS(), '#ff7a3a', 2.4);
   line(ctx, SPARKS(), '#fff0a0', 1);
+  ctx.globalAlpha = alpha;
   ctx.restore();
   ctx.lineCap = 'round';
   line(ctx, ORB_STEM(), OUTLINE, 3);
@@ -419,7 +431,7 @@ type Lobe = readonly [number, number, number];
 const PUFF_SMALL: Lobe[] = [[-0.38, -0.32, 0.54], [0.4, -0.34, 0.5], [0.02, 0.2, 0.6]];
 const PUFF_FULL: Lobe[] = [[-0.46, -0.24, 0.5], [0.08, -0.52, 0.48], [0.54, -0.08, 0.48], [0.32, 0.46, 0.48], [-0.32, 0.42, 0.5], [0, 0, 0.55]];
 
-interface Puff { lobes: Lobe[]; base: string; shade: string; hull: boolean; kernels: boolean }
+export interface Puff { lobes: Lobe[]; base: string; shade: string; hull: boolean; kernels: boolean }
 
 /** The husk under a small puff, at a body radius of 1. */
 const HULL = { y: 0.58, rx: 0.5, ry: 0.36 };
@@ -436,7 +448,7 @@ function popcorn(ctx: Ctx, spin: number, r: number, p: Puff): void {
     paint(ctx, null, '#e8962a', 1.4);
   }
   // The lobes' ink is a disc under each, 1.2 wider (half the boost wider on phones).
-  const rim = 1.2 + inkBoost.width / 2;
+  const rim = 1.2 + inkBoost() / 2;
   for (const [x, y, lr] of p.lobes) circle(ctx, x * r, y * r, lr * r + rim, OUTLINE);
   for (const [x, y, lr] of p.lobes) circle(ctx, x * r, y * r, lr * r, p.shade);
   for (const [x, y, lr] of p.lobes) circle(ctx, (x - lr * 0.14) * r, (y - lr * 0.14) * r, lr * r * 0.8, p.base);
@@ -486,7 +498,7 @@ const POPCORN_STORM: Puff = { lobes: PUFF_FULL, base: '#f7be5e', shade: '#d98a2a
 // --- Root Drill: roots that spin point first. ---
 interface Root {
   body: PathRef;
-  /** The drawn scale. */
+  /** The drawn scale (its body and its drawing both use it). */
   k: number;
   /** Where the tail of the root starts, and its tail and tuft. */
   tailX: number;
@@ -523,7 +535,12 @@ function root(ctx: Ctx, t: number, heading: number, kind: Root): void {
   ctx.save();
   ctx.rotate(heading);
   ctx.scale(kind.k, kind.k);
-  const ink = scaleInk(kind.k);
+  withInkBoost(inkBoost() / kind.k, () => rootAt1(ctx, t, kind));
+  ctx.restore();
+}
+
+/** `root` at scale 1, pointing along +x. */
+function rootAt1(ctx: Ctx, t: number, kind: Root): void {
   ctx.lineCap = 'round';
   line(ctx, kind.tail(), OUTLINE, 1.4);
   tuft(ctx, kind.tuftX, kind.tuftK, t);
@@ -547,11 +564,9 @@ function root(ctx: Ctx, t: number, heading: number, kind: Root): void {
   }
   line(ctx, null, kind.twist, 1.2);
   ctx.restore();
-  if (kind.extra) line(ctx, kind.extra(), OUTLINE, 1);
+  if (kind.extra) line(ctx, kind.extra(), OUTLINE, 1, true);
   paint(ctx, body, null, 2);
   ellipse(ctx, -2.4, -2.6, 3.4, 1, 'rgba(255,255,255,.8)', 0, -0.05);
-  ctx.restore();
-  inkBoost.width = ink;
 }
 
 const GNARL_PEAKS = [15.2, 16.8, 14, 16.2, 14.6, 17, 14.2, 15.8, 14.8];
@@ -564,7 +579,8 @@ function groundbreaker(ctx: Ctx, t: number, heading: number): void {
   ctx.save();
   ctx.rotate(heading);
   ctx.lineCap = 'round';
-  withAlpha(ctx, 0.5 + 0.3 * Math.sin(t * 16), () => line(ctx, GROUNDBREAKER_RINGS(), '#ffcf3a', 3));
+  // Translucent shock rings, never solid (peak alpha 0.6).
+  withAlpha(ctx, 0.4 + 0.2 * Math.sin(t * 16), () => line(ctx, GROUNDBREAKER_RINGS(), '#ffcf3a', 3));
   ctx.restore();
   const spin = t * 2.5;
   ctx.save();
@@ -574,7 +590,7 @@ function groundbreaker(ctx: Ctx, t: number, heading: number): void {
   ctx.save();
   ctx.clip(body);
   ctx.lineCap = 'round';
-  line(ctx, ROOT_BALL_STRANDS(), OUTLINE, 3.8);
+  line(ctx, ROOT_BALL_STRANDS(), OUTLINE, 3.8, true);
   line(ctx, ROOT_BALL_STRANDS(), '#e2b27a', 2.2);
   circle(ctx, 5, -1, 1.6, '#4a2c16');
   circle(ctx, -6, 2, 1.3, '#4a2c16');
@@ -645,18 +661,50 @@ function shot(r: number, body: BodyPart[], draw: ShotArt, childBody?: BodyPart[]
   return { r, body, childBody, draw, extent, childExtent: childBody ? extentOf(childBody) : extent };
 }
 
+// Shots whose size is a parameter: one value feeds both the measured body and the drawing.
+
+/** Leafy greens at scale `k` (`stem`: a sprout's stalk). */
+export function brassicaShot(r: number, k: number, g: Greens, stem: boolean): Shot {
+  return shot(r, brassicaBody(k, stem), (ctx, t) => brassica(ctx, t, k, g, stem));
+}
+
+/** A pea of radius `size`. */
+export function peaShot(r: number, size: number, base: string, shade: string): Shot {
+  return shot(r, [{ kind: 'circle', r: size }], (ctx, t, h) => pea(ctx, t, h, size, base, shade));
+}
+
+/** A popcorn puff of body radius `size`. */
+export function popcornShot(r: number, size: number, p: Puff): Shot {
+  return shot(r, popcornBody(size, p), (ctx, t) => popcorn(ctx, t * 5, size, p));
+}
+
+/** A root at its own scale `kind.k`. */
+function rootShot(r: number, kind: Root): Shot {
+  return shot(r, [{ kind: 'path', ref: kind.body, k: kind.k }], (ctx, t, h) => root(ctx, t, h, kind));
+}
+
+/** Stroke-only decorations (and the tuft's veins): drawn opaque, scaled with the shot, not body. */
+export const DECORATIONS: readonly PathRef[] = [
+  TUFT_VEINS, MELON_STEM, TENDRIL, ONION_SHOOT, ONION_ROOTS, CHILI_STEM, ORB_STEM,
+  RADISH_TAIL, LONG_ROOT_TAIL, ROOT_BALL_ENDS,
+];
+/** Details drawn inside a measured part without a clip. */
+export const INNER_DETAILS: readonly PathRef[] = [PACKET_SPROUT, PACKET_CRIMP, LID_RIDGES];
+/** Ink detail lines over a shape: no phone ink boost. */
+export const INTERIOR_LINES: readonly PathRef[] = [BRASSICA_FOLDS, LONG_ROOT_RINGS, ROOT_BALL_STRANDS];
+
 /**
  * Every weapon's art. The body is each filled, outlined shape: the produce and the solid pieces on it
  * (a stalk, a calyx, a lid, orbiting kernels). Leafy tufts and stroke-only stems, tendrils and tails
  * are decoration; glows, sparks, rings and highlights are neither. Outline ink is not counted.
  */
 export const SHOTS: Readonly<Record<WeaponId, Shot>> = {
-  'cabbage': shot(8, brassicaBody(0.92, false), (ctx, t) => brassica(ctx, t, 0.92, CABBAGE, false)),
-  'twin-sprouts': shot(7, brassicaBody(0.74, true), (ctx, t) => brassica(ctx, t, 0.74, SPROUT, true)),
+  'cabbage': brassicaShot(8, 0.92, CABBAGE, false),
+  'twin-sprouts': brassicaShot(7, 0.74, SPROUT, true),
   'mega-melon': shot(12, [{ kind: 'ellipse', ...MELON }], (ctx, t) => megaMelon(ctx, t)),
-  'bouncy-pea': shot(7, [{ kind: 'circle', r: 7 }], (ctx, t, h) => pea(ctx, t, h, 7, '#8fdc3e', '#55a82a')),
+  'bouncy-pea': peaShot(7, 7, '#8fdc3e', '#55a82a'),
   'rolling-onion': shot(8, [{ kind: 'path', ref: ONION }], (ctx, t) => rollingOnion(ctx, t)),
-  'giant-pea': shot(13, [{ kind: 'circle', r: 13 }], (ctx, t, h) => pea(ctx, t, h, 13, '#74cc38', '#3f9a28')),
+  'giant-pea': peaShot(13, 13, '#74cc38', '#3f9a28'),
   'carrot-dart': shot(10, [{ kind: 'path', ref: CARROT }], (ctx, t, h) => carrotDart(ctx, t, h)),
   'pickle-jar': shot(10, [{ kind: 'roundRect', ...JAR }, { kind: 'roundRect', ...JAR_LID }], (ctx, t) => pickleJar(ctx, t)),
   'seed-rain': shot(
@@ -666,12 +714,12 @@ export const SHOTS: Readonly<Record<WeaponId, Shot>> = {
   ),
   'hot-chili': shot(4, [{ kind: 'path', ref: CHILI }, { kind: 'path', ref: CHILI_CALYX }], (ctx, t, h) => hotChili(ctx, t, h)),
   'double-chili': shot(4, [{ kind: 'path', ref: CHILI }, { kind: 'path', ref: CHILI_CALYX }], (ctx, t, h) => hotChili(ctx, t, h)),
-  'chili-beam': shot(5, [{ kind: 'circle', r: ORB_R }, { kind: 'path', ref: ORB_CALYX }], (ctx, t) => chiliOrb(ctx, t)),
-  'popcorn': shot(7, popcornBody(7, POPCORN), (ctx, t) => popcorn(ctx, t * 5, 7, POPCORN)),
-  'mega-popcorn': shot(9, popcornBody(9, MEGA_POPCORN), (ctx, t) => popcorn(ctx, t * 5, 9, MEGA_POPCORN)),
-  'popcorn-storm': shot(10, popcornBody(10, POPCORN_STORM), (ctx, t) => popcorn(ctx, t * 5, 10, POPCORN_STORM)),
-  'radish-drill': shot(8, [{ kind: 'path', ref: ROOTS.radish.body, k: ROOTS.radish.k }], (ctx, t, h) => root(ctx, t, h, ROOTS.radish)),
-  'deep-root': shot(10, [{ kind: 'path', ref: ROOTS.long.body, k: ROOTS.long.k }], (ctx, t, h) => root(ctx, t, h, ROOTS.long)),
+  'chili-beam': shot(5, [{ kind: 'circle', r: ORB_R }, { kind: 'path', ref: ORB_CALYX }], (ctx, t, _h, _c, s) => chiliOrb(ctx, t, s)),
+  'popcorn': popcornShot(7, 7, POPCORN),
+  'mega-popcorn': popcornShot(9, 9, MEGA_POPCORN),
+  'popcorn-storm': popcornShot(10, 10, POPCORN_STORM),
+  'radish-drill': rootShot(8, ROOTS.radish),
+  'deep-root': rootShot(10, ROOTS.long),
   'groundbreaker': shot(13, [{ kind: 'path', ref: ROOT_BALL }], (ctx, t, h) => groundbreaker(ctx, t, h)),
 };
 
@@ -695,7 +743,7 @@ export function projectileScale(weapon: WeaponId, look: ProjectileLook, child = 
 function aura(ctx: Ctx, bodyR: number, t: number): void {
   const pulse = 0.5 + 0.5 * Math.sin(t * TAU * AURA_HZ);
   const glow = bodyR * AURA_R * (0.82 + 0.18 * pulse);
-  const img = particleSprite('puff', AURA_COLOR, AURA_SPRITE) as HTMLCanvasElement;
+  const img = (auraSprite ??= particleSprite('puff', AURA_COLOR, AURA_SPRITE));
   // The puff fills AURA_SPRITE units of a bitmap SPRITE_SCALE px per unit.
   const half = (glow * img.width) / (AURA_SPRITE * SPRITE_SCALE);
   const prev = ctx.globalAlpha;
@@ -719,12 +767,9 @@ export function drawProjectile(
   if (look.ss) aura(ctx, bodyExtent(weapon, child) * s, t);
   ctx.scale(s, s);
   ctx.lineJoin = 'round';
-  const ink = inkBoost.width;
-  inkBoost.width = look.outlineBoost / s;
   try {
-    shot.draw(ctx, t, heading, child);
+    withInkBoost(look.outlineBoost / s, () => shot.draw(ctx, t, heading, child, s));
   } finally {
-    inkBoost.width = ink;
     ctx.restore();
   }
 }

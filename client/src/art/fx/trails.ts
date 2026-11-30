@@ -164,7 +164,8 @@ export class Trails {
 
   /** Every trail still showing at world time `now` (world space), dropping the ones that have faded. */
   draw(ctx: CanvasRenderingContext2D, now: number): void {
-    for (const style of TRAIL_STYLES) {
+    for (let k = 0; k < TRAIL_STYLES.length; k++) {
+      const style = TRAIL_STYLES[k]!;
       const buf = this.buffers[style];
       buf.prune(now);
       const ids = buf.ids();
@@ -192,6 +193,8 @@ const ROOT_DARK = '#a0703a';
 const ROOT_LIGHT = '#e2b27a';
 /** The smoke puff sprite's size (units); drawn scaled. */
 const PUFF = 16;
+/** The smoke puff sprite, fetched once. */
+let smokeSprite: HTMLCanvasElement | null = null;
 
 /** 1 for a point just laid down, falling to 0 as it reaches the style's lifetime. */
 const fresh = (t: number, now: number, life: number): number => {
@@ -285,7 +288,7 @@ export function drawTrail(ctx: CanvasRenderingContext2D, style: TrailStyle, pts:
   switch (style) {
     case 'smoke': {
       // Puffs that swell and thin as they age.
-      const img = particleSprite('puff', SMOKE, PUFF);
+      const img = (smokeSprite ??= particleSprite('puff', SMOKE, PUFF));
       for (let i = 0; i < n - 1; i++) {
         const f = fresh(pts[i * 3 + 2]!, now, life);
         if (f <= 0) continue;

@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, test } from 'vitest';
 import { CHARACTERS, MAP_IDS, MAPS, VEHICLE_IDS, WEAPON_IDS, type WeaponId } from '@game/shared';
 import type { ArtKit, UnitPose } from '../src/art';
+import type { Shot } from '../src/art/projectiles';
 import { FakePath2D, mockContext as spriteContext } from './mock-canvas';
 import { SPRITE_SCALE, setSpriteFactory } from '../src/art/fx/sprites';
 
@@ -8,30 +9,32 @@ import { SPRITE_SCALE, setSpriteFactory } from '../src/art/fx/sprites';
  * A recording stand-in for CanvasRenderingContext2D: every method call is logged by name,
  * property writes are kept, and gradient/pattern factories return a stub with addColorStop.
  * `scale` in each log entry is the uniform scale in force (save/restore/scale tracked), so a
- * line width can be read in the caller's units.
+ * line width can be read in the caller's units; `clipped` says a clip is in force.
  */
 function mockContext() {
   const calls: string[] = [];
   /** Every call with its arguments and the fill, stroke, composite and alpha state at the time. */
   const log: {
     name: string; args: unknown[]; fillStyle: unknown; strokeStyle: unknown; lineWidth: unknown;
-    composite: unknown; alpha: unknown; scale: number;
+    composite: unknown; alpha: unknown; scale: number; clipped: boolean;
   }[] = [];
   const props: Record<string | symbol, unknown> = {};
   const gradient = { addColorStop: () => {} };
-  const scales: number[] = [];
+  const scales: [number, boolean][] = [];
   let scale = 1;
+  let clipped = false;
   const ctx = new Proxy(props, {
     get(target, key) {
       if (key in target) return target[key];
       return (...args: unknown[]) => {
         calls.push(String(key));
-        if (key === 'save') scales.push(scale);
-        if (key === 'restore') scale = scales.pop() ?? 1;
+        if (key === 'save') scales.push([scale, clipped]);
+        if (key === 'restore') [scale, clipped] = scales.pop() ?? [1, false];
+        if (key === 'clip') clipped = true;
         if (key === 'scale') scale *= Math.sqrt(Math.abs((args[0] as number) * (args[1] as number)));
         log.push({
           name: String(key), args, fillStyle: target.fillStyle, strokeStyle: target.strokeStyle,
-          lineWidth: target.lineWidth, composite: target.globalCompositeOperation, alpha: target.globalAlpha, scale,
+          lineWidth: target.lineWidth, composite: target.globalCompositeOperation, alpha: target.globalAlpha, scale, clipped,
         });
         if (key === 'measureText') return { width: String(args[0] ?? '').length * 6 };
         if (key === 'getTransform') return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
@@ -484,19 +487,25 @@ describe('projectiles and effects', () => {
     }
   });
 
-  test('outlineBoost thickens lines by 2', () => {
+  test('outlineBoost thickens outlines and decoration ink by 2, interior detail lines not at all', async () => {
+    const { INTERIOR_LINES } = await import('../src/art/projectiles');
+    const interior = new Set(INTERIOR_LINES.map((p) => p.d));
+    const seen = new Set<string>();
     for (const [w, child] of SHOT_CASES) {
       for (const look of [LOOK, SS_LOOK]) {
         /** Ink strokes' widths, and the radii of ink discs (popcorn lobes are inked by a disc under each), in world units. */
         const ink = (boost: number) => {
           const { ctx, log } = mockContext();
           art.drawProjectile(ctx, w, 0, 0, 300, -120, 0.4, { ...look, outlineBoost: boost }, child);
-          const strokes: number[] = [];
+          const strokes: { w: number; d: string }[] = [];
           const discs: number[] = [];
           let arcR = 0;
           for (const e of log) {
             if (e.name === 'arc') arcR = (e.args[2] as number) * e.scale;
-            if (e.name === 'stroke' && e.strokeStyle === palette.OUTLINE) strokes.push((e.lineWidth as number) * e.scale);
+            if (e.name === 'stroke' && e.strokeStyle === palette.OUTLINE) {
+              const d = e.args[0] instanceof FakePath2D ? e.args[0].d : '';
+              strokes.push({ w: (e.lineWidth as number) * e.scale, d });
+            }
             if (e.name === 'fill' && e.fillStyle === palette.OUTLINE && e.args.length === 0) discs.push(arcR);
           }
           return { strokes, discs };
@@ -506,10 +515,83 @@ describe('projectiles and effects', () => {
         expect(plain.strokes.length + plain.discs.length, w).toBeGreaterThan(0);
         expect(boosted.strokes.length, w).toBe(plain.strokes.length);
         expect(boosted.discs.length, w).toBe(plain.discs.length);
-        // A stroke 2 wider; a disc 1 wider all round, as the outer half of that stroke.
-        boosted.strokes.forEach((b, i) => expect(b - plain.strokes[i]!, `${w} stroke ${i}`).toBeCloseTo(2, 6));
+        // A stroke 2 wider (an interior detail line: no wider); a disc 1 wider all round, as the outer half of that stroke.
+        boosted.strokes.forEach((b, i) => {
+          const inside = interior.has(b.d);
+          if (inside) seen.add(b.d);
+          expect(b.w - plain.strokes[i]!.w, `${w} stroke ${i}`).toBeCloseTo(inside ? 0 : 2, 6);
+        });
+        expect(boosted.strokes.some((b) => !interior.has(b.d)) || boosted.discs.length > 0, w).toBe(true);
         boosted.discs.forEach((b, i) => expect(b - plain.discs[i]!, `${w} disc ${i}`).toBeCloseTo(1, 6));
       }
+    }
+    // Every listed interior line is drawn (and so was checked).
+    expect([...seen].sort()).toEqual([...interior].sort());
+  });
+
+  test('every opaque stroke is ink, a listed decoration, or a detail inside a measured shape', async () => {
+    const { DECORATIONS, INNER_DETAILS } = await import('../src/art/projectiles');
+    const allowed = new Set([...DECORATIONS, ...INNER_DETAILS].map((p) => p.d));
+    for (const [w, child] of SHOT_CASES) {
+      for (const look of [LOOK, SS_LOOK, { ...LOOK, outlineBoost: 2 }]) {
+        for (const t of [0, 0.03, 0.1, 0.4, 3.33]) {
+          const { ctx, log } = mockContext();
+          ctx.globalAlpha = 1;
+          art.drawProjectile(ctx, w, 0, 0, 300, -120, t, look, child);
+          for (const e of log) {
+            if (e.name !== 'stroke' || (e.alpha as number) <= 0.6) continue;
+            if (e.strokeStyle === palette.OUTLINE || e.clipped) continue;
+            const d = e.args[0] instanceof FakePath2D ? e.args[0].d : null;
+            expect(d !== null && allowed.has(d), `${w}: an opaque ${String(e.strokeStyle)} stroke of ${d ?? 'the current path'}`).toBe(true);
+          }
+        }
+      }
+    }
+  });
+
+  test('Chili Beam sparks are translucent and keep one world size at any scale', async () => {
+    const { pathReach } = await import('../src/art/draw');
+    const { SPARKS } = await import('../src/art/projectiles');
+    const reach = pathReach(SPARKS.d);
+    expect(reach).toBeGreaterThan(18);
+    expect(reach).toBeLessThan(20);
+    for (const look of [{ scale: 1, ss: false, outlineBoost: 0 }, LOOK, SS_LOOK]) {
+      const { ctx, log } = mockContext();
+      ctx.globalAlpha = 1;
+      art.drawProjectile(ctx, 'chili-beam', 0, 0, 300, -120, 0.4, look, false);
+      const sparks = log.filter((e) => e.name === 'stroke' && e.args[0] instanceof FakePath2D && e.args[0].d === SPARKS.d);
+      expect(sparks).toHaveLength(2);
+      for (const e of sparks) {
+        expect(e.alpha as number).toBeLessThanOrEqual(0.6);
+        expect(e.strokeStyle).not.toBe(palette.OUTLINE);
+        // Drawn at scale 1 in world units, so they reach ~19 units whether the orb is 1x or 2x.
+        expect(e.scale).toBeCloseTo(1, 9);
+      }
+    }
+  });
+
+  test('one size per shot feeds both its body and its drawing', async () => {
+    const { brassicaShot, peaShot, popcornShot } = await import('../src/art/projectiles');
+    const greens = { outer: '#0f0', outerShade: '#0a0', head: '#efe', headShade: '#cdc', vein: '#fff' };
+    const puff = { lobes: [[0.3, 0, 0.5]] as const, base: '#fff', shade: '#eee', hull: false, kernels: false };
+    const drawn = (s: Shot) => {
+      const { ctx, log } = mockContext();
+      s.draw(ctx, 0.4, 0, false, 1);
+      return log;
+    };
+    for (const [a, b] of [[0.74, 1.4], [7, 16]] as const) {
+      // Brassica: the measured leaves scale with k, and the drawing scales by k.
+      const [ba, bb] = [brassicaShot(8, a / 10, greens, false), brassicaShot(8, b / 10, greens, false)];
+      expect(bb.extent / ba.extent).toBeCloseTo(b / a, 9);
+      expect(drawn(bb).find((e) => e.name === 'scale')!.args).toEqual([b / 10, b / 10]);
+      // Pea: the measured disc is the drawn ball.
+      const pea = peaShot(7, b, '#0f0', '#0a0');
+      expect(pea.extent).toBe(b);
+      expect(drawn(pea).some((e) => e.name === 'arc' && e.args[2] === b)).toBe(true);
+      // Popcorn: the measured lobe is the drawn lobe.
+      const pop = popcornShot(7, b, { ...puff, lobes: [[...puff.lobes[0]]] });
+      expect(pop.extent).toBeCloseTo(b * 0.8, 9);
+      expect(drawn(pop).some((e) => e.name === 'arc' && Math.abs((e.args[2] as number) - b * 0.5) < 1e-9)).toBe(true);
     }
   });
 

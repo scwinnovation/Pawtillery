@@ -121,17 +121,32 @@ export function pathReach(d: string): number {
 }
 
 /**
- * Extra width for ink: added to every outline `paint` strokes and to every `line` drawn in OUTLINE, in the
- * current drawing units. 0 except while a projectile draws on a phone (see `drawProjectile`); code
- * that scales its drawing by `k` divides it by `k` for the duration (`scaleInk`).
+ * Extra ink width, in the current drawing units (0 except inside `withInkBoost`). On phones a
+ * projectile's outlines draw 2 world units thicker (`drawProjectile`). The boost goes to:
+ * - every outline `paint` strokes (the shapes' silhouettes, including `circle`, `ellipse`, `roundRect`);
+ * - every `line` drawn in OUTLINE: the ink under stroke-only decorations (stems, tendrils, tails).
+ * Interior ink detail lines drawn over a shape (folds, rings, strands) pass `interior` to `line` and
+ * get none, so the inside of a shot does not fill up with ink.
  */
-export const inkBoost = { width: 0 };
+let boost = 0;
 
-/** Divides the ink boost by `k` for drawing scaled by `k`; returns the boost to put back afterwards. */
-export function scaleInk(k: number): number {
-  const prev = inkBoost.width;
-  inkBoost.width = prev / k;
-  return prev;
+/** The ink boost in force, in the current drawing units. */
+export function inkBoost(): number {
+  return boost;
+}
+
+/**
+ * Runs `draw` with the ink boost set to `width` (current drawing units), then puts the previous one
+ * back even if `draw` throws. Art that scales its drawing by `k` passes `inkBoost() / k`.
+ */
+export function withInkBoost(width: number, draw: () => void): void {
+  const prev = boost;
+  boost = width;
+  try {
+    draw();
+  } finally {
+    boost = prev;
+  }
 }
 
 /** Fill `p` (or the current path) and ink it with the outline colour when `lw > 0`. */
@@ -142,16 +157,19 @@ export function paint(ctx: Ctx, p: Path2D | null, fill: Fill, lw = 3, ink: strin
     else ctx.fill();
   }
   if (lw > 0) {
-    ctx.lineWidth = lw + inkBoost.width;
+    ctx.lineWidth = lw + boost;
     ctx.strokeStyle = ink;
     if (p) ctx.stroke(p);
     else ctx.stroke();
   }
 }
 
-/** Stroke only, in a given colour. */
-export function line(ctx: Ctx, p: Path2D | null, color: string, lw: number): void {
-  ctx.lineWidth = color === OUTLINE ? lw + inkBoost.width : lw;
+/**
+ * Stroke only, in a given colour. An OUTLINE line takes the ink boost unless it is `interior` (an ink
+ * detail line drawn over a shape).
+ */
+export function line(ctx: Ctx, p: Path2D | null, color: string, lw: number, interior = false): void {
+  ctx.lineWidth = color === OUTLINE && !interior ? lw + boost : lw;
   ctx.strokeStyle = color;
   if (p) ctx.stroke(p);
   else ctx.stroke();

@@ -31,7 +31,7 @@ export function setSpriteFactory(f: (w: number, h: number) => HTMLCanvasElement)
  * A sprite of about `size` world units across. Its bitmap is SPRITE_SCALE times that: draw it
  * centred at `width / SPRITE_SCALE` by `height / SPRITE_SCALE` world units.
  */
-export function particleSprite(kind: ParticleKind, color: string, size: number): CanvasImageSource {
+export function particleSprite(kind: ParticleKind, color: string, size: number): HTMLCanvasElement {
   const s = Math.max(2, Math.round(size));
   const key = `${kind}|${color}|${s}`;
   const hit = cache.get(key);
