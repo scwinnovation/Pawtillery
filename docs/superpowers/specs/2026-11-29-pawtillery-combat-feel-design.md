@@ -81,6 +81,8 @@ The weapons already *behave* differently: bounce, roll, split, rain, drill and z
    - This lives where the shot is resolved in `shared/src/match.ts`, so the pure engine stays deterministic and testable.
    - The move doesn't depend on a client's settings. Players who choose reduced motion still get the delay; they just see a calmer cut-in.
 
+4. **Split children name their parent.** A projectile event spawned by a split or a rain (Seed Rain's seeds, the popcorn sub-shells) carries `parent: number`, the id of the projectile it came from. Launched shots have none. It changes nothing in the simulation; the client uses it to draw a Seed Rain seed rather than guessing from the velocity.
+
 Everything else is client-only.
 
 ### 4.2 The presentation clock (`client/src/battle/`, new)
@@ -150,6 +152,7 @@ The clock is a small pure class with injected time and its own unit tests.
 - Outlines are 2 units thicker on phones.
 - **The rule that keeps visuals honest** (builder's call, recorded):
   - Projectiles hit as a single point (`findContact` in `shot.ts`). So the solid, outlined body of any projectile is capped at a **12-unit radius**, after scaling.
+  - That radius is the body's measured extent: the farthest point of its filled, outlined shapes from the shot point, measured from the art's path data (as the characters' sizes are). The produce shots are drawn from paths, not circles, so the cap can't be read off a circle radius. Leafy tufts and stroke-only stems, tendrils and tails are decoration and don't count; attached solid pieces (a calyx, a jar lid, orbiting kernels) do. Where a shot measures over 12 at 1×, it is drawn smaller than 1×; a minimum size is the owner's call.
   - The SS aura (up to 2.2× the body radius, pulsing at 8 Hz) is a translucent glow only: no outline, peak alpha ≤ 0.35. That way it never reads as part of the projectile.
   - Trails are always translucent.
 
@@ -191,11 +194,11 @@ The shot can only be read after the release, so **charging is local** (my own un
 
 **SS cut-in** (during the server's `SS_INTRO_MS`):
 - The world dims to 60%.
-- A banner with the shooter's portrait (`cat-portrait.ts`) and the SS name slides in: 220 px tall on desktop, 120 px on phones.
+- A banner with the shooter's portrait (the head shot `client/src/portrait.ts` shows in the menus, drawn by `drawCharacterPortrait` in `client/src/art/characters/index.ts`) and the SS name slides in: 220 px tall on desktop, 120 px on phones.
 - The shooter's charge glow builds through it, and a rising sweep sound plays.
 - It ends in a 2× muzzle flash at launch.
 
-**Cat faces.** `art/cat.ts` gains these expressions without any rig change:
+**Character faces.** `client/src/art/characters/face.ts` gains these expressions without any rig change:
 - **focus:** narrowed eyes and brow strokes.
 - **shout:** an open mouth and brows.
 - **dizzy:** spiral eyes.

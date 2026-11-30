@@ -22,7 +22,7 @@
 - Original IP only. No Gunbound names, art, mobiles, SS effects, UI or sounds. The lettering words are our own.
 - Visual honesty (§4.3):
   - The explosion fire core and ring never draw beyond the real `radius`.
-  - A projectile's solid outlined body is never drawn with a radius over 12 world units.
+  - A projectile's solid outlined body is never drawn with a radius over 12 world units: its measured body extent (the farthest body point from the shot point, measured from the art's path data; Task 11) times its drawn scale is ≤ 12.
   - The SS aura is an unoutlined glow with alpha ≤ 0.35, and trails are translucent.
   - Chili Beam's beam core is exactly `2 × halfWidth` (24 units), with a glow out to 48 units, and no fire blast.
 - **Lockstep timing:** time-bending (`TimeWarp` bends) is computed only from the shot's events, the slot and the match state at shot start. It never depends on the motion setting, the viewport or the device.
@@ -98,7 +98,7 @@
 | `client/src/battle/scene.ts` | wiring: warp, fx, poses, camera, sounds, motion button |
 | `client/src/battle/terrain-layer.ts` | `scorch(x, y, r)` |
 | `client/src/art/characters/`, `art/vehicles/rig.ts`, `art/vehicles/index.ts` | expressions and the new pose fields |
-| `client/src/art/projectiles.ts` | scale, caps, aura, outline boost |
+| `client/src/art/projectiles.ts` | scale, caps (by the measured body extent), aura, outline boost |
 | `client/src/audio/sfx.ts` | family booms, SS sting, sweep, charge whine, fire transient |
 | `client/fx-lab.html`, `client/src/fx-lab.ts` | FX lab (dev page) |
 | `e2e/fx-capture.ts`, `e2e/fx-perf.ts` | checkpoint captures and the one-off performance run (run by hand) |
@@ -585,15 +585,15 @@
 
 **Files:**
 - Create: `client/src/art/fx/trails.ts`
-- Modify: `client/src/art/projectiles.ts` (`drawProjectile`), `client/src/art/index.ts`, `client/src/battle/scene.ts` (trail buffers per projectile id, drawn before projectiles), `client/src/art/fx/families/index.ts` (`trail` per family)
-- Test: `client/test/fx-trails.test.ts`, `client/test/art.test.ts`
+- Modify: `client/src/art/projectiles.ts` (`drawProjectile`, per-weapon body parts), `client/src/art/draw.ts` (`pathReach`), `client/src/art/index.ts`, `client/src/battle/scene.ts` (trail buffers per projectile id, drawn before projectiles), `client/src/art/fx/families/index.ts` (`trail` per family), `client/src/battle/playback.ts` (`child`), `client/src/art-gallery.ts` (the Seed Rain seed column passes `child`), `shared/src/shot.ts` and `shared/src/shot-behaviors.ts` (`parent` on split children), `client/test/mock-canvas.ts` (`FakePath2D` keeps `d`)
+- Test: `client/test/fx-trails.test.ts`, `client/test/art.test.ts`, `client/test/playback.test.ts`, `shared/test/shot-behaviors.test.ts`
 
 **Interfaces:**
 - Produces:
   ```ts
   export interface ProjectileLook { scale: number; ss: boolean; outlineBoost: number } // scale 1.6, or 2 for ss; outlineBoost 2 on phones
   export const MAX_BODY_R = 12, AURA_R = 2.2, AURA_ALPHA = 0.35, AURA_HZ = 8;
-  drawProjectile(ctx, weapon, x, y, vx, vy, t, look: ProjectileLook): void;   // replaces the old signature; the white speed lines are removed (trails replace them)
+  drawProjectile(ctx, weapon, x, y, vx, vy, t, look: ProjectileLook, child: boolean): void;   // replaces the old signature; the white speed lines are removed (trails replace them)
   export const TRAIL_MS = 350;
   export class TrailBuffer { push(id: number, x: number, y: number, now: number): void; points(id: number, now: number): ArrayLike<number>; prune(now: number): void } // fixed ring per id, no per-frame allocation
   export type TrailStyle = 'smoke' | 'vine' | 'juice' | 'glow' | 'kernels' | 'spiral'; // crate, pod, salad, chili, popcorn, root
@@ -601,16 +601,53 @@
   // FamilyFx gains: trail: TrailStyle
   ```
 - The pod "vine" style lives 1.5 s instead of 350 ms: the buffer takes a per-style lifetime.
+- The measured body (projectiles.ts and draw.ts):
+  ```ts
+  // draw.ts, beside pathBounds and sharing its path walker (M L H V C Q Z, absolute and relative):
+  export function pathReach(d: string): number; // the farthest point of the drawn curve from the origin; each C/Q segment sampled at 16 steps, control points not counted
+  // projectiles.ts:
+  export type BodyPart =
+    | { kind: 'path'; ref: PathRef; k?: number; at?: Vec2 }  // a filled, outlined Path2D, scaled by k (default 1) about the origin, then moved by `at`
+    | { kind: 'circle'; r: number; at?: Vec2 }
+    | { kind: 'ellipse'; rx: number; ry: number; at?: Vec2 }
+    | { kind: 'roundRect'; x: number; y: number; w: number; h: number; r: number; k?: number };
+  export function bodyExtent(weapon: WeaponId, child?: boolean): number; // the farthest body point from the shot point at scale 1, ink not counted; computed once at load
+  export function projectileScale(weapon: WeaponId, look: ProjectileLook, child?: boolean): number; // min(look.scale, MAX_BODY_R / bodyExtent(weapon, child))
+  ```
+  - Each `SHOTS` entry gains `body: BodyPart[]`, and Seed Rain also gains `childBody` (its seed). The art keeps its current paths; the parts point at the same `PathRef`s and numbers the draw code uses.
+  - A part's reach is `|at| + pathReach(d) × k` for a path, `|at| + r` for a circle, the farthest point of the ellipse, and the farthest rounded corner (`|corner centre| + r`, × `k`) for a rounded rect. Shots spin and turn with their heading, so the extent is a distance from the shot point, not a box.
+  - **Plan call (body vs decoration), recorded:** the body is every filled shape with an outline: the produce itself, attached solid pieces (the Twin Sprouts stalk, the chili calyx, the pickle-jar lid, the Popcorn Storm's orbiting kernels). Decorations are not body: the leafy tufts (`TUFT`), and stroke-only lines (the pea tendril, stems, the onion shoot and roots, the root tails, the Groundbreaker's root ends). Translucent pieces are neither: the heat glow, the Chili Beam sparks, the Groundbreaker rings, highlights. Decorations scale with the body but are not capped. Filled shapes' outline ink is not counted, as for the characters (`client/src/art/characters/rig.ts` `Part`).
+  - **Measured extents at scale 1** (from today's art, for the test table): cabbage 7.68, twin-sprouts 8.02, mega-melon 13, bouncy-pea 7, rolling-onion 11.5, giant-pea 13, carrot-dart 13, pickle-jar 12.09, seed-rain 11.66 (packet) and 8 (seed), hot-chili 8.3, double-chili 8.3, chili-beam 4.8, popcorn 7.26, mega-popcorn 9.36, popcorn-storm 14.1, radish-drill 11, deep-root 15.3, groundbreaker 13.43.
+  - **Plan call:** the clamp may draw a weapon below 1×: six already measure over 12 (mega-melon, giant-pea, carrot-dart, popcorn-storm, deep-root, groundbreaker), and pickle-jar 12.09. That is the honest cap. A minimum size, or reshaping those shots, is the owner's open decision (projectile distinctness and minimum size); Task 11 adds no floor and does not reshape art.
+  - `SHOT_RADIUS` stays as recorded (`art.test.ts` pins it): it no longer sets the cap.
+- **The Seed Rain child flag** (replaces the guess `vx === 0 && vy >= 0` in `drawProjectile`, which turns the packet into a seed whenever its velocity sample is straight down, e.g. near the apex):
+  ```ts
+  // shared/src/shot.ts
+  SpawnOptions.parent?: number;  // the id of the projectile this one split from
+  // ShotEvent 'projectile' gains: parent?: number  (absent for launched shots, so existing events are unchanged)
+  // client/src/battle/playback.ts
+  PlaybackProjectile.child: boolean; // e.parent !== undefined
+  ```
+  - `splitAtApex` and `rainAtApex` pass `{ parent: proj.event.id }` to `sim.spawn`. The simulation is otherwise untouched: same paths, same timing, same damage.
+  - The scene passes `p.child` to `drawProjectile`; the art draws the seed for a Seed Rain child and the packet otherwise. Popcorn children carry the flag too and draw as before.
+- While editing `drawProjectile`'s weapons: in `groundbreaker`, drop the duplicate `ctx.lineCap = 'round'` and rename the local `const ball = ROOT_BALL()` (it shadows the `ball()` helper) to `body`.
 
 - [ ] **Step 1: Write the failing tests:**
-  - `solid body radius never exceeds 12`: for every weapon, scale 2 and ss, the largest `arc` radius drawn with an outline (lineWidth > 0) is ≤ 12.
+  - `client/test/mock-canvas.ts`: `FakePath2D` keeps its constructor argument as `readonly d: string` (empty for `new Path2D()`), so tests can measure what was drawn.
+  - `pathReach measures the curve, not its control points`: `pathReach('M0 0 Q10 10 20 0')` is 20; `pathReach('M-3 0 Q0 -9 3 0')` is 4.5 ± 0.01 (control point at 9); relative and absolute forms of the same path agree.
+  - `every weapon's body extent is measured`: `bodyExtent(w)` matches the table above within 0.05 for all 18 weapons, and `bodyExtent('seed-rain', true)` is 8.
+  - `solid body never reaches past 12`: for every weapon and child flag, scale 1.6 and scale 2 with ss, `projectileScale(w, look, child) × bodyExtent(w, child) ≤ 12`, and the first `scale` call `drawProjectile` logs equals `projectileScale(w, look, child)`.
+  - `every filled path is a measured part, a tuft or an inner detail`: drawing each weapon (and the Seed Rain child) at t = 0, 0.4, 3.33, every `FakePath2D` passed to `fill` has its `d` among that weapon's `path` body parts, or is `TUFT`, or is an inner detail drawn inside a measured part (`PACKET_SPROUT`, the picture on the seed packet). A new filled shape can't be drawn unmeasured. (Stroke-only decorations are never filled, so they don't appear.)
   - `aura alpha ≤ 0.35 and unoutlined`.
   - `outlineBoost thickens lines by 2`.
+  - `seed rain: the packet stays a packet`: `drawProjectile(…, 'seed-rain', x, y, 0, 120, t, look, false)` fills the packet and never the `SEED` path; with `child = true` it fills `SEED`.
   - `trail keeps 350 ms of points` (and 1.5 s for vine).
   - `trail buffer allocation stays flat after warm-up`.
   - `each family maps to its trail style`.
-- [ ] **Step 2:** Run `npx vitest run client/test/fx-trails.test.ts client/test/art.test.ts`. Expected: FAIL.
-- [ ] **Step 3:** Implement. Clamp the body scale so that `baseR × scale ≤ 12` per weapon.
+  - `shared/test/shot-behaviors.test.ts`, `split and rain children name their parent`: a Seed Rain shot has one projectile event without `parent` and five with `parent` equal to its `id`; a Popcorn shot has three children with `parent`; a double shot's two launched projectiles have none.
+  - `client/test/playback.test.ts`, `child flag`: in a Seed Rain playback, the packet is `child: false` at every ms up to its last sample, including one where its sampled velocity is (0, ≥ 0), and every seed is `child: true`; reused pool entries never keep a stale flag.
+- [ ] **Step 2:** Run `npx vitest run client/test/fx-trails.test.ts client/test/art.test.ts client/test/playback.test.ts shared/test/shot-behaviors.test.ts`. Expected: FAIL.
+- [ ] **Step 3:** Implement. Clamp the body scale by the measured extent: `scale = min(look.scale, MAX_BODY_R / bodyExtent(weapon, child))`, per weapon, never by `SHOT_RADIUS`.
 - [ ] **Step 4:** Run `npx vitest run`. Expected: PASS.
 - [ ] **Step 5:** Commit: `feat(client): bigger projectiles with honest caps; per-family trails`.
 
@@ -742,9 +779,13 @@
 
 **Files:**
 - Create: `e2e/fx-perf.ts`
-- Modify: `README.md` (a short "Combat feel" note: the shake setting, the FX lab at `/fx-lab.html`, how to run captures and perf)
+- Modify: `client/src/fx-lab.ts` (the `?stress=1` parameter), `README.md` (a short "Combat feel" note: the shake setting, the FX lab at `/fx-lab.html`, how to run captures and perf)
 
 **Interfaces:**
+- The FX lab reads `?stress=1` (today it reads only `vehicle`, `slot`, `speed`, `auto` and `charge`):
+  - On load, after the lab's `SETTLE_MS` (1500 ms), it runs the Stress sequence once (Popcorn Storm, Seed Rain, Giant Pea, as the Stress button does), at the `speed` given, through the same `run()` as the button.
+  - `window.fxLab` gains `stressDone: boolean`: false until that sequence has played out, then true. `fx-perf.ts` waits on it.
+  - With `stress=1`, `auto` is ignored: one sequence per load.
 - `npx tsx e2e/fx-perf.ts` does the following:
   - Builds nothing itself; it expects the dev server or starts Vite.
   - Opens `/fx-lab.html?stress=1` at 844×390 with `deviceScaleFactor: 2` and CDP `Emulation.setCPUThrottlingRate({ rate: 4 })`.
@@ -752,14 +793,15 @@
   - Prints the average and the p95 in ms.
 - **Plan call:** the build before this phase has no lab, so the check reports only this build's numbers against the target (average < 16.7 ms, p95 < 25 ms).
 
-- [ ] **Step 1:** Run `npm run e2e`. Expected: both specs pass (`match.spec.ts`, `ranked.spec.ts`). If a timing wait fails because turns are now 0.3 s longer and SS turns 0.5 s longer, raise that wait. Never lower an assertion.
-- [ ] **Step 2:** Run `npx tsx e2e/fx-perf.ts`.
+- [ ] **Step 1:** Add `?stress=1` to the FX lab. Check by hand: `/fx-lab.html?stress=1` fires the three Special Shots without a click, the status ends on "Stress: done", and `fxLab.stressDone` turns from false to true; `/fx-lab.html` alone fires nothing and leaves `stressDone` false.
+- [ ] **Step 2:** Run `npm run e2e`. Expected: both specs pass (`match.spec.ts`, `ranked.spec.ts`). If a timing wait fails because turns are now 0.3 s longer and SS turns 0.5 s longer, raise that wait. Never lower an assertion.
+- [ ] **Step 3:** Run `npx tsx e2e/fx-perf.ts`.
   - Record the numbers in the commit message.
   - On a miss: lower the spark and debris counts by 30% and force non-additive under throttling, then re-run.
   - If it still misses, report the numbers to the owner.
-- [ ] **Step 3:** Run `npx vitest run` and `npm run build`. Expected: all pass.
-- [ ] **Step 4:** Commit: `docs: combat feel notes; fx perf script (avg X ms, p95 Y ms)`.
-- [ ] **Step 5:** (Controller.) Run the `game-art-director` agent on the finished build. The bar:
+- [ ] **Step 4:** Run `npx vitest run` and `npm run build`. Expected: all pass.
+- [ ] **Step 5:** Commit: `docs: combat feel notes; fx perf script (avg X ms, p95 Y ms)`.
+- [ ] **Step 6:** (Controller.) Run the `game-art-director` agent on the finished build. The bar:
   - Attack animation at least 6.
   - Impact & explosions at least 7.
   - Game feel at least 6.
