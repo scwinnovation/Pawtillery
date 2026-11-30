@@ -47,6 +47,7 @@ let hud: Hud;
 let aimScreen: AimScreen | null;
 let feedback: { show: ReturnType<typeof vi.fn> };
 let clock: number;
+let drag: DirectDrag;
 let off: () => void;
 
 beforeEach(() => {
@@ -61,7 +62,7 @@ beforeEach(() => {
   aimScreen = { pivot: { x: 200, y: 300 }, handle: { x: 235, y: 265 }, body: { x: 200, y: 300 } };
   feedback = { show: vi.fn() };
   clock = 0;
-  const drag = new DirectDrag(sink, feedback, () => aimScreen, () => clock);
+  drag = new DirectDrag(sink, feedback, () => aimScreen, () => clock);
   off = installTouch(sink, canvas, hud.el, () => aimScreen, drag);
 });
 
@@ -508,6 +509,58 @@ describe('installTouch: the slingshot pull', () => {
   });
 });
 
+describe('DirectDrag: owner tokens', () => {
+  test('each start gets a new token; a failed start gets 0', () => {
+    const a = drag.startPull(UNIT_PT);
+    expect(a).toBeGreaterThan(0);
+    expect(drag.startBar(50, { x: 0, y: 0 })).toBe(0); // one drag at a time
+    drag.cancel(a);
+    const b = drag.startBar(50, { x: 0, y: 0 });
+    expect(b).toBeGreaterThan(a);
+    drag.cancel(b);
+    sink.myTurn.mockReturnValue(false);
+    expect(drag.start('pull')).toBe(0);
+  });
+
+  test('once a drag has ended, every call with its token does nothing to the drag running now', () => {
+    const old = drag.startPull(UNIT_PT);
+    drag.cancelCurrent();
+    const now = drag.startPull(UNIT_PT);
+    clock = 0;
+    expect(drag.pullTo(now, { x: 100, y: 400 })).toBe(true);
+    const calls = () => [sink.setAngle, sink.powerHold, sink.fireAt, sink.holdCancel, feedback.show].map((f) => f.mock.calls.length);
+    const before = calls();
+    clock = 200;
+    expect(drag.pullTo(old, { x: 150, y: 350 })).toBe(false);
+    expect(drag.barTo(old, 90, { x: 0, y: 0 })).toBe(false);
+    drag.release(old);
+    drag.cancel(old);
+    drag.cancel(0);
+    expect(calls()).toEqual(before);
+    expect(drag.kind).toBe('pull');
+    drag.release(now);
+    expect(sink.fireAt.mock.calls).toEqual([[shotAt(100, 400).power]]);
+  });
+
+  test('a token is for its own kind: a bar move with a pull\'s token does nothing', () => {
+    const t = drag.startPull(UNIT_PT);
+    expect(drag.barTo(t, 90, { x: 0, y: 0 })).toBe(false);
+    expect(sink.powerHold).not.toHaveBeenCalled();
+    expect(drag.kind).toBe('pull');
+  });
+
+  test('cancelCurrent drops whatever runs, without firing; with none running it does nothing', () => {
+    drag.cancelCurrent();
+    expect(sink.holdCancel).not.toHaveBeenCalled();
+    drag.startBar(60, { x: 0, y: 0 });
+    drag.cancelCurrent();
+    expect(sink.holdCancel).toHaveBeenCalledTimes(1);
+    expect(feedback.show).toHaveBeenLastCalledWith(null);
+    expect(drag.kind).toBeNull();
+    expect(sink.fireAt).not.toHaveBeenCalled();
+  });
+});
+
 describe('installTouch: the power bar', () => {
   let bar: HTMLElement;
   beforeEach(() => {
@@ -607,6 +660,57 @@ describe('installTouch: the power bar', () => {
     expect(feedback.show).toHaveBeenLastCalledWith({ kind: 'bar', pointer: { x: 250, y: 505 }, angle: 45, power: 75 });
     at(100, () => on(bar, 'pointerup', 250, 505, 5));
     expect(feedback.show).toHaveBeenLastCalledWith(null);
+  });
+
+  test('a pull dropped as my turn ends: its finger lifting in a later turn does not touch a bar drag', () => {
+    on(canvas, 'pointerdown', UNIT_PT.x, UNIT_PT.y, 1);
+    at(0, () => on(canvas, 'pointermove', 100, 400, 1));
+    // My turn ends with the finger still down: the scene drops whatever drag runs.
+    sink.myTurn.mockReturnValue(false);
+    drag.cancelCurrent();
+    expect(sink.holdCancel).toHaveBeenCalledTimes(1);
+    // My next turn: another finger drags the power bar.
+    sink.myTurn.mockReturnValue(true);
+    on(bar, 'pointerdown', 150, 505, 5);
+    at(10, () => on(bar, 'pointermove', 250, 505, 5));
+    // The old pull finger lifts: neither fired nor cancelled.
+    at(200, () => on(canvas, 'pointerup', 100, 400, 1));
+    expect(drag.kind).toBe('bar');
+    expect(sink.fireAt).not.toHaveBeenCalled();
+    expect(sink.holdCancel).toHaveBeenCalledTimes(1);
+    // The bar's own release fires it.
+    at(250, () => on(bar, 'pointerup', 250, 505, 5));
+    expect(sink.fireAt.mock.calls).toEqual([[75]]);
+  });
+
+  test('a finger landing beside a dropped pull\'s finger does not cancel a bar drag started since', () => {
+    on(canvas, 'pointerdown', UNIT_PT.x, UNIT_PT.y, 1);
+    at(0, () => on(canvas, 'pointermove', 100, 400, 1));
+    drag.cancelCurrent(); // the scene, on blur
+    on(bar, 'pointerdown', 150, 505, 5);
+    at(10, () => on(bar, 'pointermove', 250, 505, 5));
+    // Another finger on the battlefield: with the dropped pull's finger, a pinch.
+    on(canvas, 'pointerdown', 600, 200, 2);
+    on(canvas, 'pointermove', 700, 200, 2);
+    expect(sink.zoom).toHaveBeenCalled();
+    expect(drag.kind).toBe('bar');
+    expect(sink.holdCancel).toHaveBeenCalledTimes(1);
+    at(250, () => on(bar, 'pointerup', 250, 505, 5));
+    expect(sink.fireAt.mock.calls).toEqual([[75]]);
+  });
+
+  test('a bar drag dropped by a blur: its pointer lifting later does not fire a pull started since', () => {
+    on(bar, 'pointerdown', 150, 505, 5);
+    at(0, () => on(bar, 'pointermove', 250, 505, 5));
+    drag.cancelCurrent(); // the scene, on blur
+    on(canvas, 'pointerdown', UNIT_PT.x, UNIT_PT.y, 1);
+    at(10, () => on(canvas, 'pointermove', 100, 400, 1));
+    expect(drag.kind).toBe('pull');
+    at(200, () => on(bar, 'pointerup', 250, 505, 5));
+    expect(drag.kind).toBe('pull');
+    expect(sink.fireAt).not.toHaveBeenCalled();
+    at(220, () => on(canvas, 'pointerup', 100, 400, 1));
+    expect(sink.fireAt.mock.calls).toEqual([[shotAt(100, 400).power]]);
   });
 
   test('a pull cannot start during a bar drag (one direct drag at a time)', () => {

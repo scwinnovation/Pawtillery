@@ -952,6 +952,30 @@ describe('BattleScene', () => {
       });
     }
 
+    test('a touch pull dropped by a blur: its finger lifting later does not fire a bar drag started since', () => {
+      const { scene, root, sent } = myTurn();
+      const s = inner(scene).aimScreen(cam(scene))!;
+      const canvas = document.querySelector('canvas')!;
+      canvas.dispatchEvent(pointer('pointerdown', { x: s.body.x, y: s.body.y, id: 1 }));
+      canvas.dispatchEvent(pointer('pointermove', { x: s.pivot.x - 100, y: s.pivot.y + 60, id: 1 }));
+      window.dispatchEvent(new Event('blur'));
+      expect(inner(scene).drag.kind).toBeNull();
+      // Back in focus, another finger drags the power bar, and holds it.
+      const bar = root.querySelector<HTMLElement>('[data-power-bar]')!;
+      vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue(rect(100, 700, 200, 10));
+      bar.dispatchEvent(pointer('pointerdown', { x: 150, y: 705, id: 5 }));
+      bar.dispatchEvent(pointer('pointermove', { x: 250, y: 705, id: 5 }));
+      expect(inner(scene).drag.kind).toBe('bar');
+      vi.advanceTimersByTime(200);
+      // The old pull finger lifts: nothing fires, and the bar drag carries on.
+      canvas.dispatchEvent(pointer('pointerup', { x: s.pivot.x - 100, y: s.pivot.y + 60, id: 1 }));
+      expect(sent('match.fire')).toEqual([]);
+      expect(inner(scene).drag.kind).toBe('bar');
+      // The bar's own release fires it, as ever.
+      bar.dispatchEvent(pointer('pointerup', { x: 250, y: 705, id: 5 }));
+      expect(sent('match.fire')).toHaveLength(1);
+    });
+
     test('a pull draws its band and the chip text; clears when my turn ends', () => {
       const { scene, fire } = myTurn();
       const calls = canvasCalls.at(-1)!;

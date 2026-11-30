@@ -926,7 +926,7 @@ export class BattleScene implements DragFeedback {
     const t = this.myTurn();
     if (t === this.activeTurn) return;
     // The turn I could act in is over: a drag still held must not carry on (or into my next turn).
-    if (this.activeTurn !== null) this.drag.cancel();
+    if (this.activeTurn !== null) this.drag.cancelCurrent();
     this.activeTurn = t;
     if (t === null) this.readout = null;
     const unit = this.meId ? this.mirror.unit(this.meId) : undefined;
@@ -940,7 +940,7 @@ export class BattleScene implements DragFeedback {
    * turn ending above.
    */
   private dropDrag(): void {
-    this.drag.cancel();
+    this.drag.cancelCurrent();
     // At once: a hidden tab gets no frames to notice the charge has gone.
     this.stopWhine();
   }

@@ -11,7 +11,7 @@
  */
 import type { ShotSlot, Vec2 } from '@game/shared';
 import type { InputSink } from './controls';
-import type { DirectDrag } from './drag';
+import type { DirectDrag, DragToken } from './drag';
 
 /** One degree per this many ms while ↑ or ↓ is held. */
 export const ANGLE_STEP_MS = 50;
@@ -54,8 +54,8 @@ export function installKeyboard(
   let charging = false;
   /** The mouse drag panning the view, and where it last was (client px). */
   let panning: { id: number; x: number; y: number } | null = null;
-  /** The mouse pulling from my unit, and the canvas it pulls on. */
-  let pull: { id: number; canvas: HTMLCanvasElement } | null = null;
+  /** The mouse pulling from my unit, the canvas it pulls on, and its drag's token. */
+  let pull: { id: number; canvas: HTMLCanvasElement; token: DragToken } | null = null;
 
   const walkDir = (): -1 | 0 | 1 => (walking.length ? WALK_KEYS[walking.at(-1)!]! : 0);
   const nudge = (d: -1 | 1) => {
@@ -73,9 +73,10 @@ export function installKeyboard(
   };
   const endPull = (cancelled: boolean) => {
     if (!pull) return;
+    const { token } = pull;
     pull = null;
-    if (cancelled) drag.cancel();
-    else drag.release();
+    if (cancelled) drag.cancel(token);
+    else drag.release(token);
   };
   const releaseAll = () => {
     stopCharge();
@@ -156,9 +157,10 @@ export function installKeyboard(
     if (e.pointerType !== 'mouse' || (e.button !== 0 && e.button !== 1)) return;
     const canvas = e.target;
     if (!(canvas instanceof HTMLCanvasElement) || pull) return;
-    if (e.button === 0 && drag.startPull(onCanvas(canvas, e))) {
+    const token = e.button === 0 ? drag.startPull(onCanvas(canvas, e)) : 0;
+    if (token) {
       // Pulled back from my unit; the aim and power follow once the mouse moves.
-      pull = { id: e.pointerId, canvas };
+      pull = { id: e.pointerId, canvas, token };
       stopAim();
       stopCharge();
       // Released outside the window, the up still comes here.
@@ -175,8 +177,9 @@ export function installKeyboard(
   const onPointerMove = (e: PointerEvent) => {
     if (e.pointerType !== 'mouse') return;
     if (pull && e.pointerId === pull.id) {
-      // The turn ended: cancelled; the mouse does nothing more until it lets go.
-      if (!drag.pullTo(onCanvas(pull.canvas, e))) pull = null;
+      // The pull has ended (the turn is over, or the scene dropped it): the mouse does nothing
+      // more until it lets go.
+      if (!drag.pullTo(pull.token, onCanvas(pull.canvas, e))) pull = null;
       return;
     }
     if (!panning || e.pointerId !== panning.id) return;

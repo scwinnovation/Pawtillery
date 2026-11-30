@@ -15,10 +15,11 @@
 import type { ShotSlot, Vec2 } from '@game/shared';
 import { HANDLE_GRAB_PX, angleFromDrag } from './aim';
 import type { InputSink } from './controls';
-import type { AimScreen, DirectDrag } from './drag';
+import type { AimScreen, DirectDrag, DragToken } from './drag';
 import { barPower } from './pull';
 
-type Hold = { kind: 'walk' | 'fire' | 'bar'; el: HTMLElement };
+/** A HUD control held; a bar hold carries its drag's token (0 for the others). */
+type Hold = { kind: 'walk' | 'fire' | 'bar'; el: HTMLElement; token: DragToken };
 
 const dist = (a: Vec2, b: Vec2): number => Math.hypot(a.x - b.x, a.y - b.y);
 const mid = (a: Vec2, b: Vec2): Vec2 => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
@@ -45,9 +46,10 @@ export function installTouch(
   /** The finger on the aim handle, and where it is. */
   let aimId: number | null = null;
   let aimAt: Vec2 = { x: 0, y: 0 };
-  /** The finger pulling from my unit, and where it is. */
+  /** The finger pulling from my unit, where it is, and its drag's token. */
   let pullId: number | null = null;
   let pullAt: Vec2 = { x: 0, y: 0 };
+  let pullToken: DragToken = 0;
 
   const at = (e: PointerEvent): Vec2 => {
     const r = canvas.getBoundingClientRect();
@@ -71,7 +73,7 @@ export function installTouch(
       aimId = null;
     } else if (pullId !== null) {
       // A second finger: no shot; the two pinch.
-      drag.cancel();
+      drag.cancel(pullToken);
       fingers.set(pullId, pullAt);
       pullId = null;
     } else if (fingers.size === 0) {
@@ -79,9 +81,11 @@ export function installTouch(
       const toHandle = aim ? dist(p, aim.handle) : Infinity;
       const toBody = aim ? dist(p, aim.body) : Infinity;
       const pull = () => {
-        if (!drag.startPull(p)) return false;
+        const token = drag.startPull(p);
+        if (!token) return false;
         // Pulled back from my unit; the aim and power follow once the finger moves.
         pullId = e.pointerId;
+        pullToken = token;
         pullAt = p;
         capture(canvas, e.pointerId);
         return true;
@@ -111,8 +115,9 @@ export function installTouch(
     }
     if (e.pointerId === pullId) {
       pullAt = p;
-      // The turn ended: cancelled; the finger does nothing more until it lifts.
-      if (!drag.pullTo(p)) pullId = null;
+      // The pull has ended (the turn is over, or the scene dropped it): the finger does nothing
+      // more until it lifts.
+      if (!drag.pullTo(pullToken, p)) pullId = null;
       return;
     }
     const last = fingers.get(e.pointerId);
@@ -136,8 +141,8 @@ export function installTouch(
   const endPull = (e: PointerEvent, cancelled: boolean) => {
     if (e.pointerId !== pullId) return;
     pullId = null;
-    if (cancelled) drag.cancel();
-    else drag.release();
+    if (cancelled) drag.cancel(pullToken);
+    else drag.release(pullToken);
   };
   const onUp = (e: PointerEvent) => {
     if (e.pointerId === aimId) aimId = null;
@@ -162,8 +167,8 @@ export function installTouch(
     hold.el.classList.remove('held');
     if (hold.kind === 'walk') sink.move(0);
     else if (hold.kind === 'bar') {
-      if (cancelled) drag.cancel();
-      else drag.release();
+      if (cancelled) drag.cancel(hold.token);
+      else drag.release(hold.token);
     } else if (cancelled) sink.chargeCancel();
     else sink.chargeRelease();
   };
@@ -176,20 +181,21 @@ export function installTouch(
     if (el.dataset.powerBar !== undefined) {
       // My turn only, and not during a pull. The press shows its power; a move is needed to fire.
       const r = el.getBoundingClientRect();
-      if (!drag.startBar(r.width > 0 ? barPower(e.clientX, r.left, r.width) : 0, at(e))) return;
+      const token = drag.startBar(r.width > 0 ? barPower(e.clientX, r.left, r.width) : 0, at(e));
+      if (!token) return;
       e.preventDefault();
       capture(el, e.pointerId);
-      holds.set(e.pointerId, { kind: 'bar', el });
+      holds.set(e.pointerId, { kind: 'bar', el, token });
       return;
     }
     e.preventDefault(); // no focus, no emulated mouse events
     capture(el, e.pointerId);
     el.classList.add('held');
     if (el.dataset.walk !== undefined) {
-      holds.set(e.pointerId, { kind: 'walk', el });
+      holds.set(e.pointerId, { kind: 'walk', el, token: 0 });
       sink.move(el.dataset.walk === '-1' ? -1 : 1);
     } else {
-      holds.set(e.pointerId, { kind: 'fire', el });
+      holds.set(e.pointerId, { kind: 'fire', el, token: 0 });
       sink.chargeStart();
     }
   };
@@ -198,8 +204,9 @@ export function installTouch(
     if (hold?.kind !== 'bar') return;
     const r = hold.el.getBoundingClientRect();
     if (r.width <= 0) return;
-    // The turn ended: cancelled; the pointer does nothing more until it lifts.
-    if (!drag.barTo(barPower(e.clientX, r.left, r.width), at(e))) holds.delete(e.pointerId);
+    // The bar drag has ended (the turn is over, or the scene dropped it): the pointer does nothing
+    // more until it lifts.
+    if (!drag.barTo(hold.token, barPower(e.clientX, r.left, r.width), at(e))) holds.delete(e.pointerId);
   };
   const onHudUp = (e: PointerEvent) => release(e, false);
   const onHudCancel = (e: PointerEvent) => release(e, true);
@@ -235,11 +242,14 @@ export function installTouch(
   for (const [t, type, fn] of listeners) t.addEventListener(type, fn);
   return () => {
     for (const [t, type, fn] of listeners) t.removeEventListener(type, fn);
-    for (const hold of holds.values()) hold.el.classList.remove('held');
+    for (const hold of holds.values()) {
+      hold.el.classList.remove('held');
+      if (hold.kind === 'bar') drag.cancel(hold.token);
+    }
     holds.clear();
     fingers.clear();
     aimId = null;
+    if (pullId !== null) drag.cancel(pullToken);
     pullId = null;
-    drag.cancel();
   };
 }

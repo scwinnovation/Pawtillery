@@ -438,13 +438,30 @@ describe('installKeyboard: the mouse slingshot pull', () => {
     mouse(window, 'pointermove', 190, 300);
     mouse(window, 'pointerup', 190, 300);
     sink.myTurn.mockReturnValue(true);
-    expect(drag.start('bar')).toBe(true); // a power-bar drag, by the touch controller
+    expect(drag.start('bar')).toBeGreaterThan(0); // a power-bar drag, by the touch controller
     mouse(canvas, 'pointerdown', 200, 300);
     mouse(window, 'pointermove', 190, 310);
     mouse(window, 'pointerup', 190, 310);
     expect(sink.pan.mock.calls).toEqual([[-10, 0], [-10, 10]]);
     expect(drag.kind).toBe('bar');
     expect(terminators()).toBe(0);
+  });
+
+  test('a pull dropped as my turn ends: the mouse letting go later does not touch a bar drag started since', () => {
+    mouse(canvas, 'pointerdown', 200, 300);
+    mouse(window, 'pointermove', 100, 350);
+    // My turn ends with the button still held: the scene drops whatever drag runs.
+    sink.myTurn.mockReturnValue(false);
+    drag.cancelCurrent();
+    expect(sink.holdCancel).toHaveBeenCalledTimes(1);
+    // My next turn: a power-bar drag, by the touch controller.
+    sink.myTurn.mockReturnValue(true);
+    expect(drag.startBar(75, { x: 0, y: 0 })).toBeTruthy();
+    clock = 200;
+    mouse(window, 'pointerup', 100, 350);
+    expect(drag.kind).toBe('bar');
+    expect(sink.fireAt).not.toHaveBeenCalled();
+    expect(sink.holdCancel).toHaveBeenCalledTimes(1);
   });
 
   test('uninstalling mid-pull cancels', () => {
