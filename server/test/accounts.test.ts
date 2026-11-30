@@ -329,11 +329,11 @@ describe('accounts on the socket', () => {
     const { c, welcome } = await helloWith(s, jar);
     const room = await c.emit<RoomState>('room.create', { name: 'Den', teamSize: 1, mapId: 'random' });
     expect(room.ok).toBe(true);
-    await connectClient(s.url, 'Livecat');
+    await connectClient(s.url, 'Livesprout');
 
     expect(await c.emit('account.rename', { nickname: '!!' })).toEqual({ ok: false, error: 'nickname-invalid' });
     expect(await c.emit('account.rename', { nickname: 'taken' })).toEqual({ ok: false, error: 'nickname-reserved' });
-    expect(await c.emit('account.rename', { nickname: 'livecat' })).toEqual({ ok: false, error: 'nickname-taken' });
+    expect(await c.emit('account.rename', { nickname: 'livesprout' })).toEqual({ ok: false, error: 'nickname-taken' });
 
     // Never renamed: the first rename is allowed at once.
     const state = c.next<AccountSummary>('account.state');
