@@ -29,6 +29,7 @@ import { FAMILY_FX } from '../art/fx/families';
 import { Trails } from '../art/fx/trails';
 import { BARREL_W, SHOUT_MS, hullSquashAt, recoilAt, slideAt } from '../art/fx/muzzle';
 import { muteButton } from '../audio/mute-button';
+import { BOOM_FOR } from '../audio/sfx';
 import { h, toast } from '../dom';
 import { errorText, request } from '../net';
 import type { AppContext } from '../router';
@@ -76,6 +77,8 @@ const PLATE_BADGE = 16;
 const PLATE_BADGE_GAP = 4;
 /** An explosion this big sounds at intensity 1. */
 const BOOM_RADIUS = 75;
+/** Popcorn Storm's sub-shells pop at pitches up to this far either side of 1. */
+const STORM_PITCH = 0.15;
 /** A frame gap longer than this (a hidden tab back) drops the effects in flight instead of resuming them. */
 const HUGE_GAP_MS = 1000;
 /** Additive blending only while frames take at most this long. */
@@ -174,6 +177,8 @@ interface ShotRun extends Running {
   released: boolean;
   /** A Special Shot's cut-in, until it has played (real time since `start`). */
   cutIn: CutIn | null;
+  /** The SS sting has played (once per shot, on its first live SS impact). */
+  stung: boolean;
 }
 
 const hashSeed = (s: string): number => {
@@ -183,6 +188,9 @@ const hashSeed = (s: string): number => {
 };
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+/** A Popcorn Storm sub-shell's pitch, spread over 1 ± STORM_PITCH by its place in the shot (golden-ratio steps). */
+const stormPitch = (index: number): number => 1 + STORM_PITCH * (((index * 0.618034) % 1) * 2 - 1);
 
 /** A comfortable zoom for the viewport: a unit about a sixth of the height on phones. */
 export function defaultZoom(viewW: number, viewH: number): number {
@@ -290,6 +298,8 @@ export class BattleScene implements DragFeedback {
   /** When the match result was first seen with nothing left playing (null: not yet). */
   private endSeenAt: number | null = null;
   private resultSent = false;
+  /** Stops the charge whine while it plays (see `syncWhine`). */
+  private whineStop: (() => void) | null = null;
 
   // Reused every frame.
   private readonly pose: UnitPose = {
@@ -410,6 +420,7 @@ export class BattleScene implements DragFeedback {
     this.s.on(document, 'visibilitychange', () => {
       if (document.hidden) this.dropDrag();
     });
+    this.s.add(() => this.stopWhine());
 
     this.resize();
     this.s.on(window, 'resize', () => this.resize());
@@ -459,12 +470,15 @@ export class BattleScene implements DragFeedback {
       vehicle: launch?.type === 'projectile' ? weaponInfo(launch.weapon).vehicle : null, drillEntries: drillEntries(msg.events),
       slow: ahead.find((b): b is Extract<Bend, { kind: 'slow' }> => b.kind === 'slow') ?? null, lastMs: null, landed: false,
       ss: msg.slot === 'ss', released: false, cutIn: msg.slot === 'ss' && elapsed < CUT_IN_MS ? this.cutInFor(msg) : null,
+      stung: false,
     };
     this.shooterId = msg.unitId;
     this.shotFrame = null;
     this.shotTurn = fired ? { turn: fired, secondsLeft: secondsLeft(fired, msg.serverNow) } : null;
     this.freeLook = false;
     this.ctx.sound?.play('fire');
+    // The cut-in's sweep, for everyone who sees it start (not a late joiner).
+    if (this.shot.cutIn && elapsed <= LATE_MS) this.ctx.sound?.play('sweep');
   }
 
   onWalk(msg: MatchWalkMessage): void {
@@ -560,6 +574,7 @@ export class BattleScene implements DragFeedback {
     this.advance(now, gapMs);
     this.controls.tick();
     this.syncTurn();
+    this.syncWhine();
     this.updateUnits(now, dt);
     this.updateCamera(dt);
     if (this.e2e) this.exposeAim();
@@ -707,12 +722,13 @@ export class BattleScene implements DragFeedback {
   private play(e: ShotEvent, live: boolean, shot: ShotRun | null = null): void {
     const now = this.fxNow;
     const vehicle = shot?.vehicle ?? null;
-    if (live) this.sound(e);
+    const impact = e.type === 'explosion' || e.type === 'strike' ? this.impactFor(e) : null;
+    if (live) this.sound(e, impact, shot);
     switch (e.type) {
       case 'projectile':
         break;
       case 'explosion':
-        this.fx.impact(this.impactFor(e), now, !live);
+        this.fx.impact(impact!, now, !live);
         if (live) this.blastTint(e.x, e.y, e.radius);
         if (this.shot) this.shot.landed = true;
         break;
@@ -765,7 +781,7 @@ export class BattleScene implements DragFeedback {
         break;
       case 'strike':
         if (live) this.fx.strike(e.x, e.fromY, e.toY, now);
-        this.fx.impact(this.impactFor(e), now, !live);
+        this.fx.impact(impact!, now, !live);
         if (this.shot) this.shot.landed = true;
         break;
     }
@@ -828,12 +844,22 @@ export class BattleScene implements DragFeedback {
     }
   }
 
-  private sound(e: ShotEvent): void {
+  /**
+   * A live event's sound. An explosion is its family's boom (Popcorn Storm's sub-shells each at
+   * their own pitch), a strike crackles like a chili, and a shot's first SS impact also stings.
+   */
+  private sound(e: ShotEvent, impact: Impact | null, shot: ShotRun | null): void {
     const sound = this.ctx.sound;
     if (!sound) return;
     switch (e.type) {
-      case 'explosion':
-        sound.play('explosion', e.radius / BOOM_RADIUS);
+      case 'explosion': {
+        const { vehicle, weapon, index } = impact!;
+        if (weapon === 'popcorn-storm') sound.play(BOOM_FOR[vehicle], e.radius / BOOM_RADIUS, stormPitch(index));
+        else sound.play(BOOM_FOR[vehicle], e.radius / BOOM_RADIUS);
+        break;
+      }
+      case 'strike':
+        sound.play('boom-chili');
         break;
       case 'damage':
         sound.play('hit');
@@ -846,6 +872,10 @@ export class BattleScene implements DragFeedback {
       case 'teleport':
         sound.play(e.type);
         break;
+    }
+    if (impact?.slot === 'ss' && shot && !shot.stung) {
+      shot.stung = true;
+      sound.play('ss-sting');
     }
   }
 
@@ -909,6 +939,22 @@ export class BattleScene implements DragFeedback {
    */
   private dropDrag(): void {
     this.drag.cancel();
+    // At once: a hidden tab gets no frames to notice the charge has gone.
+    this.stopWhine();
+  }
+
+  /**
+   * The charge whine plays while I charge: Space or FIRE held, or a pull or bar drag holding a
+   * power. Checked every frame, so firing, cancelling and the turn passing all stop it.
+   */
+  private syncWhine(): void {
+    if (this.controls.charging && this.controls.myTurn()) this.whineStop ??= this.ctx.sound?.startLoop('charge') ?? null;
+    else this.stopWhine();
+  }
+
+  private stopWhine(): void {
+    this.whineStop?.();
+    this.whineStop = null;
   }
 
   /**

@@ -490,7 +490,9 @@ describe('BattleScene', () => {
   describe('sound', () => {
     const sfx = () => {
       const play = vi.fn();
-      return { play, sound: { play, muted: false, setMuted: vi.fn() } as unknown as SoundBoard };
+      const stop = vi.fn();
+      const startLoop = vi.fn(() => stop);
+      return { play, startLoop, stop, sound: { play, startLoop, muted: false, setMuted: vi.fn() } as unknown as SoundBoard };
     };
 
     test('a shot sounds as it plays: fire, then each event in its time', () => {
@@ -570,6 +572,175 @@ describe('BattleScene', () => {
       const b = setup(undefined, 'other', { sound: theirs.sound });
       b.scene.tick(performance.now() + 5_000);
       expect(theirs.play).not.toHaveBeenCalledWith('turn');
+    });
+
+    test('explosion plays the family boom', () => {
+      const { play, sound } = sfx();
+      const { scene, fire } = setup(undefined, 'p1', { sound });
+      const { msg } = fire(70);
+      const events: ShotEvent[] = [
+        { t: 100, type: 'explosion', x: 1200, y: 600, radius: 30, weapon: 'bouncy-pea' },
+        { t: 120, type: 'explosion', x: 1210, y: 600, radius: 45, weapon: 'carrot-dart' },
+        { t: 140, type: 'explosion', x: 1220, y: 600, radius: 75, weapon: 'radish-drill' },
+        { t: 160, type: 'explosion', x: 1230, y: 600, radius: 32, weapon: 'popcorn' },
+        { t: 180, type: 'explosion', x: 1240, y: 600, radius: 40, weapon: 'hot-chili' },
+        { t: 200, type: 'strike', x: 1250, fromY: 500, toY: 620, weapon: 'chili-beam' },
+        { t: 220, type: 'explosion', x: 1260, y: 600, radius: 60, weapon: 'cabbage' },
+      ];
+      const now = performance.now();
+      scene.tick(now);
+      scene.onShot({ ...msg, events, durationMs: 400 });
+      for (let t = 0; t <= 600; t += 10) scene.tick(now + t);
+      const booms = play.mock.calls.filter((c) => c[0] !== 'fire' && c[0] !== 'ss-sting');
+      expect(booms).toEqual([
+        ['boom-pod', 30 / 75], ['boom-salad', 45 / 75], ['boom-root', 1], ['boom-popcorn', 32 / 75],
+        ['boom-chili', 40 / 75], ['boom-chili'], ['explosion', 60 / 75],
+      ]);
+    });
+
+    test('ss impact also plays the sting (once per shot)', () => {
+      const { play, sound } = sfx();
+      const { scene, fire } = setup(undefined, 'p1', { sound });
+      const { msg } = fire(70);
+      const events: ShotEvent[] = [
+        { t: 600, type: 'explosion', x: 1200, y: 600, radius: 90, weapon: 'mega-melon' },
+        { t: 900, type: 'explosion', x: 1300, y: 600, radius: 90, weapon: 'mega-melon' },
+      ];
+      const now = performance.now();
+      scene.tick(now);
+      scene.onShot({ ...msg, slot: 'ss', events, durationMs: 1200 });
+      for (let t = 0; t <= 1400; t += 10) scene.tick(now + t);
+      const names = play.mock.calls.map((c) => c[0]);
+      expect(names.filter((n) => n === 'explosion')).toHaveLength(2);
+      expect(names.filter((n) => n === 'ss-sting')).toHaveLength(1);
+      expect(names.indexOf('ss-sting')).toBe(names.indexOf('explosion') + 1);
+      // An S1 explosion never stings.
+      const b = sfx();
+      const t2 = setup(undefined, 'p1', { sound: b.sound });
+      t2.scene.tick(now);
+      t2.scene.onShot({ ...t2.fire(70).msg, events: [{ t: 100, type: 'explosion', x: 1200, y: 600, radius: 60, weapon: 'cabbage' }], durationMs: 400 });
+      for (let t = 0; t <= 600; t += 10) t2.scene.tick(now + t);
+      expect(b.play).not.toHaveBeenCalledWith('ss-sting');
+    });
+
+    test('the SS cut-in sweeps as it starts, for everyone, but not for a late joiner', () => {
+      for (const as of ['current', 'other'] as const) {
+        const { play, sound } = sfx();
+        const { scene, fire } = setup(undefined, as, { sound });
+        scene.tick(performance.now());
+        scene.onShot({ ...fire(70).msg, slot: 'ss' });
+        expect(play.mock.calls.map((c) => c[0]).filter((n) => n !== 'turn'), as).toEqual(['fire', 'sweep']);
+      }
+      const { play, sound } = sfx();
+      const { scene, fire } = setup(undefined, 'p1', { sound });
+      scene.tick(performance.now());
+      const { msg } = fire(70);
+      // Joined about 400 ms in: the cut-in still shows, but its start is long gone.
+      scene.onShot({ ...msg, slot: 'ss', serverNow: msg.serverNow - 450 });
+      expect(play).not.toHaveBeenCalledWith('sweep');
+      // An S1 shot has no cut-in.
+      const s1 = sfx();
+      const t3 = setup(undefined, 'p1', { sound: s1.sound });
+      t3.scene.onShot(t3.fire(70).msg);
+      expect(s1.play).not.toHaveBeenCalledWith('sweep');
+    });
+
+    test("Popcorn Storm's sub-shells vary in pitch by up to 15%", () => {
+      const { play, sound } = sfx();
+      const { scene, fire } = setup(undefined, 'p1', { sound });
+      const { msg } = fire(70);
+      const events: ShotEvent[] = Array.from({ length: 8 }, (_, i) => (
+        { t: 600 + i * 40, type: 'explosion' as const, x: 1000 + i * 30, y: 600, radius: 34, weapon: 'popcorn-storm' as const }
+      ));
+      const now = performance.now();
+      scene.tick(now);
+      scene.onShot({ ...msg, slot: 'ss', events, durationMs: 1400 });
+      for (let t = 0; t <= 2000; t += 5) scene.tick(now + t);
+      const pops = play.mock.calls.filter((c) => c[0] === 'boom-popcorn');
+      expect(pops).toHaveLength(8);
+      const pitches = pops.map((c) => c[2] as number);
+      for (const p of pitches) {
+        expect(p).toBeGreaterThanOrEqual(0.85);
+        expect(p).toBeLessThanOrEqual(1.15);
+      }
+      expect(new Set(pitches.map((p) => p.toFixed(3))).size).toBeGreaterThanOrEqual(6);
+      // Plain popcorn keeps its pitch.
+      const b = sfx();
+      const t2 = setup(undefined, 'p1', { sound: b.sound });
+      t2.scene.tick(now);
+      t2.scene.onShot({ ...t2.fire(70).msg, events: [{ t: 100, type: 'explosion', x: 1200, y: 600, radius: 32, weapon: 'popcorn' }], durationMs: 400 });
+      for (let t = 0; t <= 600; t += 10) t2.scene.tick(now + t);
+      expect(b.play).toHaveBeenCalledWith('boom-popcorn', 32 / 75);
+    });
+
+    test('charging starts the whine and release stops it', () => {
+      const { startLoop, stop, sound } = sfx();
+      const t = setup(undefined, 'current', { sound });
+      const turn = t.match.snapshot().turn!;
+      vi.setSystemTime(turn.startsAt + 1);
+      let now = performance.now();
+      const frame = () => t.scene.tick((now += 16));
+      frame();
+      expect(startLoop).not.toHaveBeenCalled();
+      // Space: whines while held, stops when it fires.
+      key('keydown', 'Space');
+      frame();
+      frame();
+      expect(startLoop).toHaveBeenCalledTimes(1);
+      expect(startLoop).toHaveBeenCalledWith('charge');
+      expect(stop).not.toHaveBeenCalled();
+      key('keyup', 'Space');
+      frame();
+      expect(stop).toHaveBeenCalledTimes(1);
+      frame();
+      expect(startLoop).toHaveBeenCalledTimes(1);
+    });
+
+    test('the whine follows a held power too, and stops on cancel, blur, the turn passing and dispose', () => {
+      const { startLoop, stop, sound } = sfx();
+      const t = setup(undefined, 'current', { sound });
+      const turn = t.match.snapshot().turn!;
+      vi.setSystemTime(turn.startsAt + 1);
+      const controls = (t.scene as unknown as { controls: { powerHold(p: number): void; holdCancel(): void } }).controls;
+      let now = performance.now();
+      const frame = () => t.scene.tick((now += 16));
+      frame();
+      // A drag holding an exact power.
+      controls.powerHold(40);
+      frame();
+      controls.powerHold(55);
+      frame();
+      expect(startLoop).toHaveBeenCalledTimes(1);
+      controls.holdCancel();
+      frame();
+      expect(stop).toHaveBeenCalledTimes(1);
+      // Focus lost: stopped at once, before any frame.
+      key('keydown', 'Space');
+      frame();
+      expect(startLoop).toHaveBeenCalledTimes(2);
+      window.dispatchEvent(new Event('blur'));
+      expect(stop).toHaveBeenCalledTimes(2);
+      frame();
+      expect(startLoop).toHaveBeenCalledTimes(2);
+      key('keyup', 'Space');
+      // The turn passes (a shot plays) while a pull is held.
+      controls.powerHold(70);
+      frame();
+      expect(startLoop).toHaveBeenCalledTimes(3);
+      t.scene.onShot(t.fire(30).msg);
+      frame();
+      expect(stop).toHaveBeenCalledTimes(3);
+      // Disposed mid-charge.
+      const d = sfx();
+      const t2 = setup(undefined, 'current', { sound: d.sound });
+      vi.setSystemTime(t2.match.snapshot().turn!.startsAt + 1);
+      t2.scene.tick(now);
+      key('keydown', 'Space');
+      t2.scene.tick(now + 16);
+      expect(d.startLoop).toHaveBeenCalledTimes(1);
+      t2.scene.dispose();
+      expect(d.stop).toHaveBeenCalledTimes(1);
+      key('keyup', 'Space');
     });
 
     test('the HUD has a mute toggle when there is sound', () => {
@@ -901,7 +1072,7 @@ describe('BattleScene', () => {
 
     test('extras are not warped', () => {
       const play = vi.fn();
-      const sound = { play, muted: false, setMuted: vi.fn() } as unknown as SoundBoard;
+      const sound = { play, startLoop: vi.fn(() => vi.fn()), muted: false, setMuted: vi.fn() } as unknown as SoundBoard;
       const { scene, fire } = setup(undefined, 'p1', { sound });
       const { msg } = fire(70);
       const boom = msg.events.find((e) => e.type === 'explosion')!;
@@ -1476,7 +1647,7 @@ describe('BattleScene', () => {
     });
 
     describe('shake setting', () => {
-      const silent = () => ({ play: vi.fn(), muted: false, setMuted: vi.fn() }) as unknown as SoundBoard;
+      const silent = () => ({ play: vi.fn(), startLoop: vi.fn(() => vi.fn()), muted: false, setMuted: vi.fn() }) as unknown as SoundBoard;
       const menu = (root: HTMLElement) => [...root.querySelector('.hud-menu-slot')!.children].map((el) => el.className);
       /** The camera kick (screen px) on the release frame of a shot fired now. */
       const releaseKick = (scene: BattleScene, fire: ReturnType<typeof setup>['fire']) => {
