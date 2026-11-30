@@ -4,6 +4,7 @@ import {
   type ShotEvent, type TurnEnd,
 } from '@game/shared';
 import { art } from '../src/art';
+import { FAMILY_FX } from '../src/art/fx/families';
 import { MAX_PARTICLES } from '../src/art/fx/particles';
 import { drawRankBadge } from '../src/art/rank';
 import { CutIn } from '../src/battle/cut-in';
@@ -1005,6 +1006,34 @@ describe('BattleScene', () => {
       expect(inner(scene).shotMs).toBeCloseTo(joinAt + 20, 3); // no held time to catch up
       scene.tick(t0 + msg.durationMs - joinAt - 150);
       expect(inner(scene).shotMs).toBeCloseTo(msg.durationMs - 150, 3);
+    });
+
+    test("a family's look-ahead is timed from the shot's t = 0, also when joining mid-shot", () => {
+      for (const joinAt of [0, 300]) {
+        const { scene, fire } = setup();
+        const { msg } = fire(70);
+        const boom = msg.events.find((e) => e.type === 'explosion')!;
+        expect(boom.t).toBeGreaterThan(joinAt + 100);
+        const family = FAMILY_FX[findImpacts(msg.events)[0]!.vehicle];
+        const real = family.onShotStart;
+        const seen: { events: number; shotMsAtBoom: number } = { events: 0, shotMsAtBoom: Number.NaN };
+        family.onShotStart = (fx, _impacts, start, events) => {
+          seen.events = events.length;
+          fx.later(start + boom.t, () => (seen.shotMsAtBoom = inner(scene).shotMs));
+        };
+        try {
+          const t0 = performance.now();
+          scene.tick(t0);
+          scene.onShot(joinAt ? { ...msg, serverNow: elapsedAt(joinAt) } : msg);
+          run(scene, t0, 10, boom.t - joinAt + 100);
+        } finally {
+          family.onShotStart = real;
+        }
+        expect(seen.events).toBe(msg.events.length);
+        // Fired on the frame the boom plays (presentation time reaches boom.t).
+        expect(seen.shotMsAtBoom).toBeGreaterThanOrEqual(boom.t);
+        expect(seen.shotMsAtBoom).toBeLessThan(boom.t + 20);
+      }
     });
 
     test('additive blending only while frames take at most 20 ms', () => {

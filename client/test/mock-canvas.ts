@@ -2,13 +2,13 @@
  * A recording stand-in for CanvasRenderingContext2D (jsdom has no canvas): every method call is
  * logged by name, property writes are kept, gradients are stubs. `compositeOps` lists every
  * globalCompositeOperation written; `drawImages` the arguments of each drawImage call; `log` every
- * call with its arguments and the alpha and stroke style at the time.
+ * call with its arguments and the alpha, stroke and fill styles and line width at the time.
  */
 export function mockContext() {
   const calls: string[] = [];
   const compositeOps: string[] = [];
   const drawImages: unknown[][] = [];
-  const log: { name: string; args: unknown[]; alpha: unknown; strokeStyle: unknown }[] = [];
+  const log: { name: string; args: unknown[]; alpha: unknown; strokeStyle: unknown; fillStyle: unknown; lineWidth: unknown }[] = [];
   const props: Record<string | symbol, unknown> = { canvas: { width: 300, height: 150 } };
   const gradient = { addColorStop: () => {} };
   const ctx = new Proxy(props, {
@@ -16,7 +16,7 @@ export function mockContext() {
       if (key in target) return target[key];
       return (...args: unknown[]) => {
         calls.push(String(key));
-        log.push({ name: String(key), args, alpha: target.globalAlpha, strokeStyle: target.strokeStyle });
+        log.push({ name: String(key), args, alpha: target.globalAlpha, strokeStyle: target.strokeStyle, fillStyle: target.fillStyle, lineWidth: target.lineWidth });
         if (key === 'drawImage') drawImages.push(args);
         if (key === 'measureText') return { width: String(args[0] ?? '').length * 6 };
         if (key === 'getTransform') return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };

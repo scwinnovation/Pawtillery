@@ -9,6 +9,10 @@
  * - A real clock, kept here from `update`'s `dtMs`, runs the screen flash, the lettering, the
  *   damage numbers, the trauma decay and the firing camera kick.
  *
+ * Recipes build timed and lingering effects from generic primitives on the world clock: `later`
+ * (a timer), `pulse` (a flare or ring within a radius), `link` (a vine thread between two points)
+ * and `decal` (a mark on the ground). `clearTransient` drops pending timers, threads and decals.
+ *
  * Everything is pooled: nothing is allocated per frame.
  */
 import { WEAPONS } from '@game/shared';
@@ -17,6 +21,7 @@ import { BLAST_MS, drawBlast, drawFlashDisc, drawScreenFlash, screenFlashAlpha, 
 import { easeOutElastic, easeOutQuad } from '../art/fx/ease';
 import { FAMILY_FX } from '../art/fx/families';
 import { LETTER_MS, LETTER_PEAK, WORDS, drawLettering, letterHalfH, letterHalfW } from '../art/fx/lettering';
+import { PULSE_MS, drawDecal, drawLink, drawPulse, type DecalKind, type PulseKind } from '../art/fx/marks';
 import { CAM_KICK_PX, MUZZLE_MS, camKickAt, drawMuzzleFlash } from '../art/fx/muzzle';
 import { Particles } from '../art/fx/particles';
 import type { Camera } from './camera';
@@ -50,6 +55,14 @@ const MAX_BLASTS = 16;
 const MAX_STRIKES = 4;
 const MAX_NUMBERS = 16;
 const MAX_MUZZLES = 4;
+const MAX_PULSES = 32;
+const MAX_LINKS = 8;
+const MAX_DECALS = 16;
+/** Pending `later` timers; more are dropped. */
+export const MAX_LATER = 32;
+/** A timer that comes due this far behind the world clock (a late join, a long stall) is dropped, not fired. */
+const LATER_LATE_MS = 250;
+const NOOP = (): void => {};
 /** Muzzle smoke: 3–5 puffs living 450 ms, drifting out along the barrel. */
 const MUZZLE_SMOKE_MS = 450;
 const MUZZLE_SMOKE_SPEED = 90;
@@ -116,6 +129,10 @@ export function hitReaction(ageMs: number, out: HitReaction): HitReaction {
 interface BlastFx { live: boolean; x: number; y: number; r: number; start: number; style: BlastStyle }
 interface StrikeFx { live: boolean; x: number; fromY: number; toY: number; start: number }
 interface MuzzleFx { live: boolean; x: number; y: number; dir: number; w: number; scale: number; start: number }
+interface PulseFx { live: boolean; kind: PulseKind; x: number; y: number; r: number; start: number }
+interface LinkFx { live: boolean; x1: number; y1: number; x2: number; y2: number; start: number; reach: number; until: number }
+interface DecalFx { live: boolean; kind: DecalKind; x: number; y: number; r: number; start: number; until: number }
+interface Timer { live: boolean; at: number; seq: number; fn: (now: number) => void }
 interface NumberFx {
   live: boolean; x: number; y: number; text: string; color: string; px: number; font: string; tag: string | null; start: number;
 }
@@ -146,6 +163,12 @@ export class BattleFx {
   private readonly blasts: BlastFx[] = [];
   private readonly strikes: StrikeFx[] = [];
   private readonly muzzles: MuzzleFx[] = [];
+  private readonly pulses: PulseFx[] = [];
+  private readonly links: LinkFx[] = [];
+  private readonly decals: DecalFx[] = [];
+  private readonly timers: Timer[] = [];
+  private timerSeq = 0;
+  private pending = 0;
   /** The firing camera kick: when (real clock), and its direction: a unit vector against the barrel. */
   private kickAt = -Infinity;
   private kickX = 0;
@@ -225,6 +248,69 @@ export class BattleFx {
   }
 
   /**
+   * Calls `fn` once the world clock reaches `atNow`, with `atNow` (the clock may be up to a frame
+   * past it). At most MAX_LATER are pending: past that a call is dropped. `clearTransient` cancels
+   * them all, and one come due more than 250 ms late is dropped unfired.
+   */
+  later(atNow: number, fn: (now: number) => void): void {
+    if (this.pending >= MAX_LATER) return;
+    let t = this.timers.find((e) => !e.live);
+    if (!t) {
+      t = { live: false, at: 0, seq: 0, fn: NOOP };
+      this.timers.push(t);
+    }
+    t.live = true;
+    t.at = atNow;
+    t.seq = ++this.timerSeq;
+    t.fn = fn;
+    this.pending++;
+  }
+
+  /** Timers waiting to fire. */
+  get pendingLater(): number {
+    return this.pending;
+  }
+
+  /** A flare or ring at (x, y) starting at world time `now`; it never draws beyond `r`. */
+  pulse(kind: PulseKind, x: number, y: number, r: number, now: number): void {
+    const p = acquire(this.pulses, MAX_PULSES, () => ({ live: false, kind, x: 0, y: 0, r: 0, start: 0 }));
+    p.live = true;
+    p.kind = kind;
+    p.x = x;
+    p.y = y;
+    p.r = r;
+    p.start = now;
+  }
+
+  /**
+   * A glowing vine thread from (x1, y1), growing to reach (x2, y2) at `reachNow` and glowing
+   * brighter until it goes at `untilNow`.
+   */
+  link(x1: number, y1: number, x2: number, y2: number, reachNow: number, untilNow: number): void {
+    const l = acquire(this.links, MAX_LINKS, () => ({ live: false, x1: 0, y1: 0, x2: 0, y2: 0, start: 0, reach: 0, until: 0 }));
+    l.live = untilNow > this.world;
+    l.x1 = x1;
+    l.y1 = y1;
+    l.x2 = x2;
+    l.y2 = y2;
+    l.start = this.world;
+    l.reach = reachNow;
+    l.until = untilNow;
+  }
+
+  /** A mark of radius `r` on the ground at (x, y) from now until world time `untilNow`. */
+  decal(kind: DecalKind, x: number, y: number, r: number, untilNow: number): void {
+    const d = acquire(this.decals, MAX_DECALS, () => ({ live: false, kind, x: 0, y: 0, r: 0, start: 0, until: 0 }));
+    d.live = untilNow > this.world;
+    d.kind = kind;
+    d.x = x;
+    d.y = y;
+    d.r = r;
+    d.start = this.world;
+    d.until = untilNow;
+  }
+
+  /**
    * A shot leaves the barrel tip (x, y) along `dirRad` (world, y down) at world time `now`: the
    * muzzle flash star and shock ring (2× for a Special Shot), 3–5 smoke puffs over 450 ms, and a
    * camera kick back against the barrel. `barrelW` sizes the flash.
@@ -295,20 +381,41 @@ export class BattleFx {
     const realDt = dtMs > 0 ? dtMs : 0;
     this.real += realDt;
     this.particles.update(worldDt, groundY);
+    this.fireDue();
     this.trauma.update(realDt / 1000);
     for (const b of this.blasts) if (b.live && !(now - b.start < BLAST_MS)) b.live = false;
+    for (const p of this.pulses) if (p.live && !(now - p.start < PULSE_MS[p.kind])) p.live = false;
+    for (const l of this.links) if (l.live && !(l.until > now)) l.live = false;
+    for (const d of this.decals) if (d.live && !(d.until > now)) d.live = false;
     for (const s of this.strikes) if (s.live && !(now - s.start < STRIKE_MS)) s.live = false;
     for (const m of this.muzzles) if (m.live && !(now - m.start < MUZZLE_MS)) m.live = false;
     for (const n of this.numbers) if (n.live && this.real - n.start >= NUMBER_MS) n.live = false;
     if (this.letter.live && this.real - this.letter.start >= LETTER_MS) this.letter.live = false;
   }
 
-  /** World pass: blasts, strike beams, particles, muzzle flashes, then frame-0 flash discs. Culled to `view`. */
+  /**
+   * World pass: decals, blasts, pulses, vine threads, strike beams, particles, muzzle flashes, then
+   * frame-0 flash discs. Culled to `view`.
+   */
   drawWorld(ctx: Ctx, view: { left: number; top: number; right: number; bottom: number }, allowAdditive: boolean): void {
     const now = this.world;
+    for (const d of this.decals) {
+      if (!d.live || outside(view, d.x, d.y, d.r)) continue;
+      drawDecal(ctx, d.kind, d.x, d.y, d.r, now - d.start, d.until - now);
+    }
     for (const b of this.blasts) {
       if (!b.live || outside(view, b.x, b.y, b.r * 2)) continue;
       drawBlast(ctx, b.x, b.y, b.r, now - b.start, b.style);
+    }
+    for (const p of this.pulses) {
+      if (!p.live || outside(view, p.x, p.y, p.r)) continue;
+      drawPulse(ctx, p.kind, p.x, p.y, p.r, now - p.start);
+    }
+    for (const l of this.links) {
+      if (!l.live) continue;
+      const grown = l.reach > l.start ? (now - l.start) / (l.reach - l.start) : 1;
+      const glow = l.until > l.start ? (now - l.start) / (l.until - l.start) : 1;
+      drawLink(ctx, l.x1, l.y1, l.x2, l.y2, grown, glow);
     }
     for (const s of this.strikes) {
       if (!s.live || s.x + 40 < view.left || s.x - 40 > view.right) continue;
@@ -366,13 +473,50 @@ export class BattleFx {
   }
 
   /**
-   * Drops what must not outlive a skipped shot: the screen flash, the lettering and the camera
-   * kick. World effects (particles, blasts, muzzle flashes) may finish.
+   * Drops what must not outlive a skipped shot: the screen flash, the lettering, the camera kick,
+   * pending timers, vine threads and decals. World effects (particles, blasts, pulses, muzzle
+   * flashes) may finish.
    */
   clearTransient(): void {
     this.flashAt = -Infinity;
     this.kickAt = -Infinity;
     this.letter.live = false;
+    for (const t of this.timers) {
+      t.live = false;
+      t.fn = NOOP;
+    }
+    this.pending = 0;
+    for (const l of this.links) l.live = false;
+    for (const d of this.decals) d.live = false;
+  }
+
+  /** @internal test helpers: the live pulses, threads and decals. */
+  livePulses(): { kind: PulseKind; x: number; y: number; r: number; start: number }[] {
+    return this.pulses.filter((p) => p.live).map(({ kind, x, y, r, start }) => ({ kind, x, y, r, start }));
+  }
+  /** @internal */
+  liveLinks(): { x1: number; y1: number; x2: number; y2: number; reach: number; until: number }[] {
+    return this.links.filter((l) => l.live).map(({ x1, y1, x2, y2, reach, until }) => ({ x1, y1, x2, y2, reach, until }));
+  }
+  /** @internal */
+  liveDecals(): { kind: DecalKind; x: number; y: number; r: number; until: number }[] {
+    return this.decals.filter((d) => d.live).map(({ kind, x, y, r, until }) => ({ kind, x, y, r, until }));
+  }
+
+  /** Fires the timers come due, earliest first (a timer may schedule another). */
+  private fireDue(): void {
+    for (;;) {
+      let due: Timer | null = null;
+      for (const t of this.timers) {
+        if (t.live && t.at <= this.world && (!due || t.at < due.at || (t.at === due.at && t.seq < due.seq))) due = t;
+      }
+      if (!due) return;
+      const { at, fn } = due;
+      due.live = false;
+      due.fn = NOOP;
+      this.pending--;
+      if (this.world - at <= LATER_LATE_MS) fn(at);
+    }
   }
 
   private addBlast(x: number, y: number, r: number, now: number, style: BlastStyle): void {

@@ -1,0 +1,340 @@
+import { describe, expect, it, vi } from 'vitest';
+import { WEAPONS, weaponInfo, type ShotEvent, type VehicleId, type WeaponId } from '@game/shared';
+import { FAMILY_FX } from '../src/art/fx/families';
+import { PULSE_MS, drawPulse } from '../src/art/fx/marks';
+import { MAX_PARTICLES, Particles, type ParticleSpec } from '../src/art/fx/particles';
+import { setSpriteFactory } from '../src/art/fx/sprites';
+import { BattleFx, MAX_LATER } from '../src/battle/fx';
+import type { Impact } from '../src/battle/impact-plan';
+import { MOTION } from '../src/battle/motion';
+import { mockContext } from './mock-canvas';
+
+function fakeCanvas(w: number, h: number): HTMLCanvasElement {
+  return { width: w, height: h, getContext: () => mockContext().ctx } as unknown as HTMLCanvasElement;
+}
+setSpriteFactory(fakeCanvas);
+
+const ground = (): number => 420;
+
+function make(rand: () => number = () => 0): BattleFx {
+  return new BattleFx({ motion: () => MOTION.full, phone: () => false, terrainColors: ['#b88a5a', '#8a5f38'], rand });
+}
+
+/** An impact of `weapon` (its vehicle, slot and blast radius). */
+function hit(weapon: WeaponId, o: Partial<Impact> = {}): Impact {
+  const { vehicle, slot } = weaponInfo(weapon);
+  return {
+    t: 0, kind: 'explosion', x: 500, y: 400, radius: WEAPONS[weapon].blastRadius, weapon, vehicle, slot, direct: false, index: 0,
+    ...o,
+  };
+}
+
+/** Steps the world clock from `from` to `to` in 10 ms frames. */
+function run(fx: BattleFx, from: number, to: number): void {
+  for (let t = from; t <= to; t += 10) fx.update(t, 10, ground);
+}
+
+/** Every arc's outer extent (radius plus half the stroke width when stroked) from (x, y). */
+function arcExtents(log: ReturnType<typeof mockContext>['log'], x: number, y: number): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < log.length; i++) {
+    const e = log[i]!;
+    if (e.name !== 'arc' && e.name !== 'ellipse') continue;
+    const [cx, cy, rx, ry] = e.args as number[];
+    const rad = e.name === 'arc' ? rx! : Math.max(rx!, ry!);
+    const paint = log.slice(i + 1).find((c) => c.name === 'stroke' || c.name === 'fill');
+    const half = paint?.name === 'stroke' ? (paint.lineWidth as number) / 2 : 0;
+    out.push(Math.hypot(cx! - x, cy! - y) + rad + half);
+  }
+  return out;
+}
+
+describe('family recipes: crate', () => {
+  it('mega melon: second pulse at +180 ms stays within r', () => {
+    const fx = make();
+    run(fx, 900, 1000);
+    const melon = hit('mega-melon');
+    fx.impact(melon, 1000);
+    expect(fx.livePulses()).toHaveLength(0);
+    run(fx, 1010, 1170);
+    expect(fx.livePulses()).toHaveLength(0);
+    run(fx, 1180, 1180);
+    const pulses = fx.livePulses();
+    expect(pulses.map((p) => p.kind).sort()).toEqual(['flare', 'shock']);
+    for (const p of pulses) expect(p.start).toBe(1180);
+    expect(pulses.find((p) => p.kind === 'flare')!.r).toBeCloseTo(melon.radius * 0.7, 5);
+    for (const p of pulses) {
+      expect(p.r).toBeLessThanOrEqual(melon.radius);
+      let drawn = 0;
+      for (let age = 0; age <= PULSE_MS[p.kind]; age += 5) {
+        const { ctx, log } = mockContext();
+        drawPulse(ctx, p.kind, p.x, p.y, p.r, age);
+        const ext = arcExtents(log, p.x, p.y);
+        drawn += ext.length;
+        for (const e of ext) expect(e).toBeLessThanOrEqual(melon.radius + 1e-9);
+      }
+      expect(drawn).toBeGreaterThan(0);
+    }
+  });
+
+  it('mega melon leaves a splat decal', () => {
+    const fx = make();
+    run(fx, 900, 1000);
+    const melon = hit('mega-melon');
+    fx.impact(melon, 1000);
+    run(fx, 1010, 1180);
+    expect(fx.liveDecals()).toEqual([{ kind: 'splat', x: 500, y: 400, r: melon.radius * 0.8, until: 1180 + 1500 }]);
+    run(fx, 1190, 2680);
+    expect(fx.liveDecals()).toHaveLength(0);
+    // The crate's S1 is the base recipe: no pulse or decal.
+    const cabbage = make();
+    run(cabbage, 0, 0);
+    cabbage.impact(hit('cabbage'), 0);
+    run(cabbage, 10, 400);
+    expect(cabbage.liveDecals()).toHaveLength(0);
+    expect(cabbage.livePulses()).toHaveLength(0);
+  });
+
+  it('mega melon bursts six rind chunks', () => {
+    const fx = make();
+    const spawn = vi.spyOn(fx.particles, 'spawn');
+    fx.impact(hit('mega-melon'), 0);
+    const shards = spawn.mock.calls.map(([s]) => s).filter((s) => s.kind === 'shard');
+    expect(shards).toHaveLength(6);
+  });
+});
+
+describe('family recipes: pod', () => {
+  it('pod impact: three springy rings at 0, 80 and 160 ms that never pass r, and 12 vine curls', () => {
+    const fx = make();
+    run(fx, 0, 0);
+    const spawn = vi.spyOn(fx.particles, 'spawn');
+    const pea = hit('bouncy-pea');
+    fx.impact(pea, 0);
+    expect(spawn.mock.calls.filter(([s]) => s.kind === 'fibre')).toHaveLength(12);
+    run(fx, 10, 160);
+    const rings = fx.livePulses().filter((p) => p.kind === 'spring');
+    expect(rings.map((p) => p.start)).toEqual([0, 80, 160]);
+    for (let age = 0; age <= PULSE_MS.spring; age += 5) {
+      const { ctx, log } = mockContext();
+      drawPulse(ctx, 'spring', pea.x, pea.y, pea.radius, age);
+      for (const e of arcExtents(log, pea.x, pea.y)) expect(e).toBeLessThanOrEqual(pea.radius + 1e-9);
+    }
+  });
+
+  it('giant pea links each bounce point and snaps at the last impact', () => {
+    const fx = make();
+    const pts = [
+      hit('giant-pea', { t: 1000, x: 300, y: 400, index: 0 }),
+      hit('giant-pea', { t: 1400, x: 500, y: 410, index: 1 }),
+      hit('giant-pea', { t: 1800, x: 700, y: 405, index: 2 }),
+    ];
+    run(fx, 0, 0);
+    FAMILY_FX['pod-launcher'].onShotStart!(fx, pts, 0, []);
+    run(fx, 10, 990);
+    expect(fx.liveLinks()).toHaveLength(0);
+    run(fx, 1000, 1000);
+    expect(fx.liveLinks()).toEqual([{ x1: 300, y1: 400, x2: 500, y2: 410, reach: 1400, until: 1800 }]);
+    run(fx, 1010, 1790);
+    expect(fx.liveLinks()).toEqual([
+      { x1: 300, y1: 400, x2: 500, y2: 410, reach: 1400, until: 1800 },
+      { x1: 500, y1: 410, x2: 700, y2: 405, reach: 1800, until: 1800 },
+    ]);
+    const spawn = vi.spyOn(fx.particles, 'spawn');
+    run(fx, 1800, 1800);
+    expect(fx.liveLinks()).toHaveLength(0);
+    const snapped = spawn.mock.calls.map(([s]) => s).filter((s) => s.kind === 'fibre');
+    expect(snapped.length).toBeGreaterThanOrEqual(12);
+    // The snap scatters fibres along both threads.
+    expect(snapped.some((s) => s.x > 300 && s.x < 500)).toBe(true);
+    expect(snapped.some((s) => s.x > 500 && s.x < 700)).toBe(true);
+  });
+
+  it('other pod shots draw no threads', () => {
+    const fx = make();
+    run(fx, 0, 0);
+    FAMILY_FX['pod-launcher'].onShotStart!(fx, [hit('bouncy-pea', { t: 100 }), hit('bouncy-pea', { t: 300, x: 700 })], 0, []);
+    run(fx, 10, 400);
+    expect(fx.liveLinks()).toHaveLength(0);
+  });
+});
+
+describe('family recipes: salad', () => {
+  it('the juice crown stays within r; bubbles and leaf shreds come with it', () => {
+    const fx = make(Math.random);
+    const spawn = vi.spyOn(fx.particles, 'spawn');
+    const dart = hit('carrot-dart');
+    fx.impact(dart, 0);
+    const specs = spawn.mock.calls.map(([s]) => s);
+    const drops = specs.filter((s) => s.kind === 'droplet');
+    expect(drops).toHaveLength(8);
+    expect(specs.filter((s) => s.kind === 'bubble')).toHaveLength(6);
+    expect(specs.filter((s) => s.kind === 'shard')).toHaveLength(4);
+    const p = new Particles();
+    for (const d of drops) p.spawn(d);
+    for (let t = 0; t < 2000; t += 10) {
+      p.update(10);
+      for (let i = 0; i < p.poolSize; i++) {
+        const { x, y } = p.position(i);
+        expect(Math.hypot(x - dart.x, y - dart.y)).toBeLessThanOrEqual(dart.radius);
+      }
+    }
+  });
+
+  it('the pickle jar lid spins up 120 units', () => {
+    const fx = make();
+    const spawn = vi.spyOn(fx.particles, 'spawn');
+    fx.impact(hit('pickle-jar'), 0);
+    const carrot = make();
+    const carrotSpawn = vi.spyOn(carrot.particles, 'spawn');
+    carrot.impact(hit('carrot-dart'), 0);
+    const shards = (calls: typeof spawn.mock.calls): ParticleSpec[] => calls.map(([s]) => s).filter((s) => s.kind === 'shard');
+    expect(shards(spawn.mock.calls)).toHaveLength(shards(carrotSpawn.mock.calls).length + 1);
+    const lid = shards(spawn.mock.calls).find((s) => s.vy * s.vy / (2 * (s.gravity ?? 1)) > 100)!;
+    expect(lid.vy * lid.vy / (2 * lid.gravity!)).toBeCloseTo(120, 0);
+    expect(lid.vx).toBe(0);
+    expect(Math.abs(lid.spin ?? 0)).toBeGreaterThan(0);
+  });
+
+  /** A Seed Rain: the packet climbs to (300, 250), bursts at t 1200 into 5 seeds, which land at 1600–2000. */
+  function seedRain(): { events: ShotEvent[]; impacts: Impact[] } {
+    const events: ShotEvent[] = [
+      { t: 500, type: 'projectile', id: 1, weapon: 'seed-rain', path: [[100, 500], [200, 300], [300, 250], [310, 251]] },
+    ];
+    const impacts: Impact[] = [];
+    for (let i = 0; i < 5; i++) {
+      const x = 210 + i * 45;
+      events.push({ t: 1200, type: 'projectile', id: 2 + i, weapon: 'seed-rain', path: [[x, 251], [x, 400]], parent: 1 });
+    }
+    for (let i = 0; i < 5; i++) {
+      const x = 210 + i * 45;
+      const t = 1600 + i * 100;
+      events.push({ t, type: 'explosion', x, y: 400, radius: 38, weapon: 'seed-rain' });
+      impacts.push(hit('seed-rain', { t, x, y: 400, index: i }));
+    }
+    return { events, impacts };
+  }
+
+  it('seed rain schedules one shadow per impact, 250 ms early', () => {
+    const fx = make();
+    const { events, impacts } = seedRain();
+    const start = 3000;
+    run(fx, 2990, 3000);
+    FAMILY_FX['salad-slinger'].onShotStart!(fx, impacts, start, events);
+    for (const imp of impacts) {
+      run(fx, start + imp.t - 260, start + imp.t - 260);
+      expect(fx.liveDecals().some((d) => d.until === start + imp.t)).toBe(false);
+      run(fx, start + imp.t - 250, start + imp.t - 250);
+      const shadow = fx.liveDecals().find((d) => d.until === start + imp.t);
+      expect(shadow).toMatchObject({ kind: 'shadow', x: imp.x, y: imp.y });
+      expect(shadow!.r).toBeLessThanOrEqual(imp.radius);
+    }
+    run(fx, start + 2000, start + 2000);
+    expect(fx.liveDecals()).toHaveLength(0);
+  });
+
+  it('seed rain forms a cloud at the apex as the packet bursts', () => {
+    const fx = make();
+    const { events, impacts } = seedRain();
+    run(fx, 0, 0);
+    FAMILY_FX['salad-slinger'].onShotStart!(fx, impacts, 0, events);
+    const spawn = vi.spyOn(fx.particles, 'spawn');
+    run(fx, 10, 1190);
+    expect(spawn.mock.calls.filter(([s]) => s.kind === 'puff')).toHaveLength(0);
+    run(fx, 1200, 1200);
+    const puffs = spawn.mock.calls.map(([s]) => s).filter((s) => s.kind === 'puff');
+    expect(puffs.length).toBeGreaterThanOrEqual(4);
+    for (const s of puffs) {
+      expect(Math.abs(s.y - 250)).toBeLessThan(30);
+      expect(s.x).toBeGreaterThanOrEqual(200);
+      expect(s.x).toBeLessThanOrEqual(400);
+    }
+  });
+});
+
+describe('family recipes: budget and timers', () => {
+  const SHOTS: [VehicleId, WeaponId][] = [
+    ['crate-tank', 'mega-melon'], ['pod-launcher', 'giant-pea'], ['salad-slinger', 'seed-rain'], ['salad-slinger', 'pickle-jar'],
+  ];
+
+  it("each family's impact stays under the particle cap with the popcorn-storm-sized list", () => {
+    for (const [vehicle, weapon] of SHOTS) {
+      const fx = make(Math.random);
+      const impacts = Array.from({ length: 8 }, (_, i) => hit(weapon, { index: i, x: 200 + i * 40, t: 400 + i * 40 }));
+      run(fx, 0, 0);
+      FAMILY_FX[vehicle].onShotStart?.(fx, impacts, 0, []);
+      let next = 0;
+      for (let t = 10; t <= 3000; t += 10) {
+        fx.update(t, 10, ground);
+        while (next < impacts.length && impacts[next]!.t <= t) fx.impact(impacts[next++]!, t);
+        expect(fx.particles.count).toBeLessThanOrEqual(MAX_PARTICLES);
+      }
+      expect(fx.particles.poolSize).toBeLessThanOrEqual(MAX_PARTICLES);
+      for (let i = 0; i < fx.particles.poolSize; i++) {
+        const { x, y } = fx.particles.position(i);
+        expect(Number.isFinite(x) && Number.isFinite(y)).toBe(true);
+      }
+    }
+  });
+
+  it('pending later() calls cap at 32 and clear on clearTransient', () => {
+    expect(MAX_LATER).toBe(32);
+    const fx = make();
+    run(fx, 0, 0);
+    const fired: number[] = [];
+    for (let i = 0; i < 40; i++) fx.later(100 + i, (now) => fired.push(now));
+    expect(fx.pendingLater).toBe(32);
+    run(fx, 10, 100);
+    expect(fired).toEqual([100]);
+    expect(fx.pendingLater).toBe(31);
+    fx.clearTransient();
+    expect(fx.pendingLater).toBe(0);
+    run(fx, 110, 400);
+    expect(fired).toEqual([100]);
+    // Once cleared, there is room again.
+    fx.later(500, (now) => fired.push(now));
+    run(fx, 410, 500);
+    expect(fired).toEqual([100, 500]);
+  });
+
+  it('clearTransient drops decals and threads; a timer far behind the clock is dropped, not fired', () => {
+    const fx = make();
+    run(fx, 0, 0);
+    fx.decal('splat', 100, 100, 20, 2000);
+    fx.link(0, 0, 100, 0, 500, 1000);
+    fx.clearTransient();
+    expect(fx.liveDecals()).toHaveLength(0);
+    expect(fx.liveLinks()).toHaveLength(0);
+    const late = vi.fn();
+    fx.later(10, late);
+    fx.update(400, 400, ground);
+    expect(late).not.toHaveBeenCalled();
+    expect(fx.pendingLater).toBe(0);
+  });
+
+  it('decals, pulses and threads draw with balanced canvas state and translucent paint', () => {
+    const fx = make();
+    run(fx, 0, 0);
+    fx.decal('splat', 100, 300, 40, 2000);
+    fx.decal('shadow', 200, 300, 20, 300);
+    fx.pulse('spring', 300, 300, 40, 0);
+    fx.pulse('flare', 300, 300, 30, 0);
+    fx.pulse('shock', 300, 300, 40, 0);
+    fx.link(300, 300, 500, 300, 200, 1000);
+    run(fx, 10, 100);
+    const { ctx, calls, log } = mockContext();
+    ctx.globalAlpha = 1;
+    fx.drawWorld(ctx, { left: 0, top: 0, right: 1000, bottom: 800 }, true);
+    expect(calls.filter((c) => c === 'save').length).toBe(calls.filter((c) => c === 'restore').length);
+    expect(calls).toContain('quadraticCurveTo');
+    expect(calls).toContain('ellipse');
+    // The decorations (decals, rings, threads) are translucent: nothing painted at alpha above 0.6
+    // but the hot flare core.
+    const flareFills = new Set(['#ffe066', '#fffbe8']);
+    for (const e of log) {
+      if (e.name !== 'fill' && e.name !== 'stroke') continue;
+      if (e.name === 'fill' && flareFills.has(e.fillStyle as string)) continue;
+      expect(e.alpha as number).toBeLessThanOrEqual(0.6 + 1e-9);
+    }
+  });
+});

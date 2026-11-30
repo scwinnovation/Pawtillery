@@ -446,7 +446,9 @@ export class BattleScene implements DragFeedback {
       slow: ahead.find((b): b is Extract<Bend, { kind: 'slow' }> => b.kind === 'slow') ?? null, lastMs: null, landed: false,
       ss: msg.slot === 'ss', released: false, cutIn: msg.slot === 'ss' && elapsed < CUT_IN_MS ? this.cutInFor(msg) : null,
     };
-    for (const vehicle of new Set(impacts.map((i) => i.vehicle))) FAMILY_FX[vehicle].onShotStart?.(this.fx, impacts, this.fxNow);
+    // The world clock follows presentation time, which starts `elapsed` in: t = 0 was that long ago.
+    const shotStartNow = this.fxNow - elapsed;
+    for (const vehicle of new Set(impacts.map((i) => i.vehicle))) FAMILY_FX[vehicle].onShotStart?.(this.fx, impacts, shotStartNow, msg.events);
     this.shooterId = msg.unitId;
     this.shotFrame = null;
     this.shotTurn = fired ? { turn: fired, secondsLeft: secondsLeft(fired, msg.serverNow) } : null;
