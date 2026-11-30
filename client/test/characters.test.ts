@@ -161,6 +161,34 @@ describe('characters', () => {
     expect(paints(calls)).toBeGreaterThan(15);
   });
 
+  test('every portrait frames the face alike: one scale, the face centre at the same spot', () => {
+    const size = 34;
+    /** Where the portrait puts seat point `p`: the first scale then translate it applies. */
+    const framing = (id: CharacterId) => {
+      const { ctx, log } = mockContext();
+      chars.drawCharacterPortrait(ctx, id, size);
+      const [k] = log.find((c) => c.name === 'scale')!.args as [number];
+      const [tx, ty] = log.find((c) => c.name === 'translate')!.args as [number, number];
+      const f = chars.CHARACTER_ART[id].face;
+      const centre = { x: (f.eyeL.x + f.eyeR.x) / 2, y: ((f.eyeL.y + f.eyeR.y) / 2 + f.mouth.y) / 2 };
+      return { k, face: { x: k * (centre.x + tx), y: k * (centre.y + ty) } };
+    };
+    const all = CHARACTERS.map(framing);
+    for (const [i, { k, face }] of all.entries()) {
+      expect(k, CHARACTERS[i]).toBeCloseTo(all[0]!.k, 9);
+      expect(face.x, CHARACTERS[i]).toBeCloseTo(size / 2, 9);
+      expect(face.y, CHARACTERS[i]).toBeCloseTo(all[0]!.face.y, 9);
+    }
+    // A little below the middle, leaving the head above it; big enough to read at 34 px: the eyes'
+    // centres are at least 8 px apart (the old topper-to-chest framing gave the corn 7.7).
+    expect(all[0]!.face.y / size).toBeGreaterThan(0.5);
+    expect(all[0]!.face.y / size).toBeLessThan(0.7);
+    for (const id of CHARACTERS) {
+      const f = chars.CHARACTER_ART[id].face;
+      expect((f.eyeR.x - f.eyeL.x) * all[0]!.k, id).toBeGreaterThanOrEqual(8);
+    }
+  });
+
   test('the shared face draws every expression, blinking or not', async () => {
     const { drawFace } = await import('../src/art/characters/face');
     const layout = { eyeL: { x: -10, y: -90 }, eyeR: { x: 14, y: -90 }, eyeRadius: 9, mouth: { x: 2, y: -76 }, iris: '#29b8a3', blush: '#ff9fb0' };
