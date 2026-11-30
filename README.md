@@ -277,6 +277,39 @@ press nearer the middle of your vegetable pulls.
 **Power bar (mouse or touch):** drag along the power bar to set the power and let go to fire at
 the current angle; letting go at the empty end cancels.
 
+## Combat feel
+
+**Screen shake:** the **Shake** button at the battle HUD's top right cycles Full, Reduced and Off.
+The browser remembers the choice in `localStorage` as `game.motion` (`full`, `reduced` or `off`).
+Without a saved choice it is Reduced when the system asks for reduced motion, otherwise Full. It
+changes only how impacts look (shake, roll, flashes, the slow-motion look, push-ins); a shot's
+timing is the same for every player.
+
+**FX lab** (dev only): with `npm run dev`, http://localhost:5173/fx-lab.html plays real shots
+through the real battle scene against a local match on the flat test map. Its panel picks the
+vehicle, fires S1, S2 or SS, charges and releases, sets the speed and the shake level, and runs
+**Stress** (Popcorn Storm, Seed Rain and Giant Pea back to back). URL parameters:
+
+| Parameter | What it does |
+| --- | --- |
+| `vehicle=<id>` | The vehicle, e.g. `crate-tank`, `pod-launcher`, `salad-slinger`, `chili-blaster`, `popcorn-mortar`, `root-drill` |
+| `speed=0.25`, `0.5` or `1` | The playback speed |
+| `auto=1` | Fires once on load, with `slot=s1`, `s2` or `ss` (default `s1`) |
+| `charge=1` | With `auto=1`: a 1 s charge and a release instead |
+| `stress=1` | Runs Stress once on load (`auto` is then ignored); `window.fxLab.stressDone` turns true at the end |
+
+**Captures and performance** (by hand, not part of `npm run e2e`; each starts its own Vite on a
+free port):
+
+```sh
+npx tsx e2e/fx-capture.ts <outDir>   # frame strips and videos of three shots, desktop and phone
+npx tsx e2e/fx-perf.ts [--gpu]       # Stress at 844×390 @2x, CPU 4× throttled: frame-time average and p95
+```
+
+`fx-perf.ts` aims for an average under 16.7 ms and a 95th percentile under 25 ms. Headless
+Chromium draws the canvas on the (throttled) main thread unless `--gpu` moves it to its GPU
+process on SwiftShader; see the script's header.
+
 ## Known limits
 
 - Accounts (and their sign-in sessions) are in SQLite and survive a restart. Everything else

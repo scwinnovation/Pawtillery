@@ -10,7 +10,8 @@
  * scene's animation frames, so everything (hit-stops and the cut-in too) plays at that speed.
  *
  * Query: `?vehicle=crate-tank&slot=ss&speed=0.25&auto=1` fires on load; with `&charge=1` the auto shot
- * is a 1 s charge and a release. `window.fxLab` is the capture script's handle (e2e/fx-capture.ts).
+ * is a 1 s charge and a release. `?stress=1` plays the Stress sequence once on load instead (`auto` is
+ * then ignored). `window.fxLab` is the scripts' handle (e2e/fx-capture.ts, e2e/fx-perf.ts).
  */
 import './styles.css';
 import {
@@ -381,6 +382,10 @@ const controls = (s: Stage): BattleControls => s.scene['controls'];
 
 let vehicle: VehicleId = VEHICLE_IDS.includes(params.get('vehicle') as VehicleId) ? params.get('vehicle') as VehicleId : 'crate-tank';
 let status = '';
+/** `?stress=1`: the Stress sequence plays once on load. */
+const stressOnLoad = params.get('stress') === '1';
+/** Turns true when the `?stress=1` sequence has played out. */
+let stressDone = false;
 
 /** A settled stage for these shooters: a fresh one gets SETTLE_MS for the camera to find the shooter. */
 async function ready(vehicles: readonly VehicleId[]): Promise<Stage> {
@@ -395,8 +400,9 @@ async function fireSlot(slot: ShotSlot): Promise<ShotInfo> {
   return fireAt(s, ME, slot, ME);
 }
 
-/** `aim` may be worked out ahead (the match as it will be at this fire), so the shot goes out at once. */
-function fireAt(s: Stage, unitId: string, slot: ShotSlot, nextId: string, aim = aimPower(s.match, unitId, slot)): Promise<ShotInfo> {
+/** Fires `unitId`'s `slot` at the target (the power that lands nearest), then runs the turns on to `nextId`'s. */
+function fireAt(s: Stage, unitId: string, slot: ShotSlot, nextId: string): Promise<ShotInfo> {
+  const aim = aimPower(s.match, unitId, slot);
   const shot = nextShot();
   select(s, unitId, slot);
   const weapon = WEAPONS[VEHICLES[s.match.snapshot().units.find((c) => c.id === unitId)!.vehicle].shots[slot]].name;
@@ -428,15 +434,16 @@ async function release(): Promise<ShotInfo> {
   return shot;
 }
 
-/** Popcorn Storm, Seed Rain and Giant Pea, each sent when the one before has played out. */
+/**
+ * Popcorn Storm, Seed Rain and Giant Pea, each sent when the one before has played out. Each is
+ * aimed then, between playbacks (it needs the craters and wind the one before left): the aiming's
+ * long frame never falls inside a shot (e2e/fx-perf.ts times the shots' frames).
+ */
 async function stress(): Promise<void> {
   const s = await ready(STRESS);
-  let aim = aimPower(s.match, 'unit-0', 'ss');
   for (let i = 0; i < STRESS.length; i++) {
     const last = i + 1 === STRESS.length;
-    const shot = await fireAt(s, `unit-${i}`, 'ss', last ? ME : `unit-${i + 1}`, aim);
-    // The match is already past this shot (its craters, the next turn's wind): aim the next one now.
-    if (!last) aim = aimPower(s.match, `unit-${i + 1}`, 'ss');
+    const shot = await fireAt(s, `unit-${i}`, 'ss', last ? ME : `unit-${i + 1}`);
     await until(shot.start + shot.durationMs);
   }
   status = 'Stress: done';
@@ -527,9 +534,10 @@ function buildPanel(): HTMLElement {
 document.body.appendChild(buildPanel());
 const speedParam = Number(params.get('speed'));
 setSpeed((SPEEDS as readonly number[]).includes(speedParam) ? speedParam : 1);
-makeStage([vehicle]);
+// A stress load starts on the stress stage, so its camera settles once.
+makeStage(stressOnLoad ? STRESS : [vehicle]);
 
-/** For the capture script. */
+/** For the capture and performance scripts. */
 const handle = {
   ready: true,
   now: clock.now,
@@ -543,10 +551,19 @@ const handle = {
   get lastShot() {
     return lastShot;
   },
+  get stressDone() {
+    return stressDone;
+  },
 };
 (window as unknown as { fxLab: typeof handle }).fxLab = handle;
 
-if (params.get('auto') === '1') {
+if (stressOnLoad) {
+  void run(async () => {
+    await until(clock.now() + SETTLE_MS);
+    await stress();
+    stressDone = true;
+  });
+} else if (params.get('auto') === '1') {
   const slot = SLOTS.includes(params.get('slot') as ShotSlot) ? params.get('slot') as ShotSlot : 's1';
   void run(async () => {
     // The page's first stage is fresh too: the camera finds the shooter first.
