@@ -3,7 +3,7 @@ import { validateNickname, filterChat, RateLimiter } from '../src/validation';
 
 describe('validateNickname', () => {
   test('accepts valid names', () => {
-    expect(validateNickname('Whiskers_01')).toBe('Whiskers_01');
+    expect(validateNickname('Parsley_01')).toBe('Parsley_01');
     expect(validateNickname('a-b')).toBe('a-b');
   });
   test('trims spaces', () => {

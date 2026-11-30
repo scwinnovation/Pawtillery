@@ -41,7 +41,8 @@ export function unitHitbox(unit: Pick<UnitState, 'x' | 'y'>): { x0: number; y0: 
 
 /**
  * How far above the feet projectiles can hit a unit. The drawn unit's head reaches about 107 world
- * units up (ear tips about 118), so shells stop at the head instead of passing through it.
+ * units up (thin decorations such as the corn's silk reach a little higher), so shells stop at the
+ * head instead of passing through it.
  */
 export const UNIT_COLLISION_HEIGHT = 105;
 

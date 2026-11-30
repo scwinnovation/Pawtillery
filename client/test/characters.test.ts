@@ -97,7 +97,7 @@ describe('characters', () => {
       for (const seatY of seats) {
         // World y (feet = 0) of this character's highest point, on this seat, at the top of the bob.
         const reach = (seatY - HEAD_BOB) * RIG_SCALE - top;
-        // The characters alone (no cat), and the constant the game uses.
+        // The characters alone, and the constant the game uses.
         expect(unitVisualTop(top), `${id} seat ${seatY}`).toBeLessThanOrEqual(reach);
         expect(UNIT_VISUAL_TOP).toBeLessThanOrEqual(reach);
       }

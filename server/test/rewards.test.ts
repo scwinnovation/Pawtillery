@@ -158,7 +158,7 @@ describe('rewards through the server', () => {
     const s = await start();
     const store = s.game.ctx.store;
     const a = await signedIn(s, 'Mochi');
-    const b = await signedIn(s, 'Bobcat');
+    const b = await signedIn(s, 'Radish');
     const { runner } = await startMatch(s, [a, b], { ranked: true, vehicles: ['crate-tank', 'pod-launcher'] });
     await finishWith(runner, [a, b], 'A', 6, {
       [a.id]: { damageDealt: 450, kills: 1, shotsFired: 4 },
@@ -218,7 +218,7 @@ describe('rewards through the server', () => {
     const s = await start();
     const store = s.game.ctx.store;
     const a = await signedIn(s, 'Mochi');
-    const g = await guest(s, 'Tabby');
+    const g = await guest(s, 'Basil');
     const { runner } = await startMatch(s, [a, g]);
     await finishWith(runner, [a, g], 'B', 4, { [a.id]: { damageDealt: 230, kills: 0, shotsFired: 2 } });
 
@@ -237,7 +237,7 @@ describe('rewards through the server', () => {
 
   it('a match of guests only writes and sends nothing', async () => {
     const s = await start();
-    const g = await guest(s, 'Tabby');
+    const g = await guest(s, 'Basil');
     const h = await guest(s, 'Henry');
     const { runner } = await startMatch(s, [g, h]);
     await finishWith(runner, [g, h], 'A', 5);
@@ -250,7 +250,7 @@ describe('rewards through the server', () => {
     const s = await start({ timing: FAST });
     const store = s.game.ctx.store;
     const a = await signedIn(s, 'Mochi');
-    const b = await signedIn(s, 'Bobcat');
+    const b = await signedIn(s, 'Radish');
     await startMatch(s, [a, b], { ranked: true });
     await waitTurn(a, 3);
     expect(await b.c.emit('room.leave', {})).toEqual({ ok: true });
@@ -279,16 +279,16 @@ describe('rewards through the server', () => {
     const s = await start({ timing: FAST });
     const store = s.game.ctx.store;
     const [a, b, c, d] = [
-      await signedIn(s, 'Mochi'), await signedIn(s, 'Bobcat'), await signedIn(s, 'Carol'), await signedIn(s, 'Dave'),
+      await signedIn(s, 'Mochi'), await signedIn(s, 'Radish'), await signedIn(s, 'Carol'), await signedIn(s, 'Dave'),
     ];
     await startMatch(s, [a, b, c, d], { ranked: true, teamSize: 2 });
     await waitTurn(a, 3);
-    // Bobcat (B) deletes the account: a forfeit, and the match goes on.
+    // Radish (B) deletes the account: a forfeit, and the match goes on.
     expect(await b.c.emit('account.delete', { confirm: 'DELETE' })).toEqual({ ok: true });
     expect(store.getAccount(b.account!.id)).toBeNull();
     await sleep(30);
     expect(all(a.rec, 'match.end')).toEqual([]);
-    // The last of team B leaves: team A wins. Bobcat's account is gone and is skipped.
+    // The last of team B leaves: team A wins. Radish's account is gone and is skipped.
     expect(await d.c.emit('room.leave', {})).toEqual({ ok: true });
 
     const rewards = (await waitRewards(a)).payload;
@@ -304,7 +304,7 @@ describe('rewards through the server', () => {
     const s = await start({ timing: FAST });
     const store = s.game.ctx.store;
     const a = await signedIn(s, 'Mochi');
-    const b = await signedIn(s, 'Bobcat');
+    const b = await signedIn(s, 'Radish');
     await startMatch(s, [a, b], { ranked: true });
     await waitTurn(a, 3);
     expect(await b.c.emit('account.delete', { confirm: 'DELETE' })).toEqual({ ok: true });
@@ -317,7 +317,7 @@ describe('rewards through the server', () => {
     const s = await start();
     const store = s.game.ctx.store;
     const a = await signedIn(s, 'Mochi');
-    const b = await signedIn(s, 'Bobcat');
+    const b = await signedIn(s, 'Radish');
     await startMatch(s, [a, b], { ranked: true });
     expect(await b.c.emit('room.leave', {})).toEqual({ ok: true });
 
@@ -333,7 +333,7 @@ describe('rewards through the server', () => {
     const s = await start();
     const store = s.game.ctx.store;
     const a = await signedIn(s, 'Mochi');
-    const b = await signedIn(s, 'Bobcat');
+    const b = await signedIn(s, 'Radish');
     const { runner } = await startMatch(s, [a, b], { ranked: true });
     runner.dispose();
     // Even a result reached after dispose (here: a forfeit) is never rewarded.
@@ -350,7 +350,7 @@ describe('rewards through the server', () => {
     const s = await start();
     const store = s.game.ctx.store;
     const a = await signedIn(s, 'Mochi');
-    const b = await signedIn(s, 'Bobcat');
+    const b = await signedIn(s, 'Radish');
     const { id, runner } = await startMatch(s, [a, b], { ranked: true });
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     // The first player's writes go through; the second history row fails.
@@ -376,14 +376,14 @@ describe('rewards through the server', () => {
   });
 
   it('persists across a restart', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'paw-rewards-'));
+    const dir = mkdtempSync(join(tmpdir(), 'game-rewards-'));
     tempDirs.push(dir);
-    const dataFile = join(dir, 'paw.db');
+    const dataFile = join(dir, 'game.db');
     let offset = 0;
     const now = () => Date.now() + offset;
     const s = await start({ extra: { dataFile, now } });
     const a = await signedIn(s, 'Mochi');
-    const b = await signedIn(s, 'Bobcat');
+    const b = await signedIn(s, 'Radish');
     const { id, runner } = await startMatch(s, [a, b], { ranked: true });
     await finishWith(runner, [a, b], 'A', 5);
     await waitRewards(a);
@@ -405,7 +405,7 @@ describe('rewards through the server', () => {
     const s2 = await start({ extra: { dataFile } });
     // The same browser, now talking to the new server.
     const jar = cookieJar(s2.url);
-    jar.set('paw_sid', a.jar!.get('paw_sid')!);
+    jar.set('game_sid', a.jar!.get('game_sid')!);
     const me = await jar.fetch('/auth/me');
     expect(me.status).toBe(200);
     expect(((await me.json()) as { account: AccountSummary }).account).toMatchObject({

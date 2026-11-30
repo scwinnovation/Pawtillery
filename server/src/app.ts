@@ -34,7 +34,7 @@ const HISTORY_PRUNE_MS = 60 * 60_000;
 /** Match history rows kept per account (profiles show the newest `PROFILE_HISTORY`). */
 export const HISTORY_KEEP = 50;
 
-/** The Vite dev server's origin: outside production it may also bring a `paw_sid` cookie to a socket. */
+/** The Vite dev server's origin: outside production it may also bring a `game_sid` cookie to a socket. */
 const VITE_DEV_ORIGIN = 'http://localhost:5173';
 
 /** Running matches allowed at once (each holds a full terrain array). */
@@ -86,7 +86,7 @@ export interface Ctx {
   /** Accounts, identities, sessions and history. */
   store: Store;
   /**
-   * The signed-in account of a socket. Its `paw_sid` session is resolved at connection (only from
+   * The signed-in account of a socket. Its `game_sid` session is resolved at connection (only from
    * a trusted Origin) and re-validated on every call: when that session was deleted (logout,
    * expiry, account deletion) or now points to another account, the socket is disconnected (on the
    * next tick, so an ack sent now still goes out) and this returns null. Null for guests and
@@ -104,9 +104,9 @@ export interface Ctx {
    * Call after changing the account in the store (e.g. match rewards).
    */
   syncAccount(accountId: string): void;
-  /** The pending signup of a socket's `paw_sid` session, or null. Re-validated like `sessionAccount`. */
+  /** The pending signup of a socket's `game_sid` session, or null. Re-validated like `sessionAccount`. */
   pendingOfSocket(socket: GameSocket): PendingIdentity | null;
-  /** The sha256 of the `paw_sid` the socket connected with (Origin-checked), or null for guests. */
+  /** The sha256 of the `game_sid` the socket connected with (Origin-checked), or null for guests. */
   sessionHashOf(socket: GameSocket): string | null;
   /** The socket's session was just signed in to `accountId` (a finished signup attached it). */
   setSocketAccount(socket: GameSocket, accountId: string): void;
@@ -155,7 +155,7 @@ export interface GameServerOptions {
   extraMaps?: readonly MapId[];
   /** The SQLite database file. Default ':memory:'. */
   dataFile?: string;
-  /** The public origin, e.g. `https://paw.example`. An `https:` URL makes every auth cookie Secure. */
+  /** The public origin, e.g. `https://game.example`. An `https:` URL makes every auth cookie Secure. */
   publicUrl?: string;
   /** Signs the OAuth state cookie. Default: random per process. */
   sessionSecret?: string;
@@ -185,7 +185,7 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
     throw new Error('devAuth is not allowed with NODE_ENV=production: the dev provider signs anyone in as anyone');
   }
   const publicUrl = opts.publicUrl === undefined ? undefined : publicOrigin(opts.publicUrl);
-  if (publicUrl === null) throw new Error(`publicUrl must be an http(s) origin such as https://paw.example, got ${JSON.stringify(opts.publicUrl)}`);
+  if (publicUrl === null) throw new Error(`publicUrl must be an http(s) origin such as https://game.example, got ${JSON.stringify(opts.publicUrl)}`);
   const providers = opts.providers ?? [];
   if (providers.some((p) => p.id === 'dev')) throw new Error('the dev provider is enabled with devAuth, not providers');
   if (providers.length > 0 && !publicUrl) {
@@ -222,9 +222,9 @@ export async function createGameServer(opts: GameServerOptions = {}): Promise<Ga
   });
 
   const registry = new PlayerRegistry(timing.graceMs, opts.maxSessions ?? 5000, opts.maxSessionsPerIp ?? 8);
-  /** Each socket's `paw_sid` session as resolved at connection: its hash and the account it was for. */
+  /** Each socket's `game_sid` session as resolved at connection: its hash and the account it was for. */
   const socketSessions = new WeakMap<GameSocket, { idHash: string; accountId: string | null }>();
-  /** Origins whose sockets may bring a `paw_sid` cookie, besides the request's own. */
+  /** Origins whose sockets may bring a `game_sid` cookie, besides the request's own. */
   const trustedOrigins = new Set([
     ...(publicUrl ? [publicUrl] : []),
     ...(process.env.NODE_ENV !== 'production' ? [VITE_DEV_ORIGIN] : []),

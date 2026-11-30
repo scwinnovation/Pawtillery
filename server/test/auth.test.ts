@@ -74,15 +74,15 @@ describe('auth routes', () => {
     expect(loc.pathname).toBe('/auth/dev/callback');
     expect(loc.searchParams.get('code')).toBe('alice');
     expect(loc.searchParams.get('state')).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    const oauth = setCookie(jar.lastSetCookies, 'paw_oauth')!;
+    const oauth = setCookie(jar.lastSetCookies, 'game_oauth')!;
     expect(oauth).toMatch(/; Max-Age=600; Path=\/; HttpOnly; SameSite=Lax$/);
 
     const cb = await jar.fetch(`${loc.pathname}${loc.search}`);
     expect(cb.status).toBe(302);
     expect(cb.headers.get('location')).toBe('/?signup=1');
-    expect(setCookie(jar.lastSetCookies, 'paw_oauth')).toMatch(/Max-Age=0/);
-    expect(jar.get('paw_oauth')).toBeUndefined();
-    const sid = jar.get('paw_sid')!;
+    expect(setCookie(jar.lastSetCookies, 'game_oauth')).toMatch(/Max-Age=0/);
+    expect(jar.get('game_oauth')).toBeUndefined();
+    const sid = jar.get('game_sid')!;
     expect(sid).toMatch(/^[A-Za-z0-9_-]{43}$/);
     // The DB holds only the hash.
     expect(s.game.ctx.store.getSession(sha256(sid), Date.now())).toMatchObject({
@@ -134,11 +134,11 @@ describe('auth routes', () => {
     expect(((await (await me(other)).json()) as { account: AccountSummary }).account.id).toBe(accountId);
 
     // The same browser, already signed in, signs in as a new identity: the old session row is gone.
-    const oldSid = first.get('paw_sid')!;
+    const oldSid = first.get('game_sid')!;
     expect(await devSignIn(first, 'bob')).toBe('/?signup=1');
-    expect(first.get('paw_sid')).not.toBe(oldSid);
+    expect(first.get('game_sid')).not.toBe(oldSid);
     expect(s.game.ctx.store.getSession(sha256(oldSid), Date.now())).toBeNull();
-    const stale = await fetch(`${s.url}/auth/me`, { headers: { cookie: `paw_sid=${oldSid}` } });
+    const stale = await fetch(`${s.url}/auth/me`, { headers: { cookie: `game_sid=${oldSid}` } });
     expect(stale.status).toBe(401);
   });
 
@@ -157,7 +157,7 @@ describe('auth routes', () => {
   });
 
   it('start only accepts a same-origin form: a cross-site page cannot plant a guest token', async () => {
-    const s = await start({ publicUrl: 'https://paw.example' });
+    const s = await start({ publicUrl: 'https://game.example' });
     const bound = vi.fn();
     s.game.ctx.onAccountBound.push(bound);
     const attacker = await connectClient(s.url, 'Attacker');
@@ -179,7 +179,7 @@ describe('auth routes', () => {
 
     // The public origin may start a sign-in (and its guest token counts).
     const own = cookieJar(s.url);
-    const res = await own.startSignIn('/auth/dev/start', form, { origin: 'https://paw.example' });
+    const res = await own.startSignIn('/auth/dev/start', form, { origin: 'https://game.example' });
     expect(res.status).toBe(303);
     expect((await own.follow(res.headers.get('location')!)).headers.get('location')).toBe('/?saved=1');
     expect(bound).toHaveBeenCalledWith(attacker.welcome.you.id, expect.objectContaining({ nickname: 'Attacker' }));
@@ -200,14 +200,14 @@ describe('auth routes', () => {
 
     // The identity gets linked between the lookup and the link → signs in to the linked account,
     // and the half-made account rolls back.
-    const linked = store.createAccount({ nickname: 'Bobcat', look: TEST_LOOK }, Date.now());
+    const linked = store.createAccount({ nickname: 'Radish', look: TEST_LOOK }, Date.now());
     store.linkIdentity('dev', 'bob', linked.id);
-    const g2 = await connectClient(s.url, 'Tabby');
+    const g2 = await connectClient(s.url, 'Basil');
     vi.spyOn(store, 'findIdentity').mockReturnValueOnce(null);
     const jar = cookieJar(s.url);
     expect(await devSignIn(jar, 'bob', g2.welcome.token)).toBe('/');
     expect(((await (await me(jar)).json()) as { account: AccountSummary }).account.id).toBe(linked.id);
-    expect(store.isNicknameTaken('Tabby')).toBe(false);
+    expect(store.isNicknameTaken('Basil')).toBe(false);
     expect(bound).not.toHaveBeenCalled();
   });
 
@@ -215,20 +215,20 @@ describe('auth routes', () => {
     const s = await start();
     const jar = cookieJar(s.url);
     await devSignIn(jar, 'alice');
-    const sid = jar.get('paw_sid')!;
+    const sid = jar.get('game_sid')!;
 
     const res = await jar.fetch('/auth/logout', { method: 'POST' });
     expect(res.status).toBe(204);
-    expect(setCookie(jar.lastSetCookies, 'paw_sid')).toMatch(/^paw_sid=; Max-Age=0; Path=\/; HttpOnly; SameSite=Lax$/);
-    expect(jar.get('paw_sid')).toBeUndefined();
+    expect(setCookie(jar.lastSetCookies, 'game_sid')).toMatch(/^game_sid=; Max-Age=0; Path=\/; HttpOnly; SameSite=Lax$/);
+    expect(jar.get('game_sid')).toBeUndefined();
     expect(s.game.ctx.store.getSession(sha256(sid), Date.now())).toBeNull();
-    expect((await fetch(`${s.url}/auth/me`, { headers: { cookie: `paw_sid=${sid}` } })).status).toBe(401);
+    expect((await fetch(`${s.url}/auth/me`, { headers: { cookie: `game_sid=${sid}` } })).status).toBe(401);
     // Logging out again (no cookie) is still fine.
     expect((await jar.fetch('/auth/logout', { method: 'POST' })).status).toBe(204);
   });
 
   it('logout refuses a cross-site Origin', async () => {
-    const s = await start({ publicUrl: 'https://paw.example' });
+    const s = await start({ publicUrl: 'https://game.example' });
     const jar = cookieJar(s.url);
     await devSignIn(jar, 'alice');
 
@@ -238,7 +238,7 @@ describe('auth routes', () => {
     expect((await me(jar)).status).toBe(200);
 
     // The public origin and the request's own origin are both fine.
-    expect((await jar.fetch('/auth/logout', { method: 'POST', headers: { origin: 'https://paw.example' } })).status).toBe(204);
+    expect((await jar.fetch('/auth/logout', { method: 'POST', headers: { origin: 'https://game.example' } })).status).toBe(204);
     await devSignIn(jar, 'alice');
     const own = await jar.fetch('/auth/logout', { method: 'POST', headers: { origin: s.url } });
     expect(own.status).toBe(204);
@@ -265,30 +265,30 @@ describe('auth routes', () => {
     const jar = cookieJar(plain.url);
     const guest = await connectClient(plain.url, 'Mochi');
     expect(await devSignIn(jar, 'alice', guest.welcome.token)).toBe('/?saved=1');
-    const sidLine = setCookie(jar.lastSetCookies, 'paw_sid')!;
-    expect(sidLine).toMatch(/^paw_sid=[A-Za-z0-9_-]{43}; Max-Age=2592000; Path=\/; HttpOnly; SameSite=Lax$/);
+    const sidLine = setCookie(jar.lastSetCookies, 'game_sid')!;
+    expect(sidLine).toMatch(/^game_sid=[A-Za-z0-9_-]{43}; Max-Age=2592000; Path=\/; HttpOnly; SameSite=Lax$/);
 
     // X-Forwarded-Proto is ignored without trustProxy (two days on, so /auth/me re-sets the cookie).
     clock += 2 * DAY;
     const spoofed = await jar.fetch('/auth/me', { headers: { 'x-forwarded-proto': 'https' } });
     expect(spoofed.status).toBe(200);
-    expect(setCookie(jar.lastSetCookies, 'paw_sid')).toBeDefined();
-    expect(setCookie(jar.lastSetCookies, 'paw_sid')).not.toMatch(/Secure/);
+    expect(setCookie(jar.lastSetCookies, 'game_sid')).toBeDefined();
+    expect(setCookie(jar.lastSetCookies, 'game_sid')).not.toMatch(/Secure/);
     await plain.close();
 
     server = await startTestServer(undefined, { devAuth: true, trustProxy: true });
     const proxied = cookieJar(server.url);
     const host = new URL(server.url).host;
     await proxied.startSignIn('/auth/dev/start', { user: 'alice' }, { 'x-forwarded-proto': 'https', origin: `https://${host}` });
-    expect(setCookie(proxied.lastSetCookies, 'paw_oauth')).toMatch(/; Secure; SameSite=Lax$/);
+    expect(setCookie(proxied.lastSetCookies, 'game_oauth')).toMatch(/; Secure; SameSite=Lax$/);
     await proxied.startSignIn('/auth/dev/start', { user: 'alice' }, { 'x-forwarded-proto': 'http', origin: `http://${host}` });
-    expect(setCookie(proxied.lastSetCookies, 'paw_oauth')).not.toMatch(/Secure/);
+    expect(setCookie(proxied.lastSetCookies, 'game_oauth')).not.toMatch(/Secure/);
     await server.close();
 
-    server = await startTestServer(undefined, { devAuth: true, publicUrl: 'https://paw.example' });
+    server = await startTestServer(undefined, { devAuth: true, publicUrl: 'https://game.example' });
     const pub = cookieJar(server.url);
     await devSignIn(pub, 'alice');
-    expect(setCookie(pub.lastSetCookies, 'paw_sid')).toMatch(/; HttpOnly; Secure; SameSite=Lax$/);
+    expect(setCookie(pub.lastSetCookies, 'game_sid')).toMatch(/; HttpOnly; Secure; SameSite=Lax$/);
   });
 
   it('dev routes 404 without devAuth', async () => {
@@ -338,9 +338,9 @@ describe('auth routes', () => {
       const res = await jar.fetch(path);
       expect(res.status).toBe(302);
       expect(res.headers.get('location')).toBe('/?auth_error=state');
-      expect(setCookie(jar.lastSetCookies, 'paw_oauth')).toMatch(/^paw_oauth=; Max-Age=0/);
-      expect(setCookie(jar.lastSetCookies, 'paw_sid')).toBeUndefined();
-      expect(jar.get('paw_sid')).toBeUndefined();
+      expect(setCookie(jar.lastSetCookies, 'game_oauth')).toMatch(/^game_oauth=; Max-Age=0/);
+      expect(setCookie(jar.lastSetCookies, 'game_sid')).toBeUndefined();
+      expect(jar.get('game_sid')).toBeUndefined();
     };
 
     // Missing cookie.
@@ -349,8 +349,8 @@ describe('auth routes', () => {
 
     // Bad signature.
     const bad = await begin();
-    const raw = bad.jar.get('paw_oauth')!;
-    bad.jar.set('paw_oauth', `${raw.slice(0, -2)}${raw.endsWith('AA') ? 'BB' : 'AA'}`);
+    const raw = bad.jar.get('game_oauth')!;
+    bad.jar.set('game_oauth', `${raw.slice(0, -2)}${raw.endsWith('AA') ? 'BB' : 'AA'}`);
     await expectRejected(bad.jar, bad.callback);
 
     // Expired (10 minutes).
@@ -364,12 +364,12 @@ describe('auth routes', () => {
 
     // Wrong provider: a validly signed cookie minted for another provider.
     const other = await begin();
-    const payload = other.jar.get('paw_oauth')!.split('.')[0]!;
+    const payload = other.jar.get('game_oauth')!.split('.')[0]!;
     const state = JSON.parse(Buffer.from(payload, 'base64url').toString()) as Record<string, unknown>;
     expect(state).toMatchObject({ provider: 'dev', guest: null });
     expect(state.verifier).toMatch(/^[A-Za-z0-9_-]{43}$/);
     const forged = Buffer.from(JSON.stringify({ ...state, provider: 'google' })).toString('base64url');
-    other.jar.set('paw_oauth', sign(forged, SECRET));
+    other.jar.set('game_oauth', sign(forged, SECRET));
     await expectRejected(other.jar, other.callback);
 
     // The cookie is single-use: replaying a callback after success fails too.
@@ -417,7 +417,7 @@ describe('auth routes', () => {
     clock += 20 * DAY;
     expect((await me(jar)).status).toBe(200);
     expect((await me(jar)).status).toBe(429);
-    expect(setCookie(jar.lastSetCookies, 'paw_sid')).toBeUndefined();
+    expect(setCookie(jar.lastSetCookies, 'game_sid')).toBeUndefined();
     expect(touch).toHaveBeenCalledTimes(1);
   });
 
@@ -429,18 +429,18 @@ describe('auth routes', () => {
     const jar = cookieJar(s.url);
     await devSignIn(jar, 'alice');
     const signedInAt = clock;
-    const hash = sha256(jar.get('paw_sid')!);
+    const hash = sha256(jar.get('game_sid')!);
     const touch = vi.spyOn(s.game.ctx.store, 'touchSession');
 
     clock += DAY - 60_000; // not quite a day: no write, no new cookie
     expect((await me(jar)).status).toBe(200);
-    expect(setCookie(jar.lastSetCookies, 'paw_sid')).toBeUndefined();
+    expect(setCookie(jar.lastSetCookies, 'game_sid')).toBeUndefined();
     expect(touch).not.toHaveBeenCalled();
     expect(s.game.ctx.store.getSession(hash, clock)!.expiresAt).toBe(signedInAt + 30 * DAY);
 
     clock += 2 * 60_000; // a day and a minute: it slides
     expect((await me(jar)).status).toBe(200);
-    expect(setCookie(jar.lastSetCookies, 'paw_sid')).toMatch(/Max-Age=2592000/);
+    expect(setCookie(jar.lastSetCookies, 'game_sid')).toMatch(/Max-Age=2592000/);
     expect(touch).toHaveBeenCalledTimes(1);
     expect(s.game.ctx.store.getSession(hash, clock)!.expiresAt).toBe(clock + 30 * DAY);
   });
@@ -452,17 +452,17 @@ describe('auth routes', () => {
     s.game.ctx.store.linkIdentity('dev', 'alice', account.id);
     const jar = cookieJar(s.url);
     expect(await devSignIn(jar, 'alice')).toBe('/');
-    expect(setCookie(jar.lastSetCookies, 'paw_sid')).toMatch(/Max-Age=2592000/);
+    expect(setCookie(jar.lastSetCookies, 'game_sid')).toMatch(/Max-Age=2592000/);
 
     clock += 20 * DAY;
     expect((await me(jar)).status).toBe(200);
-    expect(setCookie(jar.lastSetCookies, 'paw_sid')).toMatch(/Max-Age=2592000/);
+    expect(setCookie(jar.lastSetCookies, 'game_sid')).toMatch(/Max-Age=2592000/);
     clock += 20 * DAY; // 40 days after sign-in, 20 after the refresh
     expect((await me(jar)).status).toBe(200);
     clock += 30 * DAY;
     const res = await me(jar);
     expect(res.status).toBe(401);
-    expect(setCookie(jar.lastSetCookies, 'paw_sid')).toMatch(/Max-Age=0/);
+    expect(setCookie(jar.lastSetCookies, 'game_sid')).toMatch(/Max-Age=0/);
   });
 
   it('a session whose account was deleted → 401', async () => {
@@ -474,7 +474,7 @@ describe('auth routes', () => {
     expect((await me(jar)).status).toBe(401);
   });
 
-  it('resolves the account or pending signup of a socket from its paw_sid cookie (same-origin) at connection', async () => {
+  it('resolves the account or pending signup of a socket from its game_sid cookie (same-origin) at connection', async () => {
     const s = await start();
     const guest = await connectClient(s.url, 'Mochi');
     const signedIn = cookieJar(s.url);
@@ -491,7 +491,7 @@ describe('auth routes', () => {
     expect(s.game.ctx.sessionAccount(serverSocket(b.socket.id!))).toBeNull();
     expect(s.game.ctx.pendingOfSocket(serverSocket(b.socket.id!))).toEqual({ provider: 'dev', userId: 'bob' });
 
-    const c = await connectRaw(s.url, { cookie: 'paw_sid=garbage', origin: s.url });
+    const c = await connectRaw(s.url, { cookie: 'game_sid=garbage', origin: s.url });
     expect(s.game.ctx.sessionAccount(serverSocket(c.socket.id!))).toBeNull();
     expect(s.game.ctx.pendingOfSocket(serverSocket(c.socket.id!))).toBeNull();
   });
@@ -558,11 +558,11 @@ describe('optionsFromEnv', () => {
   it('maps env to options and creates the data directory', () => {
     const dir = join(tmp(), 'nested', 'data');
     const opts = optionsFromEnv({
-      DATA_DIR: dir, PUBLIC_URL: 'https://paw.example/', SESSION_SECRET: 's3cret', PORT: '4321', TRUST_PROXY: '1',
+      DATA_DIR: dir, PUBLIC_URL: 'https://game.example/', SESSION_SECRET: 's3cret', PORT: '4321', TRUST_PROXY: '1',
     });
     expect(existsSync(dir)).toBe(true);
     expect(opts).toMatchObject({
-      dataFile: `${dir}/game.db`, publicUrl: 'https://paw.example', sessionSecret: 's3cret', port: 4321, trustProxy: true, devAuth: false,
+      dataFile: `${dir}/game.db`, publicUrl: 'https://game.example', sessionSecret: 's3cret', port: 4321, trustProxy: true, devAuth: false,
     });
     const bare = optionsFromEnv({ DATA_DIR: dir });
     expect(bare).toMatchObject({ port: 3000, trustProxy: false, publicUrl: undefined, sessionSecret: undefined });
@@ -570,14 +570,14 @@ describe('optionsFromEnv', () => {
   });
 
   it('rejects a PUBLIC_URL that is not an http(s) origin', () => {
-    expect(() => optionsFromEnv({ DATA_DIR: tmp(), PUBLIC_URL: 'paw.example' })).toThrow(/PUBLIC_URL/);
-    expect(() => optionsFromEnv({ DATA_DIR: tmp(), PUBLIC_URL: 'ftp://paw.example' })).toThrow(/PUBLIC_URL/);
+    expect(() => optionsFromEnv({ DATA_DIR: tmp(), PUBLIC_URL: 'game.example' })).toThrow(/PUBLIC_URL/);
+    expect(() => optionsFromEnv({ DATA_DIR: tmp(), PUBLIC_URL: 'ftp://game.example' })).toThrow(/PUBLIC_URL/);
   });
 });
 
 const tmpDirs: string[] = [];
 function tmp(): string {
-  const d = mkdtempSync(join(tmpdir(), 'paw-env-'));
+  const d = mkdtempSync(join(tmpdir(), 'game-env-'));
   tmpDirs.push(d);
   return d;
 }

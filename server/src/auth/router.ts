@@ -7,8 +7,8 @@ import { IdentityTakenError, NicknameTakenError, type AccountRow, type PendingId
 import { parseCookies, serializeCookie, sign, unsign } from './cookies';
 import { MAX_PROVIDER_USER_ID, type ProviderConfig } from './providers';
 
-export const SESSION_COOKIE = 'paw_sid';
-export const STATE_COOKIE = 'paw_oauth';
+export const SESSION_COOKIE = 'game_sid';
+export const STATE_COOKIE = 'game_oauth';
 /** Sliding: `/auth/me` pushes the expiry out again (see `SESSION_SLIDE_MS`). */
 export const SESSION_TTL_MS = 30 * 86_400_000;
 /**
@@ -56,7 +56,7 @@ export interface AuthConfig {
   clientIp(req: IncomingMessage): string;
 }
 
-/** The short-lived signed `paw_oauth` cookie's payload. */
+/** The short-lived signed `game_oauth` cookie's payload. */
 interface OAuthState {
   state: string;
   verifier: string;
@@ -75,7 +75,7 @@ export function hashSessionId(sid: string): string {
   return createHash('sha256').update(sid).digest('hex');
 }
 
-/** The well-formed `paw_sid` from a `Cookie` header, or null. */
+/** The well-formed `game_sid` from a `Cookie` header, or null. */
 export function sessionIdFrom(cookieHeader: string | undefined): string | null {
   const sid = parseCookies(cookieHeader)[SESSION_COOKIE];
   return sid !== undefined && TOKEN.test(sid) ? sid : null;

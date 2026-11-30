@@ -157,8 +157,8 @@ describe('per-IP limits', () => {
 
   test('maxSessionsPerIp defaults to 8', async () => {
     server = await startTestServer(undefined, { maxSessionsPerIp: undefined });
-    for (let i = 0; i < 8; i++) await connectClient(server.url, `Cat${i}`);
-    expect(await (await connectRaw(server.url)).hello('Cat8')).toEqual({ ok: false, error: 'rate-limited' });
+    for (let i = 0; i < 8; i++) await connectClient(server.url, `Veg${i}`);
+    expect(await (await connectRaw(server.url)).hello('Veg8')).toEqual({ ok: false, error: 'rate-limited' });
   });
 
   test('without trustProxy, X-Forwarded-For is ignored', async () => {

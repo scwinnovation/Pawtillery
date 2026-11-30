@@ -550,7 +550,7 @@ addPanels([{
     const loop = (t * 0.8) % 1;
     art.drawStrike(ctx, 90, 0, 174, FROZEN === null ? loop : 0.3);
     label(ctx, 'strike', 90, 202);
-    const words = ['KRAK!', 'FWUMP!', 'SPLOOSH!', 'GRRIND!'];
+    const words = ['THWOMP!', 'SPLAT!', 'SIZZLE!', 'KER-SPROUT!'];
     [40, 80, 120, 400].forEach((age, i) => {
       const x = 330 + i * 270;
       const a = FROZEN === null ? (t * 1000 * 0.5 + age) % 620 : age;

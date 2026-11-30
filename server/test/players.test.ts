@@ -16,11 +16,11 @@ describe('players', () => {
     const raw = await connectRaw(server.url);
     const welcomeEvent = raw.next<WelcomeMessage>('welcome');
     const lobbyEvent = raw.next<LobbyStateMessage>('lobby.state');
-    const res = await raw.hello('Whiskers');
+    const res = await raw.hello('Parsley');
     expect(res.ok).toBe(true);
     const welcome = await welcomeEvent;
     expect(res.ok && res.value).toEqual(welcome);
-    expect(welcome.you.nickname).toBe('Whiskers');
+    expect(welcome.you.nickname).toBe('Parsley');
     expect(welcome.you.look).toEqual(TEST_LOOK);
     expect(welcome.you.id).toMatch(/^[0-9a-f-]{36}$/);
     expect(welcome.token.length).toBeGreaterThan(10);
@@ -31,9 +31,9 @@ describe('players', () => {
   test('a look with extra keys is refused with bad-request', async () => {
     server = await startTestServer();
     const raw = await connectRaw(server.url);
-    const res = await raw.emit('hello', { nickname: 'Whiskers', look: { ...TEST_LOOK, junk: 'x'.repeat(1000), hat: { a: 1 } } });
+    const res = await raw.emit('hello', { nickname: 'Parsley', look: { ...TEST_LOOK, junk: 'x'.repeat(1000), hat: { a: 1 } } });
     expect(res).toEqual({ ok: false, error: 'bad-request' });
-    const ok = await raw.emit('hello', { nickname: 'Whiskers', look: TEST_LOOK });
+    const ok = await raw.emit('hello', { nickname: 'Parsley', look: TEST_LOOK });
     expect(ok.ok).toBe(true);
     expect(Object.keys((ok.value as WelcomeMessage).you.look)).toEqual(['character']);
   });
@@ -41,7 +41,7 @@ describe('players', () => {
   test('a stale client sending the old { coat, scarf } look gets bad-request, and the server keeps serving', async () => {
     server = await startTestServer();
     const stale = await connectRaw(server.url);
-    expect(await stale.emit('hello', { nickname: 'Whiskers', look: { coat: 'orange', scarf: 'red' } })).toEqual({ ok: false, error: 'bad-request' });
+    expect(await stale.emit('hello', { nickname: 'Parsley', look: { coat: 'orange', scarf: 'red' } })).toEqual({ ok: false, error: 'bad-request' });
     const fresh = await connectClient(server.url, 'Fresh');
     const room = await fresh.emit<RoomState>('room.create', { name: 'Den', teamSize: 1, mapId: 'random' });
     expect(room.ok).toBe(true);
@@ -59,21 +59,21 @@ describe('players', () => {
 
   test('duplicate nickname is rejected while first is connected', async () => {
     server = await startTestServer();
-    await connectClient(server.url, 'Whiskers');
+    await connectClient(server.url, 'Parsley');
     const other = await connectRaw(server.url);
-    expect(await other.hello('Whiskers')).toEqual({ ok: false, error: 'nickname-taken' });
-    expect(await other.hello('wHISKERS')).toEqual({ ok: false, error: 'nickname-taken' });
-    expect((await other.hello('Mittens')).ok).toBe(true);
+    expect(await other.hello('Parsley')).toEqual({ ok: false, error: 'nickname-taken' });
+    expect(await other.hello('pARSLEY')).toEqual({ ok: false, error: 'nickname-taken' });
+    expect((await other.hello('Fennel')).ok).toBe(true);
   });
 
   test('reconnect with token within grace restores same profile', async () => {
     server = await startTestServer();
-    const first = await connectClient(server.url, 'Whiskers');
+    const first = await connectClient(server.url, 'Parsley');
     first.close();
     const again = await connectRaw(server.url);
     // Name is held during grace, so a fresh session cannot take it.
-    expect(await again.hello('Whiskers')).toEqual({ ok: false, error: 'nickname-taken' });
-    const res = await again.hello('Whiskers', first.welcome.token);
+    expect(await again.hello('Parsley')).toEqual({ ok: false, error: 'nickname-taken' });
+    const res = await again.hello('Parsley', first.welcome.token);
     expect(res.ok).toBe(true);
     const welcome = res.ok ? (res.value as WelcomeMessage) : null;
     expect(welcome?.you).toEqual(first.welcome.you);
@@ -82,9 +82,9 @@ describe('players', () => {
 
   test('reconnect with token takes over a still-connected socket', async () => {
     server = await startTestServer();
-    const first = await connectClient(server.url, 'Whiskers');
+    const first = await connectClient(server.url, 'Parsley');
     const disconnected = new Promise<void>((r) => first.socket.once('disconnect', () => r()));
-    const second = await connectClient(server.url, 'Whiskers', first.welcome.token);
+    const second = await connectClient(server.url, 'Parsley', first.welcome.token);
     await disconnected;
     expect(second.welcome.you).toEqual(first.welcome.you);
     expect((await second.emit('lobby.chat', { text: 'still me' })).ok).toBe(true);
@@ -92,15 +92,15 @@ describe('players', () => {
 
   test('nickname frees after grace expires', async () => {
     server = await startTestServer({ graceMs: 200 });
-    const first = await connectClient(server.url, 'Whiskers');
+    const first = await connectClient(server.url, 'Parsley');
     first.close();
     const other = await connectRaw(server.url);
-    let res = await other.hello('Whiskers');
+    let res = await other.hello('Parsley');
     expect(res).toEqual({ ok: false, error: 'nickname-taken' });
     const deadline = Date.now() + 2000;
     while (!res.ok && Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 50));
-      res = await other.hello('Whiskers');
+      res = await other.hello('Parsley');
     }
     expect(res.ok).toBe(true);
     // The expired session's token no longer restores it, and no fresh session is made from it.
@@ -112,10 +112,10 @@ describe('players', () => {
   test('a token the server does not know gets session-expired, not a fresh session', async () => {
     server = await startTestServer();
     const raw = await connectRaw(server.url);
-    expect(await raw.hello('Whiskers', 'from-before-a-restart')).toEqual({ ok: false, error: 'session-expired' });
+    expect(await raw.hello('Parsley', 'from-before-a-restart')).toEqual({ ok: false, error: 'session-expired' });
     // Nothing was created: the name is free and the socket can still say hello.
     expect(server.game.ctx.registry.onlineCount()).toBe(0);
-    expect((await raw.hello('Whiskers')).ok).toBe(true);
+    expect((await raw.hello('Parsley')).ok).toBe(true);
   });
 });
 

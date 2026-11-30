@@ -14,7 +14,7 @@ import { GAME_NAME } from '@game/shared';
  * - `TRUST_PROXY=1`: behind a reverse proxy, the per-IP limits key on the first X-Forwarded-For
  *   address and X-Forwarded-Proto decides whether cookies are Secure.
  * - `DATA_DIR` (default `./data`): holds `game.db`.
- * - `PUBLIC_URL`: the public origin, e.g. `https://paw.example`.
+ * - `PUBLIC_URL`: the public origin, e.g. `https://game.example`.
  * - `SESSION_SECRET`: signs the OAuth state cookie (default: random per process; warns in production).
  * - `GAME_DEV_AUTH=1`: the local-only dev sign-in provider. Refused when `NODE_ENV=production`.
  * - `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`: Google sign-in, when both are set. Needs `PUBLIC_URL`.
@@ -28,7 +28,7 @@ export function optionsFromEnv(env: NodeJS.ProcessEnv): Omit<GameServerOptions, 
   let publicUrl: string | undefined;
   if (env.PUBLIC_URL) {
     const origin = publicOrigin(env.PUBLIC_URL);
-    if (!origin) throw new Error(`PUBLIC_URL must be an http(s) origin such as https://paw.example, got ${JSON.stringify(env.PUBLIC_URL)}`);
+    if (!origin) throw new Error(`PUBLIC_URL must be an http(s) origin such as https://game.example, got ${JSON.stringify(env.PUBLIC_URL)}`);
     publicUrl = origin;
   }
 

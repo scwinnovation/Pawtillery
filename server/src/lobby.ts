@@ -75,7 +75,7 @@ export function createLobby(ctx: Ctx): Lobby {
 
   /**
    * The account member `playerId`'s live session is confirmed signed in to, for ranked play: read
-   * from its current socket's `paw_sid` session, and only when that is the account on its profile.
+   * from its current socket's `game_sid` session, and only when that is the account on its profile.
    * Null for a guest, a member in its grace period (no socket), a socket signed out or switched
    * since it connected, and a guest saved to an account whose page hasn't reloaded with the cookie.
    * `acting`: the member is the one asking, so `sessionAccount` (a lapsed session drops its socket,

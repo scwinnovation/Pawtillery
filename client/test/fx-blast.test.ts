@@ -116,7 +116,7 @@ describe('lettering', () => {
     expect(letterScale(LETTER_IN_MS + 200)).toBeCloseTo(1, 5);
   });
 
-  it('WORDS has 2-4 words for every vehicle, all uppercase, none from the old cat list', () => {
+  it('WORDS has 2-4 words for every vehicle, all uppercase, none from the old list', () => {
     const OLD = ['KRAK!', 'BOOM!', 'KA-BLAM!', 'FWUMP!', 'SPLOOSH!', 'ZZAP!', 'BZZT!', 'HORK!', 'PFFT!', 'GRRIND!', 'KRUNCH!'];
     for (const v of VEHICLE_IDS) {
       expect(WORDS[v].length, v).toBeGreaterThanOrEqual(2);
@@ -132,7 +132,7 @@ describe('lettering', () => {
 
   it('draws a starburst and the word, restoring the canvas', () => {
     const { ctx, calls } = mockContext();
-    drawLettering(ctx, 'KRAK!', 200, 100, 60, 48);
+    drawLettering(ctx, 'THWOMP!', 200, 100, 60, 48);
     expect(calls).toContain('fill');
     expect(calls).toContain('strokeText');
     expect(calls).toContain('fillText');

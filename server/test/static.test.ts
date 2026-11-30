@@ -25,7 +25,7 @@ function get(path: string): Promise<Reply> {
 }
 
 beforeEach(async () => {
-  tmp = mkdtempSync(join(tmpdir(), 'paw-static-'));
+  tmp = mkdtempSync(join(tmpdir(), 'game-static-'));
   site = join(tmp, 'site');
   mkdirSync(join(site, 'assets'), { recursive: true });
   writeFileSync(join(site, 'index.html'), '<p>index</p>');

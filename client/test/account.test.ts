@@ -174,9 +174,9 @@ describe('boot', () => {
 
   test('saved=1 says who you are signed in as, and the query goes', async () => {
     history.replaceState(null, '', '/?saved=1');
-    stubAuthFetch([signedIn(account({ nickname: 'Bobcat' }))]);
+    stubAuthFetch([signedIn(account({ nickname: 'Radish' }))]);
     await setup();
-    expect(toastText()).toBe("Progress saved! You're signed in as Bobcat.");
+    expect(toastText()).toBe("Progress saved! You're signed in as Radish.");
     expect(location.search).toBe('');
   });
 });
@@ -406,7 +406,7 @@ describe('sign out', () => {
   });
 
   test('sign out leaves an empty nickname field and keeps the character', async () => {
-    const a = account({ nickname: 'Bobcat', look: { character: 'corn' } });
+    const a = account({ nickname: 'Radish', look: { character: 'corn' } });
     stubAuthFetch([signedIn(a)]);
     const { sock } = await setup();
     sock.fire('welcome', welcome(member(a))); // saves the account's nickname and look
@@ -426,14 +426,14 @@ describe('sign out', () => {
     stubAuthFetch([signedOut(['google'])]);
     const { sock } = await setup();
     const field = document.querySelector<HTMLInputElement>('#nickname')!;
-    field.value = 'Bobcat';
+    field.value = 'Radish';
     document.querySelector<HTMLButtonElement>('.nickname-screen button[data-character="corn"]')!.click();
     document.querySelector<HTMLButtonElement>('.nickname-form button[type="submit"]')!.focus();
     document.querySelector('form.nickname-card')!.dispatchEvent(new Event('submit', { cancelable: true }));
     sock.sent[0]!.ack(null, { ok: false, error: 'nickname-reserved' });
     await flush();
     expect(document.querySelector('.nickname-screen')).not.toBeNull();
-    expect(field.value).toBe('Bobcat');
+    expect(field.value).toBe('Radish');
     expect(document.querySelector('#nickname-error')!.textContent).toBe('That name belongs to a saved unit — try another!');
     expect(document.activeElement).toBe(field);
   });

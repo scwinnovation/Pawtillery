@@ -102,8 +102,8 @@ describe('accounts on the socket', () => {
     guest.socket.on('account.state', () => {
       gotState = true;
     });
-    const g = await guest.hello('Tabby');
-    expect(youOf(g)).toEqual({ id: expect.any(String), nickname: 'Tabby', look: TEST_LOOK });
+    const g = await guest.hello('Basil');
+    expect(youOf(g)).toEqual({ id: expect.any(String), nickname: 'Basil', look: TEST_LOOK });
     await guest.emit('leaderboard.get', {}); // a round trip, so any account.state would have arrived
     expect(gotState).toBe(false);
   });
@@ -114,7 +114,7 @@ describe('accounts on the socket', () => {
     const first = await helloWith(s, jar);
     const room = await first.c.emit<RoomState>('room.create', { name: 'Den', teamSize: 1, mapId: 'random' });
     expect(room.ok).toBe(true);
-    const guest = await connectClient(s.url, 'Tabby');
+    const guest = await connectClient(s.url, 'Basil');
     expect((await guest.emit('room.join', { id: room.value!.id })).ok).toBe(true);
 
     // A second device (its own browser session) signs in to the same account.
@@ -156,7 +156,7 @@ describe('accounts on the socket', () => {
     const guest = await connectRaw(s.url);
     expect(await guest.hello('mOCHI')).toEqual({ ok: false, error: 'nickname-reserved' });
     expect(await guest.hello('ab')).toEqual({ ok: false, error: 'nickname-invalid' });
-    expect((await guest.hello('Tabby')).ok).toBe(true);
+    expect((await guest.hello('Basil')).ok).toBe(true);
   });
 
   it('finishSignup creates account and binds the live player', async () => {
@@ -165,11 +165,11 @@ describe('accounts on the socket', () => {
     store.createAccount({ nickname: 'Taken', look: TEST_LOOK }, clock);
     const jar = cookieJar(s.url);
     expect(await devSignIn(jar, 'bob')).toBe('/?signup=1');
-    const hash = sha256(jar.get('paw_sid')!);
+    const hash = sha256(jar.get('game_sid')!);
 
     // The pending browser plays as a guest meanwhile, in a room with someone.
     const c = await connectWith(s, jar);
-    const hello = await c.hello('Tabby');
+    const hello = await c.hello('Basil');
     const me = youOf(hello);
     expect(me.accountId).toBeUndefined();
     const room = await c.emit<RoomState>('room.create', { name: 'Den', teamSize: 1, mapId: 'random' });
@@ -178,25 +178,25 @@ describe('accounts on the socket', () => {
 
     expect(await c.emit('account.rename', { nickname: 'Other' })).toEqual({ ok: false, error: 'not-signed-in' });
     expect(await c.emit('account.finishSignup', { nickname: 'x', look: TEST_LOOK })).toEqual({ ok: false, error: 'nickname-invalid' });
-    expect(await c.emit('account.finishSignup', { nickname: 'Bobcat', look: { character: 'cat' } })).toEqual({ ok: false, error: 'bad-request' });
+    expect(await c.emit('account.finishSignup', { nickname: 'Radish', look: { character: 'cat' } })).toEqual({ ok: false, error: 'bad-request' });
     expect(await c.emit('account.finishSignup', { nickname: 'TAKEN', look: TEST_LOOK })).toEqual({ ok: false, error: 'nickname-reserved' });
     expect(await c.emit('account.finishSignup', { nickname: 'Friend', look: TEST_LOOK })).toEqual({ ok: false, error: 'nickname-taken' });
 
     const state = c.next<AccountSummary>('account.state');
     const seen = friend.next<RoomState>('room.state');
     clock += 1000;
-    const res = await c.emit<AccountSummary>('account.finishSignup', { nickname: 'Bobcat', look: LOOK_B });
+    const res = await c.emit<AccountSummary>('account.finishSignup', { nickname: 'Radish', look: LOOK_B });
     expect(res.ok).toBe(true);
     const account = store.getAccount(store.findIdentity('dev', 'bob')!)!;
     expect(res.value).toEqual({
-      id: account.id, nickname: 'Bobcat', look: LOOK_B, rating: 1000, rankedPlayed: 0,
+      id: account.id, nickname: 'Radish', look: LOOK_B, rating: 1000, rankedPlayed: 0,
       rank: { tier: 'sprout', unranked: true }, gold: 0, providers: ['dev'], renameAvailableAt: null,
     });
     expect(await state).toEqual(res.value);
     // Same seat, now with the account's nickname and look.
     const st = await seen;
-    expect(st.members.find((m) => m.playerId === me.id)).toMatchObject({ nickname: 'Bobcat', look: LOOK_B });
-    expect(s.game.ctx.registry.byId(me.id)).toMatchObject({ accountId: account.id, nickname: 'Bobcat', rank: { tier: 'sprout' } });
+    expect(st.members.find((m) => m.playerId === me.id)).toMatchObject({ nickname: 'Radish', look: LOOK_B });
+    expect(s.game.ctx.registry.byId(me.id)).toMatchObject({ accountId: account.id, nickname: 'Radish', rank: { tier: 'sprout' } });
 
     // The browser session is signed in now, still on the pending hour until the client's /auth/me
     // slides it to 30 days and hands the browser the matching cookie.
@@ -204,7 +204,7 @@ describe('accounts on the socket', () => {
     expect(session).toMatchObject({ accountId: account.id, pending: null });
     expect(session.expiresAt).toBeLessThanOrEqual(clock + PENDING_TTL_MS);
     expect((await jar.fetch('/auth/me')).status).toBe(200);
-    expect(jar.lastSetCookies.find((l) => l.startsWith('paw_sid='))).toMatch(/Max-Age=2592000/);
+    expect(jar.lastSetCookies.find((l) => l.startsWith('game_sid='))).toMatch(/Max-Age=2592000/);
     expect(store.getSession(hash, clock)!.expiresAt).toBe(clock + SESSION_TTL_MS);
     // The socket is signed in too: account events work, a second finishSignup doesn't.
     expect((await c.emit('account.setLook', { look: TEST_LOOK })).ok).toBe(true);
@@ -220,10 +220,10 @@ describe('accounts on the socket', () => {
     const jar = cookieJar(s.url);
     await devSignIn(jar, 'bob');
     const c = await connectWith(s, jar);
-    await c.hello('Tabby');
+    await c.hello('Basil');
     vi.spyOn(store, 'attachSession').mockReturnValueOnce(false);
-    expect(await c.emit('account.finishSignup', { nickname: 'Bobcat', look: TEST_LOOK })).toEqual({ ok: false, error: 'not-signed-in' });
-    expect(store.isNicknameTaken('Bobcat')).toBe(false);
+    expect(await c.emit('account.finishSignup', { nickname: 'Radish', look: TEST_LOOK })).toEqual({ ok: false, error: 'not-signed-in' });
+    expect(store.isNicknameTaken('Radish')).toBe(false);
     expect(store.findIdentity('dev', 'bob')).toBeNull();
   });
 
@@ -291,18 +291,18 @@ describe('accounts on the socket', () => {
     });
 
     // A nickname an account took meanwhile: the signup step picks another, and the seat takes that.
-    const other = await seat('Tabby');
-    store.createAccount({ nickname: 'tabby', look: TEST_LOOK }, clock);
+    const other = await seat('Basil');
+    store.createAccount({ nickname: 'basil', look: TEST_LOOK }, clock);
     const jar = cookieJar(s.url);
     expect(await devSignIn(jar, 'bob', other.welcome.token)).toBe('/?signup=1');
     const back = await connectWith(s, jar);
-    expect((await back.hello('Tabby', other.welcome.token)).ok).toBe(true);
+    expect((await back.hello('Basil', other.welcome.token)).ok).toBe(true);
     seen = signedInSeat(other.welcome.you.id);
-    expect((await back.emit('account.finishSignup', { nickname: 'Bobcat', look: LOOK_B })).ok).toBe(true);
+    expect((await back.emit('account.finishSignup', { nickname: 'Radish', look: LOOK_B })).ok).toBe(true);
     st = await seen;
     expect(st.members.map((m) => m.playerId)).toEqual([host.welcome.you.id, guest.welcome.you.id, other.welcome.you.id]);
     expect(seatOf(st, other.welcome.you.id)).toMatchObject({
-      team: 'B', vehicle: 'pod-launcher', nickname: 'Bobcat', look: LOOK_B,
+      team: 'B', vehicle: 'pod-launcher', nickname: 'Radish', look: LOOK_B,
       accountId: store.findIdentity('dev', 'bob')!, rank: { tier: 'sprout', unranked: true },
     });
   });
@@ -338,20 +338,20 @@ describe('accounts on the socket', () => {
     // Never renamed: the first rename is allowed at once.
     const state = c.next<AccountSummary>('account.state');
     const roomState = c.next<RoomState>('room.state');
-    const res = await c.emit<AccountSummary>('account.rename', { nickname: 'Whiskers' });
+    const res = await c.emit<AccountSummary>('account.rename', { nickname: 'Parsley' });
     expect(res.ok).toBe(true);
-    expect(res.value).toMatchObject({ nickname: 'Whiskers', renameAvailableAt: clock + RENAME_COOLDOWN_MS });
+    expect(res.value).toMatchObject({ nickname: 'Parsley', renameAvailableAt: clock + RENAME_COOLDOWN_MS });
     expect(await state).toEqual(res.value);
-    expect((await roomState).members[0]).toMatchObject({ playerId: welcome.you.id, nickname: 'Whiskers' });
-    expect(s.game.ctx.registry.byId(welcome.you.id)!.nickname).toBe('Whiskers');
-    expect(s.game.ctx.store.getAccount(account.id)).toMatchObject({ nickname: 'Whiskers', renamedAt: clock });
+    expect((await roomState).members[0]).toMatchObject({ playerId: welcome.you.id, nickname: 'Parsley' });
+    expect(s.game.ctx.registry.byId(welcome.you.id)!.nickname).toBe('Parsley');
+    expect(s.game.ctx.store.getAccount(account.id)).toMatchObject({ nickname: 'Parsley', renamedAt: clock });
     expect(s.game.ctx.store.isNicknameTaken('Mochi')).toBe(false);
 
     clock += RENAME_COOLDOWN_MS - 1;
-    expect(await c.emit('account.rename', { nickname: 'Tabby' })).toEqual({ ok: false, error: 'rename-too-soon' });
+    expect(await c.emit('account.rename', { nickname: 'Basil' })).toEqual({ ok: false, error: 'rename-too-soon' });
     expect((await jar.fetch('/auth/me')).status).toBe(200); // the session slides (it lasts 30 days too)
     clock += 1;
-    expect((await c.emit<AccountSummary>('account.rename', { nickname: 'Tabby' })).value).toMatchObject({ nickname: 'Tabby' });
+    expect((await c.emit<AccountSummary>('account.rename', { nickname: 'Basil' })).value).toMatchObject({ nickname: 'Basil' });
   });
 
   it('setLook persists', async () => {
@@ -360,7 +360,7 @@ describe('accounts on the socket', () => {
     const { c, welcome } = await helloWith(s, jar);
     await c.emit('room.create', { name: 'Den', teamSize: 1, mapId: 'random' });
 
-    // A stale old-build tab sends the cat look: the look error, and the session keeps working below.
+    // A stale old-build tab sends the old look: the look error, and the session keeps working below.
     expect(await c.emit('account.setLook', { look: { coat: 'orange', scarf: 'red' } })).toEqual({ ok: false, error: 'bad-request' });
     expect(await c.emit('account.setLook', { look: { character: 'cat' } })).toEqual({ ok: false, error: 'bad-request' });
     expect(await c.emit('account.setLook', { look: { ...LOOK_B, extra: 'x' } })).toEqual({ ok: false, error: 'bad-request' });
@@ -379,7 +379,7 @@ describe('accounts on the socket', () => {
     const again = await helloWith(s, jar);
     expect(again.welcome.you.look).toEqual(LOOK_B);
 
-    const guest = await connectClient(s.url, 'Tabby');
+    const guest = await connectClient(s.url, 'Basil');
     expect(await guest.emit('account.setLook', { look: LOOK_B })).toEqual({ ok: false, error: 'not-signed-in' });
   });
 
@@ -387,7 +387,7 @@ describe('accounts on the socket', () => {
     const s = await start();
     const { ctx } = s.game;
     const { account, jar } = await signedIn(s, 'alice', 'Mochi');
-    const hash = sha256(jar.get('paw_sid')!);
+    const hash = sha256(jar.get('game_sid')!);
     // A second browser session of the same account.
     const other = cookieJar(s.url);
     await devSignIn(other, 'alice');
@@ -410,7 +410,7 @@ describe('accounts on the socket', () => {
     expect(ctx.store.getAccount(account.id)).toBeNull();
     expect(ctx.store.findIdentity('dev', 'alice')).toBeNull();
     expect(ctx.store.getSession(hash, clock)).toBeNull();
-    expect(ctx.store.getSession(sha256(other.get('paw_sid')!), clock)).toBeNull();
+    expect(ctx.store.getSession(sha256(other.get('game_sid')!), clock)).toBeNull();
     expect(ctx.store.isNicknameTaken('Mochi')).toBe(false);
     // Its limiter keys are gone, as after session.end.
     expect(ctx.intentLimiter.size).toBe(1); // only the friend's
@@ -422,7 +422,7 @@ describe('accounts on the socket', () => {
   });
 
   it('cookie ignored from a foreign Origin', async () => {
-    const s = await start({ publicUrl: 'https://paw.example' });
+    const s = await start({ publicUrl: 'https://game.example' });
     const { account, jar } = await signedIn(s, 'alice', 'Mochi');
     const helloFrom = async (origin: string | null, nickname: string) => {
       const c = await connectWith(s, jar, origin);
@@ -434,7 +434,7 @@ describe('accounts on the socket', () => {
     expect((await helloFrom(`${s.url}.evil.example`, 'Guest2')).accountId).toBeUndefined();
     expect((await helloFrom('null', 'Guest3')).accountId).toBeUndefined();
     expect((await helloFrom(null, 'Guest4')).accountId).toBeUndefined();
-    expect((await helloFrom('https://paw.example', 'x')).accountId).toBe(account.id);
+    expect((await helloFrom('https://game.example', 'x')).accountId).toBe(account.id);
     expect((await helloFrom(s.url, 'x')).accountId).toBe(account.id);
     // The Vite dev server, outside production.
     expect((await helloFrom('http://localhost:5173', 'x')).accountId).toBe(account.id);
@@ -468,7 +468,7 @@ describe('accounts on the socket', () => {
     const sid = randomBytes(32).toString('base64url');
     store.createSession(sha256(sid), account.id, null, clock, SESSION_TTL_MS);
     const helloFrom = async (origin: string, nickname: string) => {
-      const c = await connectRaw(s.url, { cookie: `paw_sid=${sid}`, origin });
+      const c = await connectRaw(s.url, { cookie: `game_sid=${sid}`, origin });
       const res = await c.hello(nickname);
       c.close();
       return youOf(res);
@@ -515,7 +515,7 @@ describe('accounts on the socket', () => {
     const s = await start();
     const store = s.game.ctx.store;
     const a = await signedIn(s, 'alice', 'Mochi');
-    const b = await signedIn(s, 'bob', 'Bobcat', LOOK_B);
+    const b = await signedIn(s, 'bob', 'Radish', LOOK_B);
     const stats = { ...emptyStats(), matches: 6, wins: 4, losses: 2, rankedMatches: 6, rankedWins: 4, rankedLosses: 2 };
     store.updateAfterMatch(b.account.id, { rating: 1234, rankedPlayed: 6, gold: 50, goldDay: null, goldToday: 0, stats, lastSeenAt: clock });
     store.addHistory({
@@ -533,7 +533,7 @@ describe('accounts on the socket', () => {
     expect(other).toEqual({
       ok: true,
       value: {
-        accountId: b.account.id, nickname: 'Bobcat', look: LOOK_B, rank: { tier: 'sapling', unranked: false },
+        accountId: b.account.id, nickname: 'Radish', look: LOOK_B, rank: { tier: 'sapling', unranked: false },
         stats, history: [{ ...store.history(b.account.id, 20)[0]!, ratingDelta: null }], position: 1, isSelf: false,
       },
     });
@@ -544,9 +544,9 @@ describe('accounts on the socket', () => {
     expect(self.value!.history.map((h) => h.ratingDelta)).toEqual([-18]);
 
     // Guests can look too, but never see a rating.
-    const guest = await connectClient(s.url, 'Tabby');
+    const guest = await connectClient(s.url, 'Basil');
     const seen = await guest.emit<ProfileView>('profile.get', { accountId: b.account.id });
-    expect(seen.value).toMatchObject({ nickname: 'Bobcat', isSelf: false });
+    expect(seen.value).toMatchObject({ nickname: 'Radish', isSelf: false });
     expect(seen.value).not.toHaveProperty('rating');
     expect(seen.value!.history.map((h) => h.ratingDelta)).toEqual([null]);
 
@@ -560,7 +560,7 @@ describe('accounts on the socket', () => {
     const rate = (id: string, rating: number) =>
       store.updateAfterMatch(id, { rating, rankedPlayed: 5, gold: 0, goldDay: null, goldToday: 0, stats: emptyStats(), lastSeenAt: clock });
     const a = await signedIn(s, 'alice', 'Mochi');
-    const b = await signedIn(s, 'bob', 'Bobcat', LOOK_B);
+    const b = await signedIn(s, 'bob', 'Radish', LOOK_B);
     await signedIn(s, 'carol', 'Newbie'); // unranked: not listed
     rate(a.account.id, 1100);
     rate(b.account.id, 1400);
@@ -569,13 +569,13 @@ describe('accounts on the socket', () => {
     const res = await c.emit<LeaderboardView>('leaderboard.get', {});
     expect(res.value).toEqual({
       top: [
-        { accountId: b.account.id, nickname: 'Bobcat', look: LOOK_B, rank: { tier: 'bloom', unranked: false } },
+        { accountId: b.account.id, nickname: 'Radish', look: LOOK_B, rank: { tier: 'bloom', unranked: false } },
         { accountId: a.account.id, nickname: 'Mochi', look: TEST_LOOK, rank: { tier: 'seedling', unranked: false }, rating: 1100 },
       ],
       me: { position: 2, rating: 1100 },
     });
 
-    const guest = await connectClient(s.url, 'Tabby');
+    const guest = await connectClient(s.url, 'Basil');
     const g = await guest.emit<LeaderboardView>('leaderboard.get', {});
     expect(g.value!.me).toBeNull();
     expect(g.value!.top.every((r) => !('rating' in r))).toBe(true);
@@ -606,7 +606,7 @@ describe('accounts on the socket', () => {
     const pendingJar = cookieJar(s.url);
     expect(await devSignIn(pendingJar, 'bob')).toBe('/?signup=1');
     const p = await connectWith(s, pendingJar);
-    expect((await p.hello('Tabby')).ok).toBe(true);
+    expect((await p.hello('Basil')).ok).toBe(true);
     clock += 60 * 60_000 + 1;
     let dropped = false;
     p.socket.on('disconnect', () => {
@@ -632,7 +632,7 @@ describe('accounts on the socket', () => {
 
     // Account events still drop the socket so it reconnects afresh.
     const gone = disconnected(p);
-    expect(await p.emit('account.finishSignup', { nickname: 'Bobcat', look: TEST_LOOK })).toEqual({ ok: false, error: 'not-signed-in' });
+    expect(await p.emit('account.finishSignup', { nickname: 'Radish', look: TEST_LOOK })).toEqual({ ok: false, error: 'not-signed-in' });
     await gone;
   });
 
@@ -677,7 +677,7 @@ describe('accounts on the socket', () => {
     const { c, welcome } = await helloWith(s, jar);
     await c.emit('room.create', { name: 'Den', teamSize: 1, mapId: 'random' });
     s.game.ctx.lobby!.roomOf(welcome.you.id)!.status = 'playing';
-    expect(await c.emit('account.rename', { nickname: 'Whiskers' })).toEqual({ ok: false, error: 'bad-request' });
+    expect(await c.emit('account.rename', { nickname: 'Parsley' })).toEqual({ ok: false, error: 'bad-request' });
     expect(await c.emit('account.setLook', { look: LOOK_B })).toEqual({ ok: false, error: 'bad-request' });
     s.game.ctx.lobby!.roomOf(welcome.you.id)!.status = 'waiting';
     expect((await c.emit('account.setLook', { look: LOOK_B })).ok).toBe(true);

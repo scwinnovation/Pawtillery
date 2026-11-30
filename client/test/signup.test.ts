@@ -41,8 +41,8 @@ afterEach(() => {
 describe('signup step', () => {
   test('pending signup shows signup step and calls finishSignup', async () => {
     history.replaceState(null, '', '/?signup=1');
-    saveProfile({ nickname: 'Tabby', look: guestLook });
-    const made: AccountSummary = account({ nickname: 'Bobcat', look: { character: 'avocado' }, gold: 0 });
+    saveProfile({ nickname: 'Basil', look: guestLook });
+    const made: AccountSummary = account({ nickname: 'Radish', look: { character: 'avocado' }, gold: 0 });
     const { calls } = stubAuthFetch([pending('google'), signedIn(made)]);
     const { sock, ctx } = await setup();
 
@@ -50,22 +50,22 @@ describe('signup step', () => {
     expect(ctx.router.current).toBe('signup');
     expect(location.search).toBe('');
     expect(document.querySelector('#nickname')).toBeNull(); // not the guest form
-    expect(nameInput().value).toBe('Tabby');
+    expect(nameInput().value).toBe('Basil');
     expect(pressed()).toEqual(['mushroom']);
     expect(document.querySelector('.signup-screen')!.textContent).toMatch(/Google/);
     expect(sock.sent).toHaveLength(0);
 
-    nameInput().value = 'Bobcat';
+    nameInput().value = 'Radish';
     pick('avocado');
     submit();
     // A guest session first (finishSignup needs one), with the chosen name and look.
-    expect(sock.sent[0]).toMatchObject({ event: 'hello', payload: { nickname: 'Bobcat', look: made.look } });
-    sock.fire('welcome', welcome(guest('Bobcat')));
+    expect(sock.sent[0]).toMatchObject({ event: 'hello', payload: { nickname: 'Radish', look: made.look } });
+    sock.fire('welcome', welcome(guest('Radish')));
     expect(ctx.router.current).toBe('signup'); // the welcome doesn't route mid-signup
     sock.sent[0]!.ack(null, { ok: true });
     await flush();
 
-    expect(sock.sent[1]).toMatchObject({ event: 'account.finishSignup', payload: { nickname: 'Bobcat', look: made.look } });
+    expect(sock.sent[1]).toMatchObject({ event: 'account.finishSignup', payload: { nickname: 'Radish', look: made.look } });
     sock.fire('account.state', made);
     sock.sent[1]!.ack(null, { ok: true, value: made });
     await flush();
@@ -73,7 +73,7 @@ describe('signup step', () => {
     // /auth/me once more, for the 30-day cookie; then the lobby.
     expect(calls.filter((c) => c.url === '/auth/me')).toHaveLength(2);
     expect(ctx.account).toEqual(made);
-    expect(ctx.me).toMatchObject({ nickname: 'Bobcat', accountId: made.id });
+    expect(ctx.me).toMatchObject({ nickname: 'Radish', accountId: made.id });
     expect(ctx.router.current).toBe('lobby');
     expect(document.querySelector('.lobby-screen .gold')!.textContent).toBe('🪙 0');
   });
@@ -82,7 +82,7 @@ describe('signup step', () => {
     stubAuthFetch([pending('google')]);
     const { sock } = await setup();
     expect(pressed()).toEqual([]);
-    nameInput().value = 'Bobcat';
+    nameInput().value = 'Radish';
     expect(saveButton().disabled).toBe(true);
     const hint = document.querySelector<HTMLElement>('.signup-screen .pick-hint')!;
     expect(hint.textContent).toBe('Pick your character');
@@ -93,18 +93,18 @@ describe('signup step', () => {
     expect(saveButton().disabled).toBe(false);
     expect(hint.hidden).toBe(true);
     submit();
-    expect(sock.sent[0]).toMatchObject({ event: 'hello', payload: { nickname: 'Bobcat', look: { character: 'tomato' } } });
+    expect(sock.sent[0]).toMatchObject({ event: 'hello', payload: { nickname: 'Radish', look: { character: 'tomato' } } });
   });
 
   test('the cookie renewal after signup is retried once, then on each reconnect until it answers', async () => {
-    const made = account({ nickname: 'Bobcat' });
+    const made = account({ nickname: 'Radish' });
     const { calls } = stubAuthFetch([pending('google'), 'network-error', 'network-error', 'network-error', signedIn(made)]);
     const { sock, ctx } = await setup();
     const meCalls = () => calls.filter((c) => c.url === '/auth/me').length;
-    nameInput().value = 'Bobcat';
+    nameInput().value = 'Radish';
     pick('corn');
     submit();
-    sock.fire('welcome', welcome(guest('Bobcat')));
+    sock.fire('welcome', welcome(guest('Radish')));
     sock.sent[0]!.ack(null, { ok: true });
     await flush();
     sock.sent[1]!.ack(null, { ok: true, value: made });
@@ -124,12 +124,12 @@ describe('signup step', () => {
   });
 
   test('a rate-limited renewal (429) counts as unanswered: retried, then on reconnect', async () => {
-    const made = account({ nickname: 'Bobcat' });
+    const made = account({ nickname: 'Radish' });
     const limited = { status: 429, body: null };
     const { calls } = stubAuthFetch([pending('google'), limited, limited, signedIn(made)]);
     const { sock, ctx } = await setup();
     const meCalls = () => calls.filter((c) => c.url === '/auth/me').length;
-    nameInput().value = 'Bobcat';
+    nameInput().value = 'Radish';
     pick('corn');
     submit();
     sock.sent[0]!.ack(null, { ok: true });
@@ -147,10 +147,10 @@ describe('signup step', () => {
   });
 
   test('a renewal that answers first time is not repeated on reconnect', async () => {
-    const made = account({ nickname: 'Bobcat' });
+    const made = account({ nickname: 'Radish' });
     const { calls } = stubAuthFetch([pending('google'), signedIn(made)]);
     const { sock } = await setup();
-    nameInput().value = 'Bobcat';
+    nameInput().value = 'Radish';
     pick('corn');
     submit();
     sock.sent[0]!.ack(null, { ok: true });
@@ -163,17 +163,17 @@ describe('signup step', () => {
   });
 
   test('a saved guest token resumes that guest first; a refused name stays on the step, and a retry skips hello', async () => {
-    saveProfile({ nickname: 'Tabby', look: guestLook });
+    saveProfile({ nickname: 'Basil', look: guestLook });
     saveToken('tok-old');
     stubAuthFetch([pending('google'), signedIn(account({ nickname: 'Tabitha' }))]);
     const { sock, ctx } = await setup();
     expect(ctx.router.current).toBe('signup');
     submit();
-    expect(sock.sent[0]).toMatchObject({ event: 'hello', payload: { nickname: 'Tabby', look: guestLook, token: 'tok-old' } });
-    sock.fire('welcome', welcome(guest('Tabby'), 'room'));
+    expect(sock.sent[0]).toMatchObject({ event: 'hello', payload: { nickname: 'Basil', look: guestLook, token: 'tok-old' } });
+    sock.fire('welcome', welcome(guest('Basil'), 'room'));
     sock.sent[0]!.ack(null, { ok: true });
     await flush();
-    expect(sock.sent[1]).toMatchObject({ event: 'account.finishSignup', payload: { nickname: 'Tabby' } });
+    expect(sock.sent[1]).toMatchObject({ event: 'account.finishSignup', payload: { nickname: 'Basil' } });
     sock.sent[1]!.ack(null, { ok: false, error: 'nickname-reserved' });
     await flush();
     expect(ctx.router.current).toBe('signup');
@@ -186,7 +186,7 @@ describe('signup step', () => {
     // room.state arrived after the resume.
     sock.fire('room.state', {
       id: 'r1', name: 'Den', teamSize: 1, mapId: 'random', hostId: 'p1', status: 'waiting', mode: 'teamDeathmatch', ranked: false,
-      members: [{ playerId: 'p1', nickname: 'Tabby', look: guestLook, team: 'A', vehicle: 'crate-tank', items: [], ready: false, connected: true }],
+      members: [{ playerId: 'p1', nickname: 'Basil', look: guestLook, team: 'A', vehicle: 'crate-tank', items: [], ready: false, connected: true }],
     });
     expect(ctx.router.current).toBe('signup');
     sock.sent[2]!.ack(null, { ok: true, value: account({ nickname: 'Tabitha' }) });
@@ -198,20 +198,20 @@ describe('signup step', () => {
     saveToken('tok-dead');
     stubAuthFetch([pending('google')]);
     const { sock } = await setup();
-    nameInput().value = 'Bobcat';
+    nameInput().value = 'Radish';
     pick('corn');
     submit();
     sock.sent[0]!.ack(null, { ok: false, error: 'session-expired' });
     await flush();
     expect(loadToken()).toBeNull();
-    expect(sock.sent[1]).toMatchObject({ event: 'hello', payload: { nickname: 'Bobcat' } });
+    expect(sock.sent[1]).toMatchObject({ event: 'hello', payload: { nickname: 'Radish' } });
     expect((sock.sent[1]!.payload as { token?: string }).token).toBeUndefined();
   });
 
   test('a refused guest hello shows the reason and sends no finishSignup', async () => {
     stubAuthFetch([pending('google')]);
     const { sock } = await setup();
-    nameInput().value = 'Bobcat';
+    nameInput().value = 'Radish';
     pick('corn');
     submit();
     sock.sent[0]!.ack(null, { ok: false, error: 'nickname-reserved' });
@@ -233,7 +233,7 @@ describe('signup step', () => {
   test('an expired pending signup says to sign in again', async () => {
     stubAuthFetch([pending('google')]);
     const { sock } = await setup();
-    nameInput().value = 'Bobcat';
+    nameInput().value = 'Radish';
     pick('corn');
     submit();
     sock.sent[0]!.ack(null, { ok: true });

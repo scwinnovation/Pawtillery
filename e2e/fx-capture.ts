@@ -163,7 +163,7 @@ async function compose(
 
 /** The shot played live at 1× (the lab's auto shot), recorded with Playwright. */
 async function video(browser: Browser, base: string, size: keyof typeof SIZES, shot: Shot): Promise<void> {
-  const dir = mkdtempSync(join(tmpdir(), 'paw-fx-video-'));
+  const dir = mkdtempSync(join(tmpdir(), 'game-fx-video-'));
   try {
     const context = await browser.newContext({ ...SIZES[size], recordVideo: { dir, size: SIZES[size].viewport! } });
     await context.addInitScript('window.__name = (f) => f');
@@ -188,7 +188,7 @@ const server = await createServer({
   root: join(repo, 'client'),
   configFile: join(repo, 'client/vite.config.ts'),
   // Its own dependency cache, clear of any dev server running on this checkout.
-  cacheDir: join(tmpdir(), 'paw-fx-capture-vite'),
+  cacheDir: join(tmpdir(), 'game-fx-capture-vite'),
   logLevel: 'warn',
   server: { port, strictPort: true, host: '127.0.0.1', hmr: false },
 });

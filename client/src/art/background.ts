@@ -247,7 +247,7 @@ function kitchen(ctx: Ctx, cam: Cam, w: number, h: number, t: number): void {
     }
     ctx.restore();
 
-    // Wall clock with a swinging fish pendulum.
+    // Wall clock with a swinging pendulum.
     ctx.save();
     ctx.translate(x0 + 760 * u, 80 * u + far.y);
     ctx.scale(u, u);

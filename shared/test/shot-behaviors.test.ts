@@ -280,7 +280,7 @@ test('drill stops at hard terrain', () => {
 });
 
 /**
- * Cat b stands at x 1000 at the bottom of a narrow pit (feet 880); dirt fills its hitbox sides.
+ * Unit b stands at x 1000 at the bottom of a narrow pit (feet 880); dirt fills its hitbox sides.
  * Its collision box (x 970–1030) reaches above the ground, so drills run down at x 968, just
  * outside it, and only their tunnel circles (r 14) reach into it underground.
  */

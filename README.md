@@ -60,7 +60,7 @@ checks on sign-in and on the socket compare against the `https://` origin in `PU
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `PORT` | `3000` | The HTTP and Socket.IO port. |
-| `PUBLIC_URL` | unset | The public origin, e.g. `https://paw.example`. Should be `https://` in production. Google sign-in needs it: it builds the redirect URI. |
+| `PUBLIC_URL` | unset | The public origin, e.g. `https://game.example`. Should be `https://` in production. Google sign-in needs it: it builds the redirect URI. |
 | `GOOGLE_CLIENT_ID` | unset | Google OAuth client id. Google sign-in is on only when both Google variables are set. |
 | `GOOGLE_CLIENT_SECRET` | unset | Google OAuth client secret. Keep it out of the repo. |
 | `SESSION_SECRET` | random per process | Signs the short-lived sign-in state cookie. **Strongly recommended in production** (the server warns if unset; without it, in-flight sign-ins break on restart): a long random string (e.g. `openssl rand -base64 48`). |
@@ -80,12 +80,12 @@ checks on sign-in and on the socket compare against the `https://` origin in `PU
 3. Under **Clients** (APIs & Services, Credentials), create an **OAuth client ID** of type
    **Web application**.
 4. Add the **authorized redirect URI** `${PUBLIC_URL}/auth/google/callback`, for example
-   `https://paw.example/auth/google/callback`. It must match `PUBLIC_URL` exactly: scheme,
+   `https://game.example/auth/google/callback`. It must match `PUBLIC_URL` exactly: scheme,
    host and port.
 5. Set the variables and start the server:
 
    ```sh
-   PUBLIC_URL=https://paw.example \
+   PUBLIC_URL=https://game.example \
    GOOGLE_CLIENT_ID=… GOOGLE_CLIENT_SECRET=… \
    SESSION_SECRET="$(openssl rand -base64 48)" \
    NODE_ENV=production npm start
@@ -136,7 +136,7 @@ with the same files.
 docker build -t pawtillery .
 docker run -d --name pawtillery -p 3000:3000 \
   -v pawtillery-data:/app/data \
-  -e PUBLIC_URL=https://paw.example -e SESSION_SECRET=… \
+  -e PUBLIC_URL=https://game.example -e SESSION_SECRET=… \
   -e GOOGLE_CLIENT_ID=… -e GOOGLE_CLIENT_SECRET=… \
   pawtillery                                          # or -e PORT=8080 -p 8080:8080
 ```
@@ -218,7 +218,7 @@ them) and can be changed once every 30 days.
 
 **Privacy:** the only thing stored from Google is its user id for you (the OpenID `sub`).
 Pawtillery asks for the `openid` scope only and stores no email address, name or picture. The
-browser holds a random session id in an httpOnly cookie (`paw_sid`, 30 days, renewed each time
+browser holds a random session id in an httpOnly cookie (`game_sid`, 30 days, renewed each time
 you open the game); the database stores only its SHA-256 hash.
 
 **Deleting your account:** open your profile (tap your name in the lobby header), press

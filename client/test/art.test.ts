@@ -116,7 +116,7 @@ describe('drawUnit', () => {
 
 describe('vehicle geometry', () => {
   /**
-   * Recorded from the cat-world vehicles (41c30bf) before they were re-skinned: the barrel tip
+   * Recorded from the pre-retheme vehicles (41c30bf) before they were re-skinned: the barrel tip
    * (where shots leave) at each vehicle's min, mid and max angle, facing right with the feet at 0,0,
    * and each vehicle's seat. A re-skin changes only the drawing, never these.
    */
@@ -327,7 +327,7 @@ describe('unit pose: expressions, recoil, squash, charge, tint', () => {
 
 describe('projectiles and effects', () => {
   /**
-   * Recorded from the cat-world projectiles (d836bd0) before they were redrawn as produce. The radius
+   * Recorded from the pre-retheme projectiles (d836bd0) before they were redrawn as produce. The radius
    * places the speed streaks and is what combat-feel scales later; a re-skin never changes it.
    */
   const RECORDED_RADIUS: Record<string, number> = {
@@ -371,7 +371,7 @@ describe('projectiles and effects', () => {
     for (const p of [0, 0.2, 0.5, 0.8, 1]) {
       for (const draw of [
         (ctx: CanvasRenderingContext2D) => art.drawBlast(ctx, 10, 10, 40, p * 900),
-        (ctx: CanvasRenderingContext2D) => art.drawLettering(ctx, 'KRAK!', 10, 10, p * 620, 40),
+        (ctx: CanvasRenderingContext2D) => art.drawLettering(ctx, 'THWOMP!', 10, 10, p * 620, 40),
         (ctx: CanvasRenderingContext2D) => art.drawStrike(ctx, 10, -300, 200, p),
       ]) {
         const { ctx, calls } = mockContext();

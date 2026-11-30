@@ -54,7 +54,7 @@ describe('ranked rooms', () => {
   it('host can enable ranked when all signed in', async () => {
     const s = await start();
     const a = await signedIn(s, 'alice', 'Mochi');
-    const b = await signedIn(s, 'bob', 'Bobcat');
+    const b = await signedIn(s, 'bob', 'Radish');
     const room = await create(a.c);
     expect(room.value).toMatchObject({ ranked: false });
     const id = room.value!.id;
@@ -80,7 +80,7 @@ describe('ranked rooms', () => {
     await listed;
 
     // Turning it off is always allowed, guests present or not.
-    const g = await connectClient(s.url, 'Tabby');
+    const g = await connectClient(s.url, 'Basil');
     expect(await g.emit('room.join', { id })).toEqual({ ok: false, error: 'ranked-requires-account' });
     expect(await a.c.emit('room.settings', { ranked: false })).toEqual({ ok: true });
     expect(roomOf(s, a.you.id).summary().ranked).toBe(false);
@@ -91,7 +91,7 @@ describe('ranked rooms', () => {
     const s = await start();
     const a = await signedIn(s, 'alice', 'Mochi');
     const id = (await create(a.c, { teamSize: 2 })).value!.id;
-    const g = await connectClient(s.url, 'Tabby');
+    const g = await connectClient(s.url, 'Basil');
     expect((await g.emit('room.join', { id })).ok).toBe(true);
     expect(await a.c.emit('room.settings', { ranked: true })).toEqual({ ok: false, error: 'ranked-requires-account' });
     expect(roomOf(s, a.you.id).ranked).toBe(false);
@@ -105,7 +105,7 @@ describe('ranked rooms', () => {
 
   it('a guest cannot create a ranked room', async () => {
     const s = await start();
-    const g = await connectClient(s.url, 'Tabby');
+    const g = await connectClient(s.url, 'Basil');
     expect(await create(g, { ranked: true })).toEqual({ ok: false, error: 'ranked-requires-account' });
     expect(await create(g, { ranked: 'yes' })).toEqual({ ok: false, error: 'bad-request' });
     expect(s.game.ctx.lobby!.roomOf(g.welcome.you.id)).toBeUndefined();
@@ -119,10 +119,10 @@ describe('ranked rooms', () => {
     const s = await start();
     const a = await signedIn(s, 'alice', 'Mochi');
     const id = (await create(a.c, { teamSize: 2, ranked: true })).value!.id;
-    const g = await connectClient(s.url, 'Tabby');
+    const g = await connectClient(s.url, 'Basil');
     expect(await g.emit('room.join', { id })).toEqual({ ok: false, error: 'ranked-requires-account' });
     expect(s.game.ctx.lobby!.roomOf(g.welcome.you.id)).toBeUndefined();
-    const b = await signedIn(s, 'bob', 'Bobcat');
+    const b = await signedIn(s, 'bob', 'Radish');
     expect((await b.c.emit('room.join', { id })).value).toMatchObject({ ranked: true });
     expect(roomOf(s, a.you.id).members.map((m) => m.playerId)).toEqual([a.you.id, b.you.id]);
   });
@@ -133,7 +133,7 @@ describe('ranked rooms', () => {
     const id = (await create(a.c, { teamSize: 2 })).value!.id;
 
     // Signed out in another tab: the profile still carries the account, the session doesn't.
-    const b = await signedIn(s, 'bob', 'Bobcat');
+    const b = await signedIn(s, 'bob', 'Radish');
     expect((await b.c.emit('room.join', { id })).ok).toBe(true);
     await logout(s, b.jar);
     expect(s.game.ctx.registry.byId(b.you.id)!.accountId).toBe(b.account.id);
@@ -143,7 +143,7 @@ describe('ranked rooms', () => {
     expect((await b.c.emit('room.leave', {})).ok).toBe(true);
 
     // A guest saved to an account: bound to the account, but its socket has no session until it reloads.
-    const g = await connectClient(s.url, 'Tabby');
+    const g = await connectClient(s.url, 'Basil');
     expect((await g.emit('room.join', { id })).ok).toBe(true);
     const bound = g.next<RoomState>('room.state');
     expect(await devSignIn(cookieJar(s.url), 'carol', g.welcome.token)).toBe('/?saved=1');
@@ -169,7 +169,7 @@ describe('ranked rooms', () => {
     const s = await start();
     const a = await signedIn(s, 'alice', 'Mochi');
     const id = (await create(a.c, { teamSize: 2, ranked: true })).value!.id;
-    const b = await signedIn(s, 'bob', 'Bobcat');
+    const b = await signedIn(s, 'bob', 'Radish');
     await logout(s, b.jar);
     // Joining is the player's own account-dependent action: its lapsed session also drops the socket.
     const bDropped = droppedWithin(b.c);
@@ -182,7 +182,7 @@ describe('ranked rooms', () => {
     const s = await start();
     const [a, b, c] = [
       await signedIn(s, 'alice', 'Mochi'),
-      await signedIn(s, 'bob', 'Bobcat'),
+      await signedIn(s, 'bob', 'Radish'),
       await signedIn(s, 'carol', 'Carol'),
     ];
     const id = (await create(a.c, { teamSize: 2, ranked: true })).value!.id;
@@ -209,9 +209,9 @@ describe('ranked rooms', () => {
   it('uneven casual rooms still start, and the snapshot lists only live signed-in members', async () => {
     const s = await start();
     const a = await signedIn(s, 'alice', 'Mochi');
-    const b = await signedIn(s, 'bob', 'Bobcat');
+    const b = await signedIn(s, 'bob', 'Radish');
     const id = (await create(a.c, { teamSize: 2 })).value!.id;
-    const g = await connectClient(s.url, 'Tabby');
+    const g = await connectClient(s.url, 'Basil');
     for (const m of [b.c, g]) {
       expect((await m.emit('room.join', { id })).ok).toBe(true);
       expect((await m.emit('room.update', { ready: true })).ok).toBe(true);
@@ -224,7 +224,7 @@ describe('ranked rooms', () => {
   it('ranked start rechecks that every member is still signed in', async () => {
     const s = await start();
     const a = await signedIn(s, 'alice', 'Mochi');
-    const b = await signedIn(s, 'bob', 'Bobcat');
+    const b = await signedIn(s, 'bob', 'Radish');
     const id = (await create(a.c, { ranked: true })).value!.id;
     expect((await b.c.emit('room.join', { id })).ok).toBe(true);
     expect((await b.c.emit('room.update', { ready: true })).ok).toBe(true);
@@ -247,7 +247,7 @@ describe('ranked rooms', () => {
     rate(1400);
     s.game.ctx.syncAccount(a.account.id);
     const id = (await create(a.c)).value!.id;
-    const g = await connectClient(s.url, 'Tabby');
+    const g = await connectClient(s.url, 'Basil');
     const joined = await g.emit<RoomState>('room.join', { id });
     const [host, guest] = joined.value!.members;
     expect(host).toMatchObject({ playerId: a.you.id, accountId: a.account.id, rank: { tier: 'bloom', unranked: false } });
@@ -278,13 +278,13 @@ describe('ranked rooms', () => {
     expect((await c.c.emit('room.join', { id: ranked })).ok).toBe(true);
 
     // The ranked room is the fullest open room, but a guest gets a fresh casual room.
-    const g = await connectClient(s.url, 'Tabby');
+    const g = await connectClient(s.url, 'Basil');
     const mine = await g.emit<RoomState>('room.quickJoin', {});
     expect(mine.value).toMatchObject({ ranked: false, hostId: g.welcome.you.id });
     expect(mine.value!.id).not.toBe(ranked);
 
     // A signed-in player may land in the ranked room.
-    const b = await signedIn(s, 'bob', 'Bobcat');
+    const b = await signedIn(s, 'bob', 'Radish');
     expect((await b.c.emit<RoomState>('room.quickJoin', {})).value).toMatchObject({ id: ranked, ranked: true });
 
     // Another guest joins the casual one.
