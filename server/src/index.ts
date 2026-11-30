@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createGameServer, publicOrigin, type GameServerOptions } from './app';
 import { providersFromEnv } from './auth/providers';
@@ -19,7 +20,7 @@ import { GAME_NAME } from '@game/shared';
  * - `GAME_DEV_AUTH=1`: the local-only dev sign-in provider. Refused when `NODE_ENV=production`.
  * - `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`: Google sign-in, when both are set. Needs `PUBLIC_URL`.
  */
-export function optionsFromEnv(env: NodeJS.ProcessEnv): Omit<GameServerOptions, 'staticDir'> {
+export function optionsFromEnv(env: NodeJS.ProcessEnv): Omit<GameServerOptions, 'staticDir'> & { dataFile: string } {
   const devAuth = env.GAME_DEV_AUTH === '1';
   if (devAuth && env.NODE_ENV === 'production') {
     throw new Error('GAME_DEV_AUTH=1 is not allowed with NODE_ENV=production: the dev provider signs anyone in as anyone');
@@ -55,16 +56,19 @@ export function optionsFromEnv(env: NodeJS.ProcessEnv): Omit<GameServerOptions, 
   };
 }
 
-/** A one-line notice when the old build's database is still in the data directory (it is never opened). */
-export function legacyDbNotice(dataDir: string, exists: (p: string) => boolean = existsSync): string | null {
-  const old = `${dataDir}/pawtillery.db`;
+/**
+ * A one-line notice when the old build's database is still beside `dataFile`, the database the
+ * server opens (the old one is never opened).
+ */
+export function legacyDbNotice(dataFile: string, exists: (p: string) => boolean = existsSync): string | null {
+  const old = join(dirname(dataFile), 'pawtillery.db');
   return exists(old) ? `Old database ${old} is no longer used (this build starts fresh on game.db) and can be deleted.` : null;
 }
 
 async function main(): Promise<void> {
   const clientDist = fileURLToPath(new URL('../../client/dist', import.meta.url));
   const opts = optionsFromEnv(process.env);
-  const notice = legacyDbNotice(process.env.DATA_DIR ?? './data');
+  const notice = legacyDbNotice(opts.dataFile);
   if (notice) console.log(notice);
   const server = await createGameServer({ ...opts, staticDir: existsSync(clientDist) ? clientDist : undefined });
   if (process.env.GAME_E2E === '1') console.log(`${GAME_NAME} e2e mode: fixed seed, e2e-flat map allowed`);
