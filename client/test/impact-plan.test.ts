@@ -1,7 +1,7 @@
 import { describe, expect, it, test } from 'vitest';
 import { weaponInfo, type ShotEvent, type WeaponId } from '@game/shared';
 import {
-  DIRECT_STOP_MS, HIT_STOP_MS, SLOW_FACTOR, SLOW_LEAD_MS, bendsAfter, drillEntries, findImpacts, planBends, type Impact,
+  DIRECT_STOP_MS, HIT_STOP_MS, SLOW_FACTOR, SLOW_LEAD_MS, bendsAfter, drillEntries, drillTunnels, findImpacts, planBends, type Impact,
 } from '../src/battle/impact-plan';
 import type { Bend } from '../src/battle/time-warp';
 
@@ -111,5 +111,29 @@ describe('drillEntries', () => {
     const events: ShotEvent[] = [a[0]!, b[0]!, a[1]!, b[1]!, a[2]!, boom, crater];
     expect([...drillEntries(events)]).toEqual([a[0], b[0]]);
     expect(drillEntries([boom, crater]).size).toBe(0);
+  });
+});
+
+describe('drillTunnels', () => {
+  const carve = (t: number, x: number, y: number, r = 14): ShotEvent => ({ t, type: 'terrain', change: { kind: 'circle', x, y, r } });
+  const drillBoom = (t: number, x: number, y: number): ShotEvent => ({ t, type: 'explosion', x, y, radius: 40, weapon: 'radish-drill' });
+
+  it('maps each tunnel entry to the drill burst at its tip, run after run', () => {
+    // Run 1 tunnels 100 → 110 and bursts there (its crater carved after); run 2 tunnels through
+    // the same spot later and bursts further on.
+    const a = [carve(300, 100, 400), carve(310, 105, 406), carve(320, 110, 412)];
+    const boomA = drillBoom(320, 112, 414);
+    const craterA = carve(320, 112, 414, 36);
+    const b = [carve(900, 104, 404), carve(910, 120, 420), carve(920, 128, 428)];
+    const boomB = drillBoom(920, 130, 430);
+    const events = [...a, boomA, craterA, ...b, boomB];
+    expect(drillTunnels(events)).toEqual([{ entry: a[0], burst: boomA }, { entry: b[0], burst: boomB }]);
+    expect([...drillEntries(events)]).toEqual([a[0], b[0]]);
+  });
+
+  it('a non-drill explosion ends no tunnel', () => {
+    const a = [carve(300, 100, 400), carve(310, 105, 406)];
+    const boom: ShotEvent = { t: 320, type: 'explosion', x: 106, y: 407, radius: 70, weapon: 'groundbreaker' };
+    expect(drillTunnels([...a, boom])).toEqual([{ entry: a[0], burst: null }]);
   });
 });

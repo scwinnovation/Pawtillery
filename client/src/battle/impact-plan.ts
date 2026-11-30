@@ -1,4 +1,4 @@
-import { weaponInfo, type ShotEvent, type ShotSlot, type VehicleId, type WeaponId } from '@game/shared';
+import { WEAPONS, weaponInfo, type ShotEvent, type ShotSlot, type VehicleId, type WeaponId } from '@game/shared';
 import type { Bend } from './time-warp';
 
 /**
@@ -91,25 +91,59 @@ export function bendsAfter(bends: readonly Bend[], elapsedMs: number): Bend[] {
   return out;
 }
 
-/** A drill carve this close to an earlier one continues that tunnel (they are 8 units apart). */
+/** A drill carve this close to its tunnel's last one continues it (they are 8 units apart). */
 const TUNNEL_GAP = 24;
 
+type TerrainEvent = Extract<ShotEvent, { type: 'terrain' }>;
+type ExplosionEvent = Extract<ShotEvent, { type: 'explosion' }>;
+
+/** A drill's tunnel: its first carve (where it bites in) and the drill's burst at its tip (null: none seen). */
+export interface DrillTunnel { entry: TerrainEvent; burst: ExplosionEvent | null }
+
 /**
- * Where each drill bites into the ground: the first carve of every tunnel. A drill carves a circle
- * every few units as it tunnels; a carve that is not an explosion's crater, with no earlier such
- * carve within TUNNEL_GAP, starts a tunnel. The events themselves, for the scene to dust.
+ * The shot's drill tunnels, in order. A drill carves a circle every few units as it tunnels, then
+ * bursts at its tip. A carve that is not an explosion's crater continues the open tunnel whose last
+ * carve is within TUNNEL_GAP, or else starts a new one; a drill weapon's explosion ends the open
+ * tunnel whose last carve is nearest it (within TUNNEL_GAP), so a later run never joins it.
  */
-export function drillEntries(events: readonly ShotEvent[]): Set<ShotEvent> {
+export function drillTunnels(events: readonly ShotEvent[]): DrillTunnel[] {
   const craters = new Set<string>();
   for (const e of events) if (e.type === 'explosion') craters.add(`${e.x},${e.y}`);
-  const carves: { x: number; y: number }[] = [];
-  const out = new Set<ShotEvent>();
+  const tunnels: { entry: TerrainEvent; burst: ExplosionEvent | null; x: number; y: number }[] = [];
+  const nearestOpen = (x: number, y: number) => {
+    let best: (typeof tunnels)[number] | null = null;
+    let bestD = TUNNEL_GAP;
+    for (const t of tunnels) {
+      const d = Math.hypot(t.x - x, t.y - y);
+      if (!t.burst && d < bestD) {
+        best = t;
+        bestD = d;
+      }
+    }
+    return best;
+  };
   for (const e of events) {
+    if (e.type === 'explosion') {
+      if (WEAPONS[e.weapon].behavior.kind !== 'drill') continue;
+      const t = nearestOpen(e.x, e.y);
+      if (t) t.burst = e;
+      continue;
+    }
     if (e.type !== 'terrain' || e.change.kind !== 'circle') continue;
     const { x, y } = e.change;
     if (craters.has(`${x},${y}`)) continue;
-    if (!carves.some((c) => Math.hypot(c.x - x, c.y - y) < TUNNEL_GAP)) out.add(e);
-    carves.push({ x, y });
+    const t = nearestOpen(x, y);
+    if (t) {
+      t.x = x;
+      t.y = y;
+    } else {
+      tunnels.push({ entry: e, burst: null, x, y });
+    }
   }
-  return out;
+  return tunnels.map(({ entry, burst }) => ({ entry, burst }));
+}
+
+/** Where each drill bites into the ground: every tunnel's first carve. The events themselves, for the scene to dust. */
+export function drillEntries(events: readonly ShotEvent[]): Set<ShotEvent> {
+  return new Set(drillTunnels(events).map((t) => t.entry));
 }

@@ -705,17 +705,27 @@ describe('family recipes: root', () => {
     for (const s of puffs) expect(s.y).toBe(420 - 4);
   });
 
-  it("a drill's geyser comes from the ground as it stood at shot start, its tunnel since dug", () => {
+  it("a drill's geyser comes from the ground as it stood just before its tunnel, since dug", () => {
     // Ground from 420 down; by the burst the drill's tunnel has opened the ground round its tip.
     let tunnel = false;
     const solid = (_x: number, y: number): boolean => y >= 420 && !(tunnel && y > 440);
     const fx = new BattleFx({ motion: () => MOTION.full, phone: () => false, terrainColors: ['#b88a5a'], rand: () => 0, solid });
     run(fx, 0, 0);
     const burst = hit('radish-drill', { t: 500, y: 460 });
-    FAMILY_FX['root-drill'].onShotStart!(fx, [burst], 0, []);
+    // The drill bites in at 300 and bursts at its tip (500, 460).
+    const events: ShotEvent[] = [
+      { t: 300, type: 'terrain', change: { kind: 'circle', x: 500, y: 430, r: 14 } },
+      { t: 400, type: 'terrain', change: { kind: 'circle', x: 500, y: 438, r: 14 } },
+      { t: 500, type: 'terrain', change: { kind: 'circle', x: 500, y: 446, r: 14 } },
+      { t: 500, type: 'explosion', x: 500, y: 460, radius: burst.radius, weapon: 'radish-drill' },
+    ];
+    FAMILY_FX['root-drill'].onShotStart!(fx, [burst], 0, events);
+    run(fx, 10, 290);
+    // Its first carve plays at 300 (after the frame's update): the tunnel opens.
+    fx.update(300, 10, ground);
     tunnel = true;
     expect(fx.solidTop(500, 460)).toBeNull();
-    run(fx, 10, 500);
+    run(fx, 310, 500);
     const spawn = vi.spyOn(fx.particles, 'spawn');
     fx.impact(burst, 500);
     const soil = new Set<string>(SOIL);

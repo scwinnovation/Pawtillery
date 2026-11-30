@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
-  Match, SS_INTRO_MS, SS_MAX, type UnitState, type MatchConfig, type MatchResult, type MatchShotMessage, type MatchSnapshot, type PlayerProfile, type RankBadge, type RoomState,
+  Match, SS_INTRO_MS, SS_MAX, simulateShot, type UnitState, type MatchConfig, type MatchResult, type MatchShotMessage, type MatchSnapshot, type PlayerProfile, type RankBadge, type RoomState,
   type ShotEvent, type TurnEnd,
 } from '@game/shared';
 import { art } from '../src/art';
@@ -1156,6 +1156,63 @@ describe('BattleScene', () => {
         for (const sp of geyser) expect(sp.y).toBe(surface);
       }
       expect(found).not.toBeNull();
+    });
+
+    test("a two-run root shot's second geyser starts at the surface shown at that moment", () => {
+      const drillers: MatchConfig = { ...config, players: config.players.map((p) => ({ ...p, vehicle: 'root-drill' as const })) };
+      type Boom = Extract<ShotEvent, { type: 'explosion' }>;
+      const soil = new Set<string>(SOIL);
+      for (const [slot, weapon] of [['ss', 'groundbreaker'], ['s1', 'radish-drill']] as const) {
+        let checked = false;
+        for (let power = 10; power <= 100 && !checked; power += 1) {
+          const trial = setup(undefined, 'p1', { config: drillers });
+          const snap = trial.match.snapshot();
+          const turn = snap.turn!;
+          const pre = new MatchMirror(snap);
+          // A sudden-death shot: two runs, as the server simulates it from the scene's own start.
+          const out = simulateShot(
+            { terrain: pre.terrain.clone(), units: structuredClone(pre.units), wind: turn.wind, suddenDeath: true },
+            {
+              shooterId: turn.unitId, slot, angle: pre.unit(turn.unitId)!.angle, power,
+              mods: { double: false, teleport: false, powerSpice: false },
+            },
+          );
+          const booms = out.events.filter((e): e is Boom => e.type === 'explosion' && e.weapon === weapon);
+          if (booms.length !== 2) continue;
+          const second = booms[1]!;
+          // The terrain as shown just before the second run's geyser is decided: before its
+          // explosion (Groundbreaker), or before its drill's first tunnel carve.
+          const until = weapon === 'groundbreaker'
+            ? out.events.indexOf(second)
+            : out.events.findIndex((e, i) => i > out.events.indexOf(booms[0]!) && e.type === 'terrain' && e.change.kind === 'circle'
+              && !booms.some((b) => e.change.kind === 'circle' && b.x === e.change.x && b.y === e.change.y));
+          const shown = pre.terrain.clone();
+          for (const e of out.events.slice(0, until)) if (e.type === 'terrain') shown.apply(e.change);
+          let surface: number | null = null;
+          if (shown.isSolid(second.x, second.y)) {
+            surface = Math.floor(second.y);
+            while (shown.isSolid(second.x, surface - 1)) surface--;
+          }
+          // Only a case the first run changed: the pre-shot ground would say otherwise.
+          let preTop: number | null = null;
+          if (pre.terrain.isSolid(second.x, second.y)) {
+            preTop = Math.floor(second.y);
+            while (pre.terrain.isSolid(second.x, preTop - 1)) preTop--;
+          }
+          if (preTop === surface) continue;
+          const { msg } = trial.fire(power);
+          const t0 = performance.now();
+          trial.scene.tick(t0);
+          trial.scene.onShot({ ...msg, slot, events: out.events, durationMs: out.durationMs });
+          const spawn = vi.spyOn(inner(trial.scene).fx.particles, 'spawn');
+          run(trial.scene, t0, 10, out.durationMs + 600);
+          const geyser = spawn.mock.calls.map(([sp]) => sp).filter((sp) => sp.kind === 'chunk' && soil.has(sp.color) && sp.vy < -300);
+          expect(geyser, `${weapon} power ${power}`).toHaveLength(32);
+          for (const sp of geyser.slice(16)) expect(sp.y, `${weapon} power ${power}`).toBe(surface ?? second.y);
+          checked = true;
+        }
+        expect(checked, weapon).toBe(true);
+      }
     });
 
     test("the effects' ground is the terrain as shown: a crater only once its explosion plays", () => {

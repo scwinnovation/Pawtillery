@@ -7,7 +7,7 @@
  * even when they come due late. Its dust: soil.
  */
 import type { BattleFx } from '../../../battle/fx';
-import type { Impact } from '../../../battle/impact-plan';
+import { drillTunnels, type Impact } from '../../../battle/impact-plan';
 import type { DustLook, FamilyFx } from './base';
 import { DEFAULT_FAMILY, spawnDust } from './base';
 
@@ -34,10 +34,14 @@ const EDGE_DROP = 10;
 export const ROOT_DUST: DustLook = { puff: DUST, kind: 'chunk', bits: SOIL };
 
 /**
- * Where each of the shot's impacts erupts from, decided at shot start: by the burst, a drill has
- * dug its tunnel up to its tip, so the ground it is buried in is read as it stood before the shot.
+ * Where each drill burst erupts from. By the burst a drill has dug its tunnel up to its tip, so the
+ * ground it is buried in is read just before its tunnel's first carve (each run its own moment,
+ * so an earlier run's crater is already counted). Every other root explosion reads the ground as
+ * shown when it lands.
  */
 const origins = new WeakMap<Impact, number>();
+/** The origin is read this long before the tunnel's first carve plays, so never after it. */
+const ENTRY_LEAD_MS = 1;
 
 /** The lips found by `edges`: x, y and the side the ground falls away to (reused, no allocation per call). */
 const lips = [
@@ -85,11 +89,16 @@ export const ROOT_FX: FamilyFx = {
       fx.later(now + AFTERSHOCK_MS[i]!, () => aftershock(fx, x, y, r, i === 0), true);
     }
   },
-  onShotStart(fx, impacts) {
-    for (const imp of impacts) {
-      if (imp.vehicle !== 'root-drill' || imp.kind !== 'explosion') continue;
-      const top = fx.solidTop(imp.x, imp.y);
-      if (top !== null) origins.set(imp, top);
+  onShotStart(fx, impacts, start, events) {
+    for (const { entry, burst } of drillTunnels(events)) {
+      if (!burst) continue;
+      const imp = impacts.find((i) => i.t === burst.t && i.x === burst.x && i.y === burst.y);
+      if (!imp) continue;
+      // A follow-on: even come due late it runs before the frame's events carve the tunnel.
+      fx.later(start + entry.t - ENTRY_LEAD_MS, () => {
+        const top = fx.solidTop(imp.x, imp.y);
+        if (top !== null) origins.set(imp, top);
+      }, true);
     }
   },
   dust(fx, x, y) {
