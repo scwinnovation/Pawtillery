@@ -315,12 +315,12 @@ export class BattleScene implements DragFeedback {
   private readonly react: HitReaction = { squashX: 1, squashY: 1, knock: 0 };
   private readonly squash: [number, number] = [1, 1];
   private readonly view = { left: 0, top: 0, right: 0, bottom: 0 };
-  /** The surface at x below height y, for debris bounces. */
   /**
    * The terrain as shown at this moment of playback, carved event by event with the terrain layer
    * (the mirror's is already the shot's end state). The effects read the ground from it.
    */
   private readonly shown: Terrain;
+  /** The surface at x below height y, for debris bounces (on the terrain as shown). */
   private readonly groundY = (x: number, y: number): number | null => this.shown.surfaceBelow(x, y);
   private readonly bgCam: Cam = { x: 0, y: 0, zoom: 1 };
   private readonly target = { x: 0, y: 0 };

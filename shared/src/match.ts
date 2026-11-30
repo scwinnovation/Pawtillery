@@ -77,9 +77,9 @@ export interface TurnEnd {
   result: MatchResult | null;
 }
 
-/** Turn-end animation time after a unit walks into the void. */
 /** Every ss shot is delayed this long, so each client can play the cut-in in the gap. */
 export const SS_INTRO_MS = 500;
+/** Turn-end animation time after a unit walks into the void. */
 const WALK_DEATH_MS = 800;
 const HERB_HEAL = 300;
 const TEAM_HEAL = 150;

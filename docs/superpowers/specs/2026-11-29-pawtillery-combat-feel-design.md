@@ -179,7 +179,7 @@ The families follow the kitchen-and-garden re-theme (`docs/superpowers/specs/202
 The shot can only be read after the release, so **charging is local** (my own unit) and **release is for everyone**.
 
 **Charge** (own unit, from the existing charge state):
-- The barrel vibrates at 1.5 rig units × power, at 30 Hz.
+- The barrel vibrates at 1.5 rig units × power, at 27 Hz (not 30: 30 Hz is half a cycle per 60 fps frame, so at some phases the barrel barely moves).
 - A muzzle glow grows to 10 units.
 - The cat shows a focus face, with ears tilted back.
 - A rising whine plays, quiet.
