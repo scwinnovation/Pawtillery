@@ -3,9 +3,18 @@ import { setSpriteFactory } from '../src/art/fx/sprites';
 import { MAX_PARTICLES } from '../src/art/fx/particles';
 import { BattleFx, numberStyle } from '../src/battle/fx';
 import type { Impact } from '../src/battle/impact-plan';
+import { hitZone, type Box } from '../src/battle/letter-layout';
+import { drawLettering, LETTER_PEAK, letterHalfH, letterHalfW } from '../src/art/fx/lettering';
+import { UNIT_VISUAL_TOP } from '../src/art/vehicles';
 import { MOTION, type MotionLevel } from '../src/battle/motion';
 import { OUTLINE } from '../src/art/palette';
 import { mockContext } from './mock-canvas';
+
+// The word as drawn, watched: where the lettering lands is what the no-go tests check.
+vi.mock('../src/art/fx/lettering', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/art/fx/lettering')>();
+  return { ...actual, drawLettering: vi.fn(actual.drawLettering) };
+});
 
 function fakeCanvas(w: number, h: number): HTMLCanvasElement {
   return { width: w, height: h, getContext: () => mockContext().ctx } as unknown as HTMLCanvasElement;
@@ -52,9 +61,9 @@ describe('BattleFx', () => {
 
   it('second lettering replaces the first', () => {
     const fx = make();
-    fx.impact(imp({ direct: true }), 0);
+    fx.impact(imp({ direct: true, headline: true }), 0);
     fx.update(50, 50, () => null);
-    fx.impact(imp({ direct: true, weapon: 'bouncy-pea', vehicle: 'pod-launcher', x: 900 }), 50);
+    fx.impact(imp({ direct: true, headline: true, run: 1, weapon: 'bouncy-pea', vehicle: 'pod-launcher', x: 900 }), 50);
     expect(fx.lettering).toBe('BOING!');
   });
 
@@ -123,11 +132,132 @@ describe('BattleFx', () => {
   });
 
   it('number sizes', () => {
-    expect(numberStyle(120, 'damage')).toEqual({ px: 38, tag: null, color: '#ff5a64' });
-    expect(numberStyle(299, 'direct')).toEqual({ px: 38, tag: null, color: '#ffcf3a' });
-    expect(numberStyle(300, 'direct')).toEqual({ px: 48, tag: 'DIRECT!', color: '#ffcf3a' });
+    expect(numberStyle(120, 'damage')).toEqual({ px: 38, tag: null, tagPx: 18, color: '#ff5a64' });
+    expect(numberStyle(299, 'direct')).toEqual({ px: 38, tag: null, tagPx: 18, color: '#ffcf3a' });
+    expect(numberStyle(300, 'direct')).toEqual({ px: 48, tag: 'DIRECT!', tagPx: 18, color: '#ffcf3a' });
     expect(numberStyle(300, 'damage').px).toBe(38);
-    expect(numberStyle(50, 'heal')).toEqual({ px: 38, tag: null, color: '#6ee36e' });
+    expect(numberStyle(50, 'heal')).toEqual({ px: 38, tag: null, tagPx: 18, color: '#6ee36e' });
+  });
+
+  it('phone sizes', () => {
+    expect(numberStyle(320, 'direct', true).px).toBe(38);
+    expect(numberStyle(320, 'direct', true).tag).toBe('DIRECT!');
+    expect(numberStyle(320, 'direct', true).tagPx).toBe(14);
+    expect(numberStyle(100, 'damage', true).px).toBe(30);
+    expect(numberStyle(100, 'heal', true).px).toBe(30);
+    expect(numberStyle(320, 'direct', false).px).toBe(48);
+    // The word: 28 px on a phone, 46 on a desktop.
+    for (const [phone, px] of [[true, 28], [false, 46]] as const) {
+      const fx = make('full', phone);
+      fx.impact(ss(), 0);
+      vi.mocked(drawLettering).mockClear();
+      fx.drawScreen(mockContext().ctx, phone ? 390 : 1280, phone ? 844 : 800, { x: 500, y: 400, zoom: 1 }, 0);
+      expect(vi.mocked(drawLettering).mock.calls.at(-1)![5]).toBe(px);
+    }
+  });
+
+  it('one word per run', () => {
+    const fx = make();
+    // Run 0: two direct hits (the first is the headline), then run 1's direct headline.
+    fx.impact(imp({ direct: true, headline: true }), 0);
+    expect(fx.lettering).toBe('THWOMP!');
+    fx.update(100, 100, () => null);
+    fx.impact(imp({ direct: true, weapon: 'bouncy-pea', vehicle: 'pod-launcher', index: 1, x: 900 }), 100);
+    expect(fx.lettering).toBe('THWOMP!'); // not set again: still the run's first word
+    fx.update(200, 100, () => null);
+    fx.impact(imp({ direct: true, headline: true, run: 1, weapon: 'bouncy-pea', vehicle: 'pod-launcher', index: 2 }), 200);
+    expect(fx.lettering).toBe('BOING!');
+    // The second impact did not restart the first word: it ends LETTER_MS after it began.
+    const once = make();
+    once.impact(imp({ direct: true, headline: true }), 0);
+    once.update(400, 400, () => null);
+    once.impact(ss({ headline: false, x: 700 }), 400);
+    once.update(700, 300, () => null);
+    expect(once.lettering).toBeNull();
+  });
+
+  it('a silent headline sets no word', () => {
+    const fx = make();
+    fx.impact(ss({ direct: true }), 0, true);
+    expect(fx.lettering).toBeNull();
+    // Nor does the run's next qualifying impact take the word over.
+    fx.update(50, 50, () => null);
+    fx.impact(ss({ headline: false, x: 700 }), 50);
+    expect(fx.lettering).toBeNull();
+  });
+
+  const overlaps = (a: Box, b: Box): boolean => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+
+  /** The screen y each number is drawn at (its translate), in the order drawn. */
+  const numberYs = (fx: BattleFx, w: number, h: number, cam: { x: number; y: number; zoom: number }): number[] => {
+    const m = mockContext();
+    fx.drawScreen(m.ctx, w, h, cam, 0);
+    const ys: number[] = [];
+    let y = NaN;
+    for (const l of m.log) {
+      if (l.name === 'translate') y = l.args[1] as number;
+      else if (l.name === 'fillText' && /^[-+]\d+$/.test(String(l.args[0]))) ys.push(y);
+    }
+    return ys;
+  };
+
+  it('a number never starts inside the hit zone', () => {
+    const W = 390;
+    const H = 844;
+    for (const zoom of [0.35, 0.54, 1, 1.5]) {
+      const cam = { x: 500, y: 400, zoom };
+      for (const [amount, kind] of [[100, 'damage'], [320, 'direct']] as const) {
+        // Anchored where the scene puts it (the unit's top), and at the feet (a zone that must push it up).
+        for (const anchorY of [400 + UNIT_VISUAL_TOP, 400]) {
+          const fx = make('full', true);
+          fx.markHit(500, 400);
+          fx.number(500, anchorY, amount, kind, 0);
+          const [ny] = numberYs(fx, W, H, cam);
+          const px = numberStyle(amount, kind, true).px;
+          expect(ny! + px * 0.65).toBeLessThanOrEqual(hitZone(500, 400, cam, W, H).y0);
+        }
+      }
+    }
+    // A number with no hit of its own (a heal) keeps its anchor: 40 px above it at the start.
+    const heal = make('full', true);
+    heal.number(500, 400, 50, 'heal', 0);
+    expect(numberYs(heal, W, H, { x: 500, y: 400, zoom: 1 })[0]).toBeCloseTo(H / 2 - 40, 9);
+  });
+
+  it('the drawn word never overlaps the hit zone on a phone', () => {
+    const W = 390;
+    const H = 844;
+    const zoom = 0.54;
+    // The hit unit's feet on screen: mid-view, at the top edge, at the left and right edges, at a top corner.
+    const spots: [number, number][] = [[195, 500], [195, 120], [195, 80], [20, 500], [370, 500], [30, 90], [360, 90]];
+    for (const [sx, sy] of spots) {
+      for (const twoUnits of [false, true]) {
+        const cam = { x: 1000, y: 600, zoom };
+        const feetX = cam.x + (sx - W / 2) / zoom;
+        const feetY = cam.y + (sy - H / 2) / zoom;
+        const fx = make('full', true);
+        fx.impact(imp({ direct: true, headline: true, x: feetX + 10, y: feetY - 20 }), 0);
+        const feet: [number, number][] = [[feetX, feetY]];
+        if (twoUnits) feet.push([feetX + (sx < W / 2 ? 90 : -90), feetY + 30]);
+        for (const [x, y] of feet) {
+          fx.markHit(x, y);
+          fx.number(x, y + UNIT_VISUAL_TOP, 320, 'direct', 0);
+        }
+        fx.update(100, 100, () => null);
+        vi.mocked(drawLettering).mockClear();
+        fx.drawScreen(mockContext().ctx, W, H, cam, 0);
+        const [, text, lx, ly, , px] = vi.mocked(drawLettering).mock.calls.at(-1)!;
+        expect(px).toBe(28);
+        const hw = letterHalfW(text, px) * LETTER_PEAK;
+        const hh = letterHalfH(px) * LETTER_PEAK;
+        const word = { x0: lx - hw, y0: ly - hh, x1: lx + hw, y1: ly + hh };
+        for (const [x, y] of feet) expect(overlaps(word, hitZone(x, y, cam, W, H)), `feet on screen at ${sx},${sy}`).toBe(false);
+        expect(word.x0).toBeGreaterThanOrEqual(8);
+        expect(word.x1).toBeLessThanOrEqual(W - 8);
+        expect(word.y0).toBeGreaterThanOrEqual(8);
+        expect(word.y1).toBeLessThanOrEqual(H - 8);
+      }
+    }
   });
 
   it('clearTransient drops the screen flash and the lettering; world particles may finish', () => {

@@ -749,6 +749,7 @@ export class BattleScene implements DragFeedback {
         if (!u) break;
         u.hp = e.hpAfter;
         u.hurtUntil = now + HURT_MS;
+        this.fx.markHit(u.x, u.y);
         this.fx.number(u.x, u.y + UNIT_VISUAL_TOP, e.amount, e.direct ? 'direct' : 'damage', now);
         if (e.direct) this.directHit(u, e.t);
         break;
@@ -1246,7 +1247,7 @@ export class BattleScene implements DragFeedback {
     const right = (view.right = left + w / z);
     const bottom = (view.bottom = top + hgt / z);
 
-this.fx.drawUnderlay(g, view);
+    this.fx.drawUnderlay(g, view);
 
     const pose = this.pose;
     const react = this.react;

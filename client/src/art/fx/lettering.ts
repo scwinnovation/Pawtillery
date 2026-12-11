@@ -1,6 +1,6 @@
 /**
- * Comic lettering: a word on an inked starburst, shown on SS impacts and direct hits. Screen
- * space (CSS px). It pops in 0.4 → 1.25 → 1.0 over LETTER_IN_MS, holds, then fades out.
+ * Comic lettering: a word on an inked starburst, shown once per run, on its first SS impact or
+ * direct hit. Screen space (CSS px). It pops in 0.4 → 1.25 → 1.0 over LETTER_IN_MS, holds, then fades out.
  * The words are the game's own, one list per vehicle family.
  */
 import type { VehicleId } from '@game/shared';

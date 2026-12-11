@@ -32,6 +32,7 @@ import { CAM_KICK_PX, MUZZLE_MS, camKickAt, drawMuzzleFlash } from '../art/fx/mu
 import { Particles } from '../art/fx/particles';
 import type { Camera } from './camera';
 import type { Impact } from './impact-plan';
+import { HIT_TOP, hitZone, placeLetter, type Box } from './letter-layout';
 import type { MotionLook } from './motion';
 import { DIRECT_TRAUMA, TRAUMA, Trauma } from './shake';
 
@@ -41,14 +42,21 @@ const FONT = 'ui-rounded, "Nunito", "Segoe UI Rounded", system-ui, sans-serif';
 const NUMBER_MS = 1000;
 const NUMBER_POP_MS = 180;
 const NUMBER_PX = 38;
+const PHONE_NUMBER_PX = 30;
 const BIG_NUMBER_PX = 48;
+const PHONE_BIG_NUMBER_PX = 38;
 /** A direct hit at least this big gets the big number and its tag. */
 const BIG_DIRECT = 300;
 const TAG_PX = 18;
+const PHONE_TAG_PX = 14;
 const LETTER_PX = 46;
-const PHONE_LETTER_PX = 34;
-/** Gap between the lettering and a damage number, and to the view's edge (px). */
+const PHONE_LETTER_PX = 28;
+/** Gap between the lettering and what it keeps off (a hit unit, the blast core, a number), and to the view's edge (px). */
 const LETTER_GAP = 8;
+/** The blast core the lettering keeps off: this × the blast radius about the impact. */
+const CORE_R = 0.6;
+/** Hit units remembered for the live word's placement. */
+const MAX_HITS = 8;
 const EMBER_COLOR = '#ff7a2e';
 const EMBER_HZ = 6;
 const EMBER_MS = 1500;
@@ -92,10 +100,16 @@ export type NumberKind = 'damage' | 'direct' | 'heal';
 
 const NUMBER_COLOR: Record<NumberKind, string> = { damage: '#ff5a64', direct: '#ffcf3a', heal: '#6ee36e' };
 
-/** How a damage or heal number looks: 38 px; a direct hit of 300+ is 48 px with a "DIRECT!" tag. */
-export function numberStyle(amount: number, kind: NumberKind): { px: number; tag: string | null; color: string } {
+/**
+ * How a damage or heal number looks: 38 px (30 on a phone); a direct hit of 300+ is 48 px (38) with
+ * a "DIRECT!" tag of `tagPx` 18 px (14).
+ */
+export function numberStyle(
+  amount: number, kind: NumberKind, phone = false,
+): { px: number; tag: string | null; tagPx: number; color: string } {
   const big = kind === 'direct' && amount >= BIG_DIRECT;
-  return { px: big ? BIG_NUMBER_PX : NUMBER_PX, tag: big ? 'DIRECT!' : null, color: NUMBER_COLOR[kind] };
+  const px = big ? (phone ? PHONE_BIG_NUMBER_PX : BIG_NUMBER_PX) : (phone ? PHONE_NUMBER_PX : NUMBER_PX);
+  return { px, tag: big ? 'DIRECT!' : null, tagPx: phone ? PHONE_TAG_PX : TAG_PX, color: NUMBER_COLOR[kind] };
 }
 
 /** The numbers' pop: 0.4 → 1.25 → 1.0 over 180 ms (the peak at two thirds). */
@@ -162,8 +176,10 @@ interface DecalFx {
   live: boolean; kind: DecalKind; x: number; y: number; r: number; halfW: number; start: number; until: number; cut: number;
 }
 interface Timer { live: boolean; at: number; seq: number; followOn: boolean; fn: (now: number) => void }
+/** A rising number; `feetY` is its hit unit's feet (world), for keeping it off the unit (NaN: none). */
 interface NumberFx {
-  live: boolean; x: number; y: number; text: string; color: string; px: number; font: string; tag: string | null; start: number;
+  live: boolean; x: number; y: number; text: string; color: string; px: number; font: string; tag: string | null;
+  tagFont: string; feetY: number; start: number;
 }
 
 export interface BattleFxOptions {
@@ -212,7 +228,18 @@ export class BattleFx {
   private kickX = 0;
   private kickY = 0;
   private readonly numbers: NumberFx[] = [];
-  private readonly letter = { live: false, text: '', x: 0, y: 0, start: 0 };
+  /** The live word, and its impact: the point and blast radius (world units) whose core it keeps off. */
+  private readonly letter = { live: false, text: '', x: 0, y: 0, r: 0, start: 0 };
+  /** The units hit since the live word's headline (feet, world units), for its placement. */
+  private readonly hits: { x: number; y: number }[] = [];
+  private hitCount = 0;
+  /** The last unit hit (feet), matched by the number that follows it. */
+  private lastHitX = Number.NaN;
+  private lastHitY = Number.NaN;
+  /** The lettering's placement scratch: no-go boxes (pooled), the list handed to the layout, the result. */
+  private readonly boxes: Box[] = [];
+  private readonly avoid: Box[] = [];
+  private readonly placed = { x: 0, y: 0 };
   /** The sky dim (world clock): from `from` until `until`, then fading out. */
   private readonly dim = { amount: 0, from: 0, until: -Infinity };
 
@@ -252,14 +279,16 @@ export class BattleFx {
       this.flashAt = this.real;
       this.flashColor = family.blast.fire[0];
     }
-    if (imp.slot === 'ss' || imp.direct) {
+    if (imp.headline) {
       const words = WORDS[imp.vehicle];
       const l = this.letter;
       l.live = true;
       l.text = words[Math.floor(this.rand() * words.length)] ?? words[0]!;
       l.x = imp.x;
-      l.y = imp.y - imp.radius;
+      l.y = imp.y;
+      l.r = imp.radius;
       l.start = this.real;
+      this.hitCount = 0;
     }
     this.trauma.add(TRAUMA[imp.slot] + (imp.direct ? DIRECT_TRAUMA : 0));
     family.onImpact(this, imp, now);
@@ -477,11 +506,30 @@ export class BattleFx {
     out.y += this.kickY * k;
   }
 
-  /** A damage or heal number rising from (x, y), the top of the unit (world units). */
+  /**
+   * A unit standing at (feetX, feetY) (world units) took damage: the live word keeps off it, and so
+   * does the number that follows for it (at the same x). Kept until the next headline starts.
+   */
+  markHit(feetX: number, feetY: number): void {
+    this.lastHitX = feetX;
+    this.lastHitY = feetY;
+    if (this.hitCount >= MAX_HITS) return;
+    let h = this.hits[this.hitCount];
+    if (!h) this.hits.push((h = { x: 0, y: 0 }));
+    h.x = feetX;
+    h.y = feetY;
+    this.hitCount++;
+  }
+
+  /**
+   * A damage or heal number rising from (x, y), the top of the unit (world units). After `markHit`
+   * for a unit at the same x, it starts no lower than just above that unit.
+   */
   number(x: number, y: number, amount: number, kind: NumberKind, _now: number): void {
-    const style = numberStyle(amount, kind);
+    const phone = this.phone();
+    const style = numberStyle(amount, kind, phone);
     const n = acquire(this.numbers, MAX_NUMBERS, () => ({
-      live: false, x: 0, y: 0, text: '', color: '', px: 0, font: '', tag: null as string | null, start: 0,
+      live: false, x: 0, y: 0, text: '', color: '', px: 0, font: '', tag: null as string | null, tagFont: '', feetY: Number.NaN, start: 0,
     }));
     n.live = true;
     n.x = x;
@@ -491,6 +539,8 @@ export class BattleFx {
     n.px = style.px;
     n.font = `900 ${style.px}px ${FONT}`;
     n.tag = style.tag;
+    n.tagFont = phone ? PHONE_TAG_FONT : TAG_FONT;
+    n.feetY = x === this.lastHitX ? this.lastHitY : Number.NaN;
     n.start = this.real;
   }
 
@@ -519,7 +569,7 @@ export class BattleFx {
 
   /**
    * World pass: decals, blasts, pulses, vine threads, targeting lines and beams (from the view's
-   * top), particles, muzzle flashes, Culled to `view`.
+   * top), particles and muzzle flashes, each culled to `view`.
    */
   drawWorld(ctx: Ctx, view: { left: number; top: number; right: number; bottom: number }, allowAdditive: boolean): void {
     const now = this.world;
@@ -579,7 +629,7 @@ export class BattleFx {
   }
 
   /**
-   * Screen pass (CSS px, `cam` as rendered): damage numbers, the lettering above them, the screen
+   * Screen pass (CSS px, `cam` as rendered): damage numbers, the lettering off the hit units, the screen
    * flash. These run on the real clock kept by `update`, so `_now` (the world clock) is not read.
    * (The sky dim is drawn earlier, by `drawSkyDim`.)
    */
@@ -606,7 +656,7 @@ export class BattleFx {
       ctx.fillStyle = n.color;
       ctx.fillText(n.text, 0, 0);
       if (n.tag) {
-        ctx.font = TAG_FONT;
+        ctx.font = n.tagFont;
         ctx.lineWidth = 4;
         ctx.strokeText(n.tag, 0, -n.px * 0.75);
         ctx.fillStyle = '#ffffff';
@@ -630,6 +680,8 @@ export class BattleFx {
     for (const c of this.columns) if (c.kind === 'aim') c.live = false;
     this.kickAt = -Infinity;
     this.letter.live = false;
+    this.hitCount = 0;
+    this.lastHitX = Number.NaN;
     this.cancelTimers();
     for (const l of this.links) l.live = false;
     for (const d of this.decals) d.live = false;
@@ -717,40 +769,63 @@ export class BattleFx {
     });
   }
 
-  /** The lettering, above any damage number near it (never over one) and inside the view. */
+  /**
+   * The lettering, off every unit hit since its headline, its blast core and the live damage
+   * numbers: above them, else beside, else below (`placeLetter`), inside the view.
+   */
   private drawLetter(ctx: Ctx, w: number, h: number, cam: Camera): void {
     const l = this.letter;
     if (!l.live) return;
     const px = this.phone() ? PHONE_LETTER_PX : LETTER_PX;
     const hw = letterHalfW(l.text, px) * LETTER_PEAK;
     const hh = letterHalfH(px) * LETTER_PEAK;
+    const avoid = this.avoid;
+    avoid.length = 0;
+    for (let i = 0; i < this.hitCount; i++) avoid.push(hitZone(this.hits[i]!.x, this.hits[i]!.y, cam, w, h, this.box(avoid.length)));
     const sx = (l.x - cam.x) * cam.zoom + w / 2;
-    const lx = hw * 2 + LETTER_GAP * 2 > w ? w / 2 : Math.min(w - LETTER_GAP - hw, Math.max(LETTER_GAP + hw, sx));
-    let ly = (l.y - cam.y) * cam.zoom + h / 2 - hh;
-    let below = -Infinity;
+    const sy = (l.y - cam.y) * cam.zoom + h / 2;
+    const core = l.r * CORE_R * cam.zoom;
+    avoid.push(setBox(this.box(avoid.length), sx - core, sy - core, sx + core, sy + core));
     for (const n of this.numbers) {
       if (!n.live) continue;
       const nx = (n.x - cam.x) * cam.zoom + w / 2;
       const nhw = (n.text.length * n.px * 0.66) / 2 * 1.25;
-      if (Math.abs(nx - lx) > hw + nhw) continue;
       const ny = numberY(n, this.real - n.start, cam, h);
       const top = ny - n.px * 0.65 * 1.25 - (n.tag ? n.px * 0.75 : 0);
-      ly = Math.min(ly, top - LETTER_GAP - hh);
-      below = Math.max(below, ny + n.px * 0.65 * 1.25);
+      avoid.push(setBox(this.box(avoid.length), nx - nhw, top, nx + nhw, ny + n.px * 0.65 * 1.25));
     }
-    // No room above: sit below the numbers instead, still inside the view.
-    if (ly - hh < LETTER_GAP && below > -Infinity) ly = below + LETTER_GAP + hh;
-    ly = Math.min(h - LETTER_GAP - hh, Math.max(LETTER_GAP + hh, ly));
-    drawLettering(ctx, l.text, lx, ly, this.real - l.start, px);
+    const p = placeLetter(hw, hh, sx, avoid, w, h, LETTER_GAP, this.placed);
+    drawLettering(ctx, l.text, p.x, p.y, this.real - l.start, px);
+  }
+
+  /** The `i`th pooled scratch box. */
+  private box(i: number): Box {
+    let b = this.boxes[i];
+    if (!b) this.boxes.push((b = { x0: 0, y0: 0, x1: 0, y1: 0 }));
+    return b;
   }
 }
 
 const TAG_FONT = `900 ${TAG_PX}px ${FONT}`;
+const PHONE_TAG_FONT = `900 ${PHONE_TAG_PX}px ${FONT}`;
 
-/** A number's screen y: it rises 50 px over its life from 40 px above its anchor. */
+/**
+ * A number's screen y: it rises 50 px over its life from 40 px above its anchor, or from just above
+ * its hit unit's box (`hitZone`) if that start would be inside it.
+ */
 function numberY(n: NumberFx, age: number, cam: Camera, h: number): number {
   const p = Math.min(1, Math.max(0, age / NUMBER_MS));
-  return (n.y - cam.y) * cam.zoom + h / 2 - 40 - 50 * easeOutQuad(p);
+  let start = (n.y - cam.y) * cam.zoom + h / 2 - 40;
+  if (!Number.isNaN(n.feetY)) start = Math.min(start, (n.feetY - HIT_TOP - cam.y) * cam.zoom + h / 2 - n.px * 0.65 - LETTER_GAP);
+  return start - 50 * easeOutQuad(p);
+}
+
+function setBox(b: Box, x0: number, y0: number, x1: number, y1: number): Box {
+  b.x0 = x0;
+  b.y0 = y0;
+  b.x1 = x1;
+  b.y1 = y1;
+  return b;
 }
 
 function outside(view: { left: number; top: number; right: number; bottom: number }, x: number, y: number, m: number): boolean {
