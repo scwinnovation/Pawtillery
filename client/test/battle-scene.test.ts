@@ -1618,26 +1618,29 @@ describe('BattleScene', () => {
       const measure = vi.spyOn(Hud.prototype, 'keepOffBoxes').mockReturnValue([band]);
       const { scene, fire } = setup();
       expect(measure).toHaveBeenCalled();
-      measure.mockClear();
-      scene.onShot(fire(70).msg);
-      expect(measure).toHaveBeenCalledTimes(1);
       const keepOff = vi.spyOn(BattleFx.prototype, 'keepOff');
-      const clear = vi.spyOn(BattleFx.prototype, 'clearKeepOff');
+      const plate = vi.spyOn(BattleFx.prototype, 'plate');
+      const clear = vi.spyOn(BattleFx.prototype, 'clearScreenBoxes');
       const screen = vi.spyOn(BattleFx.prototype, 'drawScreen');
       const t0 = performance.now();
-      scene.tick(t0 + 16);
+      scene.tick(t0 + 16); // a still view (no shake, no kick)
       expect(clear).toHaveBeenCalledTimes(1);
       expect(clear.mock.invocationCallOrder[0]!).toBeLessThan(keepOff.mock.invocationCallOrder[0]!);
+      expect(clear.mock.invocationCallOrder[0]!).toBeLessThan(plate.mock.invocationCallOrder[0]!);
+      expect(plate.mock.invocationCallOrder.at(-1)!).toBeLessThan(screen.mock.invocationCallOrder[0]!);
       expect(keepOff.mock.invocationCallOrder.at(-1)!).toBeLessThan(screen.mock.invocationCallOrder[0]!);
-      const boxes = keepOff.mock.calls.map(([x0, y0, x1, y1]) => ({ x0, y0, x1, y1 }));
-      expect(boxes[0]).toEqual(band);
-      // Then one plate per unit: 26 px tall pills, at least 64 px wide.
-      const plates = boxes.slice(1);
+      expect(keepOff.mock.calls.map(([x0, y0, x1, y1]) => ({ x0, y0, x1, y1 }))).toEqual([band]);
+      // One plate per unit: 26 px tall pills, at least 64 px wide.
+      const plates = plate.mock.calls.map(([x0, y0, x1, y1]) => ({ x0, y0, x1, y1 }));
       expect(plates).toHaveLength(2);
       for (const p of plates) {
         expect(p.y1 - p.y0).toBe(26);
         expect(p.x1 - p.x0).toBeGreaterThanOrEqual(64);
       }
+      // Measured again at each shot.
+      measure.mockClear();
+      scene.onShot(fire(70).msg);
+      expect(measure).toHaveBeenCalledTimes(1);
     });
 
     test('additive blending only while frames take at most 20 ms', () => {

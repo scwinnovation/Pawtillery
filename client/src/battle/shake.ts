@@ -41,6 +41,11 @@ export class Trauma {
     this.value = Math.max(0, this.value - DECAY_PER_S * dtSec);
   }
 
+  /** The furthest `offset` moves the view right now, along either axis (px), at `scale`. */
+  reach(scale: number): number {
+    return MAX_SHAKE_PX * this.value * this.value * scale;
+  }
+
   /** Writes the current shake into `out` (no allocation). Shake is trauma squared. */
   offset(timeSec: number, scale: number, roll: boolean, out: { x: number; y: number; rot: number }): void {
     const shake = this.value * this.value * scale;

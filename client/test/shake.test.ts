@@ -4,6 +4,19 @@ import { DIRECT_TRAUMA, MAX_SHAKE_PX, TRAUMA, Trauma } from '../src/battle/shake
 const out = () => ({ x: 9, y: 9, rot: 9 });
 
 describe('Trauma', () => {
+  test('reach bounds the offset on either axis', () => {
+    const t = new Trauma();
+    expect(t.reach(1)).toBe(0);
+    t.add(0.8);
+    expect(t.reach(0.7)).toBeCloseTo(MAX_SHAKE_PX * 0.64 * 0.7, 9);
+    const out = { x: 0, y: 0, rot: 0 };
+    for (let s = 0; s < 2; s += 0.013) {
+      t.offset(s, 0.7, false, out);
+      expect(Math.abs(out.x)).toBeLessThanOrEqual(t.reach(0.7) + 1e-9);
+      expect(Math.abs(out.y)).toBeLessThanOrEqual(t.reach(0.7) + 1e-9);
+    }
+  });
+
   test('constants', () => {
     expect(TRAUMA).toEqual({ s1: 0.3, s2: 0.45, ss: 0.8 });
     expect(DIRECT_TRAUMA).toBe(0.25);

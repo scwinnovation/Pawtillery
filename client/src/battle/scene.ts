@@ -1345,7 +1345,7 @@ export class BattleScene implements DragFeedback {
     this.fx.drawSkyDim(g, w, hgt);
     this.drawAim(g, rc);
     // The comic word keeps off the HUD and the name plates (drawPlates adds each plate).
-    this.fx.clearKeepOff();
+    this.fx.clearScreenBoxes();
     for (const b of this.hudBoxes) this.fx.keepOff(b.x0, b.y0, b.x1, b.y1);
     this.drawPlates(g, wnow, rc);
     this.fx.drawScreen(g, w, hgt, rc, wnow);
@@ -1414,7 +1414,7 @@ export class BattleScene implements DragFeedback {
       if (!u.plateW) u.plateW = Math.max(64, u.awayW + 18 + badgeW);
       const pw = u.plateW;
       const x0 = s.x - pw / 2;
-      this.fx.keepOff(x0, cy - 12, x0 + pw, cy + 14);
+      this.fx.plate(x0, cy - 12, x0 + pw, cy + 14);
       g.globalAlpha = alpha * (away ? 0.7 : 1);
       // Plate: dark pill, team-coloured outline (thicker for me), name and HP bar.
       g.beginPath();

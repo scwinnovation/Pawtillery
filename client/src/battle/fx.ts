@@ -34,7 +34,7 @@ import type { Camera } from './camera';
 import type { Impact } from './impact-plan';
 import { HIT_TOP, hitZone, newPlacement, placeLetter, type Box } from './letter-layout';
 import type { MotionLook } from './motion';
-import { DIRECT_TRAUMA, TRAUMA, Trauma } from './shake';
+import { DIRECT_TRAUMA, PHONE_SHAKE, TRAUMA, Trauma } from './shake';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -61,6 +61,12 @@ const PHONE_LETTER_PX = 28;
 const LETTER_GAP = 8;
 /** The blast core the lettering keeps off: this × the blast radius about the impact. */
 const CORE_R = 0.6;
+/**
+ * A word whose spot moves this far at once (px, relative to its blast: placed afresh because it was
+ * squeezed out) glides there over GLIDE_MS of real time (smoothstep) rather than jump.
+ */
+const GLIDE_FROM = 24;
+const GLIDE_MS = 160;
 /** Hit units remembered for the live word's placement. */
 const MAX_HITS = 8;
 const EMBER_COLOR = '#ff7a2e';
@@ -248,11 +254,16 @@ export class BattleFx {
   private readonly core: Box = { x0: 0, y0: 0, x1: 0, y1: 0 };
   private readonly placed = newPlacement();
   /**
-   * What else the lettering keeps off without going around it (the HUD, name plates): the list
-   * handed to the layout, and its pooled boxes.
+   * Where the word is drawn, as an offset from its blast core's centre (px): its spot's, except while
+   * it glides from `fromX, fromY` (since `at`, real clock) to a new one. `fresh`: a new word, drawn at its spot.
    */
+  private readonly drawn = { x: 0, y: 0, toX: 0, toY: 0, fromX: 0, fromY: 0, at: -Infinity, fresh: true };
+  /** The HUD's boxes the lettering keeps off without going around them: the list handed to the layout, and its pool. */
   private readonly keepOffs: Box[] = [];
   private readonly keepOffPool: Box[] = [];
+  /** The name plates' boxes, avoided like the numbers: the list, and its pool. */
+  private readonly plates: Box[] = [];
+  private readonly platePool: Box[] = [];
   /** The sky dim (world clock): from `from` until `until`, then fading out. */
   private readonly dim = { amount: 0, from: 0, until: -Infinity };
 
@@ -303,6 +314,7 @@ export class BattleFx {
       l.start = this.real;
       this.hitCount = 0;
       this.placed.kept = false;
+      this.drawn.fresh = true;
     }
     this.trauma.add(TRAUMA[imp.slot] + (imp.direct ? DIRECT_TRAUMA : 0));
     family.onImpact(this, imp, now);
@@ -509,13 +521,18 @@ export class BattleFx {
     this.kickY = -sin;
   }
 
+  /** How far the firing camera kick moves the view right now (screen px). */
+  get kickReach(): number {
+    return CAM_KICK_PX * this.motion().shake * camKickAt(this.real - this.kickAt);
+  }
+
   /**
    * Adds the firing camera kick (screen px) to `out`, the camera's offset: the camera jolts back
    * against the barrel, 6 px × the motion setting's shake (Full 6, Reduced 1.5, Off none),
    * decaying over 150 ms.
    */
   addKick(out: { x: number; y: number }): void {
-    const k = CAM_KICK_PX * this.motion().shake * camKickAt(this.real - this.kickAt);
+    const k = this.kickReach;
     if (k === 0) return;
     out.x += this.kickX * k;
     out.y += this.kickY * k;
@@ -535,22 +552,26 @@ export class BattleFx {
   }
 
   /**
-   * Forgets the screen boxes the lettering keeps off (`keepOff`). The scene clears and refills them
-   * each frame, before `drawScreen`.
+   * Forgets the HUD and name plate boxes the lettering keeps off (`keepOff`, `plate`). The scene
+   * clears and refills them each frame, before `drawScreen`.
    */
-  clearKeepOff(): void {
+  clearScreenBoxes(): void {
     this.keepOffs.length = 0;
+    this.plates.length = 0;
   }
 
   /**
-   * A screen box (CSS px) the lettering keeps off as well as the hit units and numbers: a HUD band,
-   * a name plate. It never joins the impact's cluster, so the word does not go around it. Pooled.
+   * A part of the HUD (CSS px) the lettering keeps off. The HUD stays put while the world and the
+   * word shake and pan, so a word placed afresh keeps the shake's reach further off it. It never
+   * joins the impact's cluster, so the word does not go around it. Pooled.
    */
   keepOff(x0: number, y0: number, x1: number, y1: number): void {
-    const i = this.keepOffs.length;
-    let b = this.keepOffPool[i];
-    if (!b) this.keepOffPool.push((b = { x0: 0, y0: 0, x1: 0, y1: 0 }));
-    this.keepOffs.push(setBox(b, x0, y0, x1, y1));
+    this.keepOffs.push(pooledBox(this.keepOffPool, this.keepOffs.length, x0, y0, x1, y1));
+  }
+
+  /** A name plate as drawn (CSS px): the lettering keeps off it like a number. Pooled. */
+  plate(x0: number, y0: number, x1: number, y1: number): void {
+    this.plates.push(pooledBox(this.platePool, this.plates.length, x0, y0, x1, y1));
   }
 
   /**
@@ -729,6 +750,7 @@ export class BattleFx {
     this.kickAt = -Infinity;
     this.letter.live = false;
     this.placed.kept = false;
+    this.drawn.fresh = true;
     this.hitCount = 0;
     this.cancelTimers();
     for (const l of this.links) l.live = false;
@@ -819,9 +841,9 @@ export class BattleFx {
   }
 
   /**
-   * The lettering, off every unit hit since its headline, its blast core, the live damage numbers
-   * and the `keepOff` boxes (`placeLetter`: above its own unit, else beside, else below), inside the
-   * view. Its spot is kept from the core with its near edge in world units (`Placement`), so it
+   * The lettering, off every unit hit since its headline, its blast core, the live damage numbers,
+   * the name plates and the HUD (`placeLetter`: above its own unit, else beside, else below), inside
+   * the view. Its spot is kept from the core with its near edge in world units (`Placement`), so it
    * rides a zoom rather than hop.
    */
   private drawLetter(ctx: Ctx, w: number, h: number, cam: Camera): void {
@@ -844,12 +866,35 @@ export class BattleFx {
       const bottom = numberY(n, this.real - n.start, cam, h) + half;
       avoid.push(setBox(this.box(avoid.length), nx - nhw, top, nx + nhw, bottom));
     }
+    for (const b of this.plates) avoid.push(b);
     const sx = (l.x - cam.x) * cam.zoom + w / 2;
     const sy = (l.y - cam.y) * cam.zoom + h / 2;
     const core = l.r * CORE_R * cam.zoom;
     setBox(this.core, sx - core, sy - core, sx + core, sy + core);
-    const p = placeLetter(hw, hh, this.core, avoid, w, h, LETTER_GAP, this.placed, cam.zoom, this.keepOffs);
-    drawLettering(ctx, l.text, p.x, p.y, this.real - l.start, px);
+    // How far the world (and the word) may yet move against the HUD: the shake's reach and the kick.
+    const drift = this.trauma.reach(this.motion().shake * (this.phone() ? PHONE_SHAKE : 1)) + this.kickReach;
+    const p = placeLetter(hw, hh, this.core, avoid, w, h, LETTER_GAP, this.placed, cam.zoom, this.keepOffs, drift);
+    const d = this.drawn;
+    const tx = p.x - sx;
+    const ty = p.y - sy;
+    if (d.fresh) {
+      d.fresh = false;
+      d.at = -Infinity;
+      d.x = tx;
+      d.y = ty;
+    } else if (Math.hypot(tx - d.toX, ty - d.toY) > GLIDE_FROM) {
+      // Placed afresh somewhere else: glide there from where it is drawn now.
+      d.fromX = d.x;
+      d.fromY = d.y;
+      d.at = this.real;
+    }
+    d.toX = tx;
+    d.toY = ty;
+    const g = (this.real - d.at) / GLIDE_MS;
+    const k = g >= 1 ? 1 : g <= 0 ? 0 : g * g * (3 - 2 * g);
+    d.x = d.fromX + (tx - d.fromX) * k;
+    d.y = d.fromY + (ty - d.fromY) * k;
+    drawLettering(ctx, l.text, sx + d.x, sy + d.y, this.real - l.start, px);
   }
 
   /** The `i`th pooled scratch box. */
@@ -870,6 +915,13 @@ function numberY(n: NumberFx, age: number, cam: Camera, h: number): number {
   let start = (n.y - cam.y) * cam.zoom + h / 2 - 40;
   if (!Number.isNaN(n.feetY)) start = Math.min(start, (n.feetY - HIT_TOP - cam.y) * cam.zoom + h / 2 - n.px * 0.65 - LETTER_GAP);
   return start - 50 * easeOutQuad(p);
+}
+
+/** The `i`th box of `pool` (made on first use), set to the given corners. */
+function pooledBox(pool: Box[], i: number, x0: number, y0: number, x1: number, y1: number): Box {
+  let b = pool[i];
+  if (!b) pool.push((b = { x0: 0, y0: 0, x1: 0, y1: 0 }));
+  return setBox(b, x0, y0, x1, y1);
 }
 
 function setBox(b: Box, x0: number, y0: number, x1: number, y1: number): Box {

@@ -188,6 +188,24 @@ describe('placeLetter', () => {
     expect(455 - (out.y + HH)).toBeCloseTo((455 - 400 + gapBelow) * 2, 9);
   });
 
+  it('a kept spot something drifts onto is nudged just clear, frame by frame, not placed afresh', () => {
+    const zone = box(180, 400, 220, 470);
+    const c = core(200, 455);
+    const out = newPlacement();
+    placeLetter(HW, HH, c, [zone], W, H, GAP, out);
+    const start = { x: out.x, y: out.y };
+    // A HUD box's corner creeping down onto the word's top left, 1 px a frame.
+    let last = { ...start };
+    for (let i = 1; i <= 12; i++) {
+      const hud = box(0, 0, out.x - HW + 20, start.y - HH - 6 + i);
+      placeLetter(HW, HH, c, [zone], W, H, GAP, out, 1, [hud]);
+      expect(Math.hypot(out.x - last.x, out.y - last.y), `frame ${i}`).toBeLessThanOrEqual(1 + 1e-9);
+      expectClear(out, [zone, hud], c);
+      last = { x: out.x, y: out.y };
+    }
+    expect(out.y).toBeGreaterThan(start.y); // it gave way
+  });
+
   it('reuses a given out', () => {
     const out = newPlacement();
     expect(placeLetter(HW, HH, core(200, 455), [box(180, 400, 220, 470)], W, H, GAP, out)).toBe(out);

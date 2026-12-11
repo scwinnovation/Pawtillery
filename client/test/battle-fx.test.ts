@@ -320,6 +320,51 @@ describe('BattleFx', () => {
     }
   });
 
+  it('the word holds still while the camera eases out (the fire zoom, a shot still flying), on desktop and on a phone', () => {
+    for (const { phone, W, H, zoom } of [{ phone: false, W: 1280, H: 720, zoom: 0.7 }, { phone: true, W: 844, H: 390, zoom: 0.55 }]) {
+      const fx = make('full', phone);
+      directHit(fx, 1000, 600);
+      // Eased out toward ×0.9 at rate 4/s, as the scene's fire zoom.
+      const zoomAt = (ms: number) => zoom * (1 - 0.1 * (1 - Math.exp((-4 * ms) / 1000)));
+      const seen = wordTrack(fx, W, H, { x: 1120, y: 560, zoom }, zoomAt);
+      expect(seen.length, `${W}×${H}`).toBeGreaterThan(30);
+      expect(biggestStep(seen), `${W}×${H}`).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it('a word that must move elsewhere (squeezed out by the camera) glides there over 160 ms rather than jump', () => {
+    const W = 1280;
+    const H = 720;
+    const fx = make();
+    directHit(fx, 1000, 600);
+    const cam = { x: 1000, y: 570, zoom: 0.7 };
+    const at = (): { x: number; y: number } => {
+      vi.mocked(drawLettering).mockClear();
+      fx.drawScreen(mockContext().ctx, W, H, cam, 0);
+      const [, , x, y] = vi.mocked(drawLettering).mock.calls.at(-1)!;
+      return { x, y };
+    };
+    fx.update(16, 16, () => null);
+    const first = at();
+    // A box lands on the word's spot and stays: there is no room near it, so it must go elsewhere.
+    fx.clearScreenBoxes();
+    fx.keepOff(first.x - 300, first.y - 120, first.x + 300, first.y + 120);
+    const seen = [first];
+    for (let ms = 32; ms <= 32 + 16 * 14; ms += 16) {
+      fx.update(ms, 16, () => null);
+      seen.push(at());
+    }
+    const end = seen.at(-1)!;
+    const jump = Math.hypot(end.x - first.x, end.y - first.y);
+    expect(jump).toBeGreaterThan(100);
+    for (let i = 1; i < seen.length; i++) {
+      expect(Math.hypot(seen[i]!.x - seen[i - 1]!.x, seen[i]!.y - seen[i - 1]!.y), `frame ${i}`).toBeLessThanOrEqual(jump * 0.16);
+    }
+    // There by 160 ms, and held.
+    const settled = seen[Math.ceil(160 / 16) + 1]!;
+    expect(Math.hypot(settled.x - end.x, settled.y - end.y)).toBeLessThan(0.5);
+  });
+
   it('clearTransient forgets the word\'s spot', () => {
     const fx = make();
     directHit(fx, 1000, 600);
@@ -348,8 +393,9 @@ describe('BattleFx', () => {
       const where = `feet on screen at ${sx},${sy}`;
       for (let ms = 64; ms + 16 < LETTER_MS; ms += 64) {
         fx.update(ms, 64, () => null);
-        fx.clearKeepOff();
-        for (const b of [...hud, ...plates]) fx.keepOff(b.x0, b.y0, b.x1, b.y1);
+        fx.clearScreenBoxes();
+        for (const b of hud) fx.keepOff(b.x0, b.y0, b.x1, b.y1);
+        for (const b of plates) fx.plate(b.x0, b.y0, b.x1, b.y1);
         vi.mocked(drawLettering).mockClear();
         fx.drawScreen(mockContext().ctx, W, H, cam, ms);
         const [, text, lx, ly, , px] = vi.mocked(drawLettering).mock.calls.at(-1)!;
@@ -361,6 +407,31 @@ describe('BattleFx', () => {
         expect(insideView(word, W, H, 8), where).toBe(true);
       }
     }
+  });
+
+  it('a word placed while the view shakes keeps the shake\'s reach further off the HUD, so the shake cannot push it on', () => {
+    const W = 1280;
+    const H = 720;
+    const band = { x0: 0, y0: 0, x1: W, y1: 62 };
+    /** The gap between the word and the top band, placed with the trauma at `trauma`. */
+    const gapToBand = (trauma: number): number => {
+      const fx = make();
+      directHit(fx, 1000, 600);
+      fx.trauma.value = trauma;
+      fx.clearScreenBoxes();
+      fx.keepOff(band.x0, band.y0, band.x1, band.y1);
+      vi.mocked(drawLettering).mockClear();
+      // The camera puts the number's reserved top about 145 px under the band: room above it for the
+      // word only while the view is still.
+      fx.drawScreen(mockContext().ctx, W, H, { x: 1000, y: 463, zoom: 1 }, 0);
+      const [, text, , ly, , px] = vi.mocked(drawLettering).mock.calls.at(-1)!;
+      expect(text).toBeTruthy();
+      return ly - letterHalfH(px) * LETTER_PEAK - band.y1;
+    };
+    expect(gapToBand(0)).toBeGreaterThanOrEqual(8 - 1e-6);
+    expect(gapToBand(0)).toBeLessThan(8 + 18);
+    // An SS hit: trauma 1, the shake reaching 18 px on a desktop at the Full setting.
+    expect(gapToBand(1)).toBeGreaterThanOrEqual(8 + 18 - 1e-6);
   });
 
   it('clearTransient drops the screen flash and the lettering; world particles may finish', () => {

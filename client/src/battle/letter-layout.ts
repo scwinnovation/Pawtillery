@@ -1,7 +1,7 @@
 /**
  * Where the comic word goes on screen, so it never covers a hit unit. Screen space (CSS px).
- * The no-go boxes are each hit unit's visual box (`hitZone`), the blast core and the live damage
- * numbers, plus what the word keeps off without going around it (the HUD, the name plates);
+ * The no-go boxes are each hit unit's visual box (`hitZone`), the blast core, the live damage
+ * numbers and the name plates, plus what the word keeps off without going around it (the HUD);
  * `placeLetter` tries above the headline's own cluster, then beside it, then below, then scans the
  * view. No module state (last frame's spot lives in the caller's `out`), and allocation-free when
  * given an `out`.
@@ -47,34 +47,63 @@ export function newPlacement(): Placement {
 /** How far apart the last-resort scan tries spots (px). */
 const SCAN_STEP = 16;
 const NONE: readonly Box[] = [];
+/** The furthest a kept spot is nudged clear of something drifted onto it (px); past that it is placed afresh. */
+const NUDGE_MAX = 16;
 
 /**
  * The centre for a word `hw` × `hh` (half sizes, px) from the impact whose blast core is `core`, in a
- * `w` × `h` view: off the core, every `avoid` box (hit units, numbers) and every `keepOff` box (the
- * HUD, name plates), `gap` px inside the view. Its cluster is the core and the `avoid` boxes within
- * `gap` of it (the unit it hit); a `keepOff` box never joins it. In order of preference:
+ * `w` × `h` view: off the core, every `avoid` box (hit units, numbers, name plates) and every
+ * `keepOff` box (the HUD), `gap` px inside the view. Its cluster is the core and the `avoid` boxes
+ * within `gap` of it (the unit it hit); a `keepOff` box never joins it. In order of preference:
  * 1. above the cluster at the core's x (clamped into the view), lifted over any box in the way;
  * 2. beside the cluster on the side with more room, then the other side: vertically centred on it,
  *    nudged up or down (the smaller move) past any box in the way;
  * 3. below the cluster, pushed down past any box in the way;
  * 4. the clear spot on a SCAN_STEP grid nearest the core;
  * 5. if nothing in the view is clear, the first, clamped into the view.
- * A spot is taken only if it is inside the view and clear. Last frame's spot (`out`, while `kept`),
- * at the same offset from the core in world units (`unit`: screen px per world unit, the camera's
- * zoom), wins while it is still clear, so the word does not hop. Allocation-free when given `out`.
+ * A spot placed afresh must be inside the view and `gap` clear of the core and every `avoid` box, and
+ * `gap` + `drift` clear of every `keepOff` box (the scan settles for merely clear if it must): the
+ * HUD stays put while the world, and the word with it, moves (`drift`: the most it may, such as the
+ * shake's reach). Last frame's spot (`out`, while `kept`), at the same offset from the core
+ * (`Placement`; `unit`: screen px per world unit, the camera's zoom), wins while it overlaps
+ * nothing, so the word does not hop. If something has moved onto it (a zoom, a unit's plate, the
+ * camera against the HUD), it is nudged just clear, by at most NUDGE_MAX px, rather than placed
+ * afresh. Allocation-free when given `out`.
  */
 export function placeLetter(
   hw: number, hh: number, core: Box, avoid: readonly Box[], w: number, h: number, gap: number,
-  out: Placement = newPlacement(), unit = 1, keepOff: readonly Box[] = NONE,
+  out: Placement = newPlacement(), unit = 1, keepOff: readonly Box[] = NONE, drift = 0,
 ): Placement {
   const ax = (core.x0 + core.x1) / 2;
   const ay = (core.y0 + core.y1) / 2;
   if (out.kept) {
     const kx = ax + out.hx + out.dx * unit;
     const ky = ay + out.hy + out.dy * unit;
-    if (fits(kx, ky, hw, hh, core, avoid, keepOff, w, h, gap)) return set(out, kx, ky);
+    if (fits(kx, ky, hw, hh, 0, 0, core, avoid, keepOff, w, h, gap)) return set(out, kx, ky);
+    // Nudged into the view, then just clear of what it touches (no gap: a drift moves it only as
+    // far as it drifted): the smallest move that fits.
+    const vx = clampAxis(kx, hw, w, gap);
+    const vy = clampAxis(ky, hh, h, gap);
+    let best = NUDGE_MAX + EPS;
+    let nx = Number.NaN;
+    let ny = Number.NaN;
+    for (let i = 0; i < 5; i++) {
+      // 0: into the view only; 1, 2: then up or down; 3, 4: then left or right.
+      let x = vx;
+      let y = vy;
+      if (i === 1 || i === 2) y = push(vx, vy, i === 1 ? -1 : 1, false, hw, hh, 0, 0, core, avoid, keepOff);
+      else if (i >= 3) x = push(vx, vy, i === 3 ? -1 : 1, true, hw, hh, 0, 0, core, avoid, keepOff);
+      const d = Math.hypot(x - kx, y - ky);
+      if (d < best && fits(x, y, hw, hh, 0, 0, core, avoid, keepOff, w, h, gap)) {
+        best = d;
+        nx = x;
+        ny = y;
+      }
+    }
+    if (best <= NUDGE_MAX) return keep(out, nx, ny, ax, ay, hw, hh, unit);
   }
 
+  const far = gap + drift;
   let cx0 = core.x0;
   let cy0 = core.y0;
   let cx1 = core.x1;
@@ -89,35 +118,39 @@ export function placeLetter(
   const x = clampAxis(ax, hw, w, gap);
 
   // 1. Above.
-  const aboveY = push(x, cy0 - gap - hh, -1, hw, hh, core, avoid, keepOff, gap);
-  if (fits(x, aboveY, hw, hh, core, avoid, keepOff, w, h, gap)) return keep(out, x, aboveY, ax, ay, hw, hh, unit);
+  const aboveY = push(x, cy0 - gap - hh, -1, false, hw, hh, gap, far, core, avoid, keepOff);
+  if (fits(x, aboveY, hw, hh, gap, far, core, avoid, keepOff, w, h, gap)) return keep(out, x, aboveY, ax, ay, hw, hh, unit);
   // 2. Beside: the roomier side first.
   const midY = clampAxis((cy0 + cy1) / 2, hh, h, gap);
   const rightFirst = w - cx1 >= cx0;
   for (let i = 0; i < 2; i++) {
     const right = rightFirst === (i === 0);
     const bx = right ? cx1 + gap + hw : cx0 - gap - hw;
-    const up = push(bx, midY, -1, hw, hh, core, avoid, keepOff, gap);
-    const down = push(bx, midY, 1, hw, hh, core, avoid, keepOff, gap);
-    const upOk = fits(bx, up, hw, hh, core, avoid, keepOff, w, h, gap);
-    const downOk = fits(bx, down, hw, hh, core, avoid, keepOff, w, h, gap);
+    const up = push(bx, midY, -1, false, hw, hh, gap, far, core, avoid, keepOff);
+    const down = push(bx, midY, 1, false, hw, hh, gap, far, core, avoid, keepOff);
+    const upOk = fits(bx, up, hw, hh, gap, far, core, avoid, keepOff, w, h, gap);
+    const downOk = fits(bx, down, hw, hh, gap, far, core, avoid, keepOff, w, h, gap);
     if (upOk && (!downOk || midY - up <= down - midY)) return keep(out, bx, up, ax, ay, hw, hh, unit);
     if (downOk) return keep(out, bx, down, ax, ay, hw, hh, unit);
   }
   // 3. Below.
-  const belowY = push(x, cy1 + gap + hh, 1, hw, hh, core, avoid, keepOff, gap);
-  if (fits(x, belowY, hw, hh, core, avoid, keepOff, w, h, gap)) return keep(out, x, belowY, ax, ay, hw, hh, unit);
-  // 4. The clear spot nearest the core.
+  const belowY = push(x, cy1 + gap + hh, 1, false, hw, hh, gap, far, core, avoid, keepOff);
+  if (fits(x, belowY, hw, hh, gap, far, core, avoid, keepOff, w, h, gap)) return keep(out, x, belowY, ax, ay, hw, hh, unit);
+  // 4. The clear spot nearest the core: with the margins if any is, else merely clear.
   let best = Infinity;
   let sx = 0;
   let sy = 0;
-  for (let gy = gap + hh; gy <= h - gap - hh + 1e-6; gy += SCAN_STEP) {
-    for (let gx = gap + hw; gx <= w - gap - hw + 1e-6; gx += SCAN_STEP) {
-      const d = (gx - ax) * (gx - ax) + (gy - ay) * (gy - ay);
-      if (d < best && fits(gx, gy, hw, hh, core, avoid, keepOff, w, h, gap)) {
-        best = d;
-        sx = gx;
-        sy = gy;
+  for (let pass = 0; pass < 2 && best === Infinity; pass++) {
+    const pad = pass === 0 ? gap : 0;
+    const keepPad = pass === 0 ? far : 0;
+    for (let gy = gap + hh; gy <= h - gap - hh + 1e-6; gy += SCAN_STEP) {
+      for (let gx = gap + hw; gx <= w - gap - hw + 1e-6; gx += SCAN_STEP) {
+        const d = (gx - ax) * (gx - ax) + (gy - ay) * (gy - ay);
+        if (d < best && fits(gx, gy, hw, hh, pad, keepPad, core, avoid, keepOff, w, h, gap)) {
+          best = d;
+          sx = gx;
+          sy = gy;
+        }
       }
     }
   }
@@ -128,24 +161,38 @@ export function placeLetter(
 }
 
 /**
- * `y` moved up (`dir` −1) or down (+1) until the word at (x, y) overlaps neither the core nor any
- * box: each time past the box it hits, `gap` beyond it. NaN if it does not settle.
+ * The word at (x, y) moved along y (or x, `alongX`), back (`dir` −1) or forward (+1), until it
+ * overlaps nothing, kept `pad` from the core and the `avoid` boxes and `keepPad` from the `keepOff`
+ * boxes: each time past the box in the way, that far beyond it. NaN if it does not settle.
  */
 function push(
-  x: number, y: number, dir: number, hw: number, hh: number, core: Box, avoid: readonly Box[], keepOff: readonly Box[], gap: number,
+  x: number, y: number, dir: number, alongX: boolean, hw: number, hh: number, pad: number, keepPad: number,
+  core: Box, avoid: readonly Box[], keepOff: readonly Box[],
 ): number {
   for (let i = 0; i <= avoid.length + keepOff.length + 1; i++) {
-    const b = overlapping(x, y, hw, hh, core, avoid, keepOff);
-    if (!b) return y;
-    y = dir < 0 ? b.y0 - gap - hh : b.y1 + gap + hh;
+    const b = overlapping(x, y, hw, hh, pad, keepPad, core, avoid, keepOff);
+    if (!b) return alongX ? x : y;
+    const m = keepOff.includes(b) ? keepPad : pad;
+    if (alongX) x = dir < 0 ? b.x0 - m - hw : b.x1 + m + hw;
+    else y = dir < 0 ? b.y0 - m - hh : b.y1 + m + hh;
   }
   return Number.NaN;
 }
 
-function overlapping(x: number, y: number, hw: number, hh: number, core: Box, avoid: readonly Box[], keepOff: readonly Box[]): Box | null {
-  if (hits(x, y, hw, hh, core)) return core;
-  for (const b of avoid) if (hits(x, y, hw, hh, b)) return b;
-  for (const b of keepOff) if (hits(x, y, hw, hh, b)) return b;
+/**
+ * The core or the first box the word at (x, y) comes within `pad` of (`keepPad` for a `keepOff` box);
+ * null if none. Touching at exactly that distance is clear.
+ */
+function overlapping(
+  x: number, y: number, hw: number, hh: number, pad: number, keepPad: number, core: Box, avoid: readonly Box[], keepOff: readonly Box[],
+): Box | null {
+  const pw = hw + pad - EPS;
+  const ph = hh + pad - EPS;
+  if (hits(x, y, pw, ph, core)) return core;
+  for (const b of avoid) if (hits(x, y, pw, ph, b)) return b;
+  const kw = hw + keepPad - EPS;
+  const kh = hh + keepPad - EPS;
+  for (const b of keepOff) if (hits(x, y, kw, kh, b)) return b;
   return null;
 }
 
@@ -159,14 +206,16 @@ function clampAxis(v: number, half: number, size: number, gap: number): number {
   return Math.min(size - gap - half, Math.max(gap + half, v));
 }
 
-/** Slack for the view-edge test, so a position clamped onto the edge still counts as inside. */
+/** Slack for the view-edge and distance tests, so a position clamped or pushed onto an edge still counts as clear. */
 const EPS = 1e-6;
 
+/** Whether the word at (x, y) is `gap` inside the view and comes within `pad` (`keepPad`) of nothing (`overlapping`). */
 function fits(
-  x: number, y: number, hw: number, hh: number, core: Box, avoid: readonly Box[], keepOff: readonly Box[], w: number, h: number, gap: number,
+  x: number, y: number, hw: number, hh: number, pad: number, keepPad: number, core: Box, avoid: readonly Box[], keepOff: readonly Box[],
+  w: number, h: number, gap: number,
 ): boolean {
   if (!(x - hw >= gap - EPS && x + hw <= w - gap + EPS && y - hh >= gap - EPS && y + hh <= h - gap + EPS)) return false;
-  return overlapping(x, y, hw, hh, core, avoid, keepOff) === null;
+  return overlapping(x, y, hw, hh, pad, keepPad, core, avoid, keepOff) === null;
 }
 
 /**
