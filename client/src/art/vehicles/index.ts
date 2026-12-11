@@ -73,9 +73,14 @@ const CHARGE_HZ = 27;
 /** Charge: the muzzle glow's base radius, world units; at full charge it is CHARGE_GLOW_MAX times this. */
 const GLOW_R = 10;
 const CHARGE_GLOW_MAX = 2.2;
-/** Above half charge the glow pulses at PULSE_HZ, dipping by up to PULSE_AMP (never beyond full size). */
+/**
+ * Above half charge the glow pulses at PULSE_HZ, dipping by up to PULSE_AMP (never beyond full size).
+ * The dip fades in over charge PULSE_FROM → PULSE_FULL (smoothstep), so the pulse never snaps in.
+ */
 const PULSE_HZ = 6;
 const PULSE_AMP = 0.15;
+const PULSE_FROM = 0.5;
+const PULSE_FULL = 0.6;
 
 export function drawUnit(ctx: CanvasRenderingContext2D, vehicle: VehicleId, look: Look, pose: UnitPose): void {
   drawRiderUnit(ctx, vehicle, CHARACTER_ART[look.character], pose);
@@ -144,7 +149,8 @@ function drawBarrel(ctx: Ctx, v: VehicleArt, pose: UnitPose): void {
   v.barrel(ctx, pose);
   if (pose.charge > 0) {
     const c = Math.min(1, pose.charge);
-    const pulse = c > 0.5 ? 1 - PULSE_AMP * (0.5 - 0.5 * Math.sin(pose.t * TAU * PULSE_HZ)) : 1;
+    const k = Math.min(1, Math.max(0, (c - PULSE_FROM) / (PULSE_FULL - PULSE_FROM)));
+    const pulse = 1 - PULSE_AMP * k * k * (3 - 2 * k) * (0.5 - 0.5 * Math.sin(pose.t * TAU * PULSE_HZ));
     muzzleGlow(ctx, (GLOW_R * CHARGE_GLOW_MAX / RIG_SCALE) * c * pulse);
   }
   ctx.restore();

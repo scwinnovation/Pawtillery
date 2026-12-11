@@ -322,6 +322,24 @@ describe('unit pose: expressions, recoil, squash, charge, tint', () => {
     expect(radius(1, 1 / 24)).toBeGreaterThan(radius(1, 3 / 24) * 1.1);
   });
 
+  test('the pulse fades in over charge 0.5 → 0.6 (smoothstep), never snapping in', () => {
+    const radius = (charge: number, t: number) => {
+      const { ctx, log } = mockContext();
+      art.drawUnit(ctx, 'crate-tank', look, pose({ charge, t }));
+      const i = log.findIndex((e) => e.name === 'fill' && e.fillStyle === palette.C.muzzleGlow);
+      const before = log.slice(0, i).filter((e) => e.name === 'arc');
+      return Number(before[before.length - 1]!.args[2]);
+    };
+    // The dip at a trough (6 Hz: three quarters of a period), as a fraction of the peak.
+    const amp = (charge: number) => 1 - radius(charge, 3 / 24) / radius(charge, 1 / 24);
+    expect(amp(0.5)).toBeCloseTo(0, 9);
+    expect(amp(0.501)).toBeLessThan(0.001);
+    expect(amp(0.55)).toBeCloseTo(0.15 * 0.5, 9);
+    expect(amp(0.6)).toBeCloseTo(0.15, 9);
+    expect(amp(0.8)).toBeCloseTo(0.15, 9);
+    expect(amp(1)).toBeCloseTo(0.15, 9);
+  });
+
   test('tint draws a white overlay only when > 0', () => {
     let made = 0;
     const offscreen = mockContext();

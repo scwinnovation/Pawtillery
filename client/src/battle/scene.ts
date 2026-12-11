@@ -38,7 +38,7 @@ import { teamColors } from '../team-colors';
 import { HANDLE_DISTANCE, aimDirection, drawGuide, drawHandle, guideSegment } from './aim';
 import { clampCamera, fitWorldZoom, follow, MAX_ZOOM, MIN_ZOOM, screenToWorld, worldToScreen, type Camera } from './camera';
 import { ServerClock, secondsLeft } from './clock';
-import { GlintGate, SWEAT_FROM, chargeCrouch } from './charge';
+import { ChargeEase, GlintGate, SWEAT_FROM, chargeCrouch } from './charge';
 import { BattleControls, type AimState } from './controls';
 import { CUT_IN_MS, CutIn, introCharge, type CutInSpot } from './cut-in';
 import { DirectDrag, type AimScreen, type DragFeedback, type DragReadout } from './drag';
@@ -149,6 +149,8 @@ interface UnitView {
   tintFrames: number;
   /** Fires the full-power glint once per charge. */
   readonly glint: GlintGate;
+  /** My charge as its telegraph shows it: eased out on a release, so the crouch blends into the firing squash. */
+  readonly ease: ChargeEase;
   /** Plate width; 0 until measured, and again when the badge changes. */
   plateW: number;
   /** Name widths, measured once: the plain name and the "away" one. */
@@ -381,7 +383,7 @@ export class BattleScene implements DragFeedback {
         angle: unit.angle, angleTarget: unit.angle, facing: unit.facing,
         fromX: unit.x, fromY: unit.y, toX: unit.x, toY: unit.y, moveStart: 0, moveDur: 0, easeIn: false,
         deathAt: unit.alive ? -1 : -Infinity, hurtUntil: 0, firedAt: -Infinity, hitAt: -Infinity, knockDir: 1, dizzyUntil: 0,
-        tintFrames: 0, glint: new GlintGate(), plateW: 0, nameW: -1, awayW: -1, badge: null, badgeKey: '',
+        tintFrames: 0, glint: new GlintGate(), ease: new ChargeEase(), plateW: 0, nameW: -1, awayW: -1, badge: null, badgeKey: '',
       };
       this.byId.set(unit.id, u);
       return u;
@@ -1298,7 +1300,9 @@ export class BattleScene implements DragFeedback {
       pose.blink = isBlinking(wt, u.seed);
       pose.expression = wnow < u.dizzyUntil ? 'dizzy' : wnow < u.hurtUntil ? 'hurt'
         : fired >= 0 && fired < SHOUT_MS ? 'shout' : focus ? 'focus' : 'idle';
-      const c = build ? intro : focus ? charge : 0;
+      // My charge eases out once released (or cancelled); the intro's build is shown as it is.
+      const held = u.ease.update(charging && u === me ? charge : 0, now);
+      const c = build ? Math.max(intro, held) : held;
       chargeCrouch(c, crouch);
       pose.squashX = react.squashX * squash[0] * crouch[0];
       pose.squashY = react.squashY * squash[1] * crouch[1];

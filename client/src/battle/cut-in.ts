@@ -51,9 +51,16 @@ const SPIKES = 16;
 /** The band's ends lean forward by this fraction of the banner height, top over bottom. */
 const LEAN = 0.3;
 
-/** The shooter's charge during the intro: 0 → 1 over the cut-in, 0 outside it. */
+/**
+ * The intro holds the shooter at full charge for its last this-many ms: a frame at full is drawn even
+ * at 10 fps, so the full-power glint fires on every screen.
+ */
+export const INTRO_HOLD_MS = 100;
+
+/** The shooter's charge during the intro: 0 → 1 until INTRO_HOLD_MS before its end, then 1; 0 outside it. */
 export function introCharge(ageMs: number): number {
-  return ageMs >= 0 && ageMs < CUT_IN_MS ? ageMs / CUT_IN_MS : 0;
+  if (!(ageMs >= 0 && ageMs < CUT_IN_MS)) return 0;
+  return Math.min(1, ageMs / (CUT_IN_MS - INTRO_HOLD_MS));
 }
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
