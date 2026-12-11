@@ -1,7 +1,7 @@
 import { describe, expect, it, test } from 'vitest';
-import { weaponInfo, type ShotEvent, type WeaponId } from '@game/shared';
+import { DOUBLE_GAP_MS, weaponInfo, type ShotEvent, type WeaponId } from '@game/shared';
 import {
-  DIRECT_STOP_MS, DOUBLE_GAP_MS, HIT_STOP_MS, SLOW_FACTOR, SLOW_LEAD_MS, bendsAfter, drillEntries, drillTunnels, findImpacts, planBends, type Impact,
+  DIRECT_STOP_MS, HIT_STOP_MS, SLOW_FACTOR, SLOW_LEAD_MS, bendsAfter, drillEntries, drillTunnels, findImpacts, planBends, type Impact,
 } from '../src/battle/impact-plan';
 import type { Bend } from '../src/battle/time-warp';
 

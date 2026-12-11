@@ -1,4 +1,4 @@
-import { WEAPONS, weaponInfo, type ShotEvent, type ShotSlot, type VehicleId, type WeaponId } from '@game/shared';
+import { DOUBLE_GAP_MS, WEAPONS, weaponInfo, type ShotEvent, type ShotSlot, type VehicleId, type WeaponId } from '@game/shared';
 import type { Bend } from './time-warp';
 
 /**
@@ -27,11 +27,6 @@ export interface Impact {
   headline: boolean;
 }
 
-/**
- * The quiet gap before a second run: a mirror of shared's `DOUBLE_GAP_MS` in shot.ts, which the
- * shared package does not export and this client-only pass may not change.
- */
-export const DOUBLE_GAP_MS = 500;
 export const HIT_STOP_MS: Record<ShotSlot, number> = { s1: 60, s2: 80, ss: 140 };
 export const DIRECT_STOP_MS = 40;
 export const FREEZE_GAP_MS = 150;
