@@ -90,6 +90,8 @@ const BLAST_TINT = 0.8;
 const BLAST_TINT_FRAMES = 2;
 /** Camera: push-in while holding on the last impact, a gentler zoom and a warm tint in a slow window. */
 const PUSH_IN = 1.08;
+/** A Special Shot's push-in: harder than a plain shot's, for the rest of the shot once one has landed. */
+export const PUSH_IN_SS = 1.16;
 const SLOW_ZOOM = 1.04;
 /** Firing: the camera eases out to 0.9× of its zoom (most of the way in 400 ms) while the shot flies. */
 const FIRE_ZOOM = 0.9;
@@ -171,6 +173,8 @@ interface ShotRun extends Running {
   lastMs: number | null;
   /** Something has landed: the camera may push in once nothing is flying. */
   landed: boolean;
+  /** A Special Shot's explosion or strike has landed: the push-in goal is PUSH_IN_SS from then on. */
+  ssLanded: boolean;
   /** A Special Shot (its release flash is doubled). */
   ss: boolean;
   /** The first projectile has launched (the release played, or was skipped as late). */
@@ -472,7 +476,7 @@ export class BattleScene implements DragFeedback {
     this.shot = {
       pb: new Playback(msg.events, msg.durationMs), start: now - elapsed, warp: new TimeWarp(ahead, msg.durationMs), impacts, events: msg.events,
       vehicle: launch?.type === 'projectile' ? weaponInfo(launch.weapon).vehicle : null, drillEntries: drillEntries(msg.events),
-      slow: ahead.find((b): b is Extract<Bend, { kind: 'slow' }> => b.kind === 'slow') ?? null, lastMs: null, landed: false,
+      slow: ahead.find((b): b is Extract<Bend, { kind: 'slow' }> => b.kind === 'slow') ?? null, lastMs: null, landed: false, ssLanded: false,
       ss: msg.slot === 'ss', released: false, cutIn: msg.slot === 'ss' && elapsed < CUT_IN_MS ? this.cutInFor(msg) : null,
       stung: false,
     };
@@ -718,6 +722,11 @@ export class BattleScene implements DragFeedback {
     }
   }
 
+  private landedBy(shot: ShotRun, impact: Impact): void {
+    shot.landed = true;
+    if (impact.slot === 'ss') shot.ssLanded = true;
+  }
+
   /**
    * One event, as it happens on screen (world clock `fxNow`), of `shot` (null: an item's or a
    * forfeit's). A `live` event also sounds and gets the flashy effects; a skipped
@@ -736,7 +745,7 @@ export class BattleScene implements DragFeedback {
       case 'explosion':
         this.fx.impact(impact!, now, !live);
         if (live) this.blastTint(e.x, e.y, e.radius);
-        if (this.shot) this.shot.landed = true;
+        if (this.shot) this.landedBy(this.shot, impact!);
         break;
       case 'terrain':
         this.terrain.apply(e.change);
@@ -789,7 +798,7 @@ export class BattleScene implements DragFeedback {
       case 'strike':
         if (live) this.fx.strike(e.x, e.fromY, e.toY, now);
         this.fx.impact(impact!, now, !live);
-        if (this.shot) this.shot.landed = true;
+        if (this.shot) this.landedBy(this.shot, impact!);
         break;
     }
   }
@@ -1165,7 +1174,7 @@ export class BattleScene implements DragFeedback {
 
   /**
    * The render-only look of the shot: once fired it eases out to ×0.9; once something has landed
-   * and nothing flies, the camera holds on it pushing in to ×1.08; in the slow-motion window it
+   * and nothing flies, the camera holds on it pushing in to ×1.08 (×1.16 once a Special Shot has landed, for the rest of the shot); in the slow-motion window it
    * eases ×1.04 and warms the world. All ease back once the shot ends (fastForward drops them at
    * once). The motion setting's `pushIn` switches the zoom-out and the push-in.
    */
@@ -1175,7 +1184,7 @@ export class BattleScene implements DragFeedback {
     let push = 1;
     let warm = 0;
     if (shot && look.pushIn && shot.landed && !this.shotFrame?.projectiles.length) {
-      push = PUSH_IN;
+      push = shot.ssLanded ? PUSH_IN_SS : PUSH_IN;
     } else if (shot?.slow && look.slowLook && this.shotMs >= shot.slow.from && this.shotMs < shot.slow.to) {
       push = SLOW_ZOOM;
       warm = 1;

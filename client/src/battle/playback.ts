@@ -26,18 +26,20 @@ export interface PlaybackFrame {
   projectiles: PlaybackProjectile[];
   /** Events with t in (previous ms, ms], in order. */
   newlyFired: ShotEvent[];
-  /** The lead projectile (launched first among those flying), else the last explosion so far. */
+  /** The lead projectile (launched first among those flying), else the last explosion or strike so far. */
   focus: { x: number; y: number } | null;
 }
 
 type ProjectileEvent = Extract<ShotEvent, { type: 'projectile' }>;
 type ExplosionEvent = Extract<ShotEvent, { type: 'explosion' }>;
+type StrikeEvent = Extract<ShotEvent, { type: 'strike' }>;
 
 export class Playback {
   private readonly events: ShotEvent[];
   /** Projectile events with a path to fly, by launch time then id. */
   private readonly flights: ProjectileEvent[];
   private readonly explosions: ExplosionEvent[];
+  private readonly strikes: StrikeEvent[];
   /** Index of the first event not yet fired. */
   private next = 0;
   // Reused between calls: playback runs every animation frame.
@@ -52,6 +54,7 @@ export class Playback {
       .filter((e): e is ProjectileEvent => e.type === 'projectile' && e.path.length >= 2)
       .sort((a, b) => a.t - b.t || a.id - b.id);
     this.explosions = this.events.filter((e): e is ExplosionEvent => e.type === 'explosion');
+    this.strikes = this.events.filter((e): e is StrikeEvent => e.type === 'strike');
   }
 
   /**
@@ -99,7 +102,17 @@ export class Playback {
         if (e.t > ms) break;
         boom = e;
       }
-      if (boom) {
+      let strike: StrikeEvent | null = null;
+      for (const e of this.strikes) {
+        if (e.t > ms) break;
+        strike = e;
+      }
+      // The later of the two; a tie goes to the strike (its beam lands with the blast).
+      if (strike && (!boom || strike.t >= boom.t)) {
+        this.focusPoint.x = strike.x;
+        this.focusPoint.y = strike.fromY;
+        f.focus = this.focusPoint;
+      } else if (boom) {
         this.focusPoint.x = boom.x;
         this.focusPoint.y = boom.y;
         f.focus = this.focusPoint;

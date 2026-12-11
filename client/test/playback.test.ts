@@ -77,6 +77,22 @@ describe('Playback', () => {
     expect(pb.at(4 * STEP + 500).focus).toEqual({ x: 130, y: 0 });
   });
 
+  test('focuses on a landed strike when nothing flies', () => {
+    const strike: ShotEvent = { t: 300, type: 'strike', x: 90, fromY: 40, toY: 120, weapon: 'chili-beam' };
+    const pb = new Playback([strike], 2000);
+    expect(pb.at(299).focus).toBeNull();
+    expect(pb.at(300).focus).toEqual({ x: 90, y: 40 });
+    expect(pb.at(1500).focus).toEqual({ x: 90, y: 40 });
+  });
+
+  test('focuses on whichever of explosion or strike landed last', () => {
+    const strike: ShotEvent = { t: 300, type: 'strike', x: 90, fromY: 40, toY: 120, weapon: 'chili-beam' };
+    const pb = new Playback([boom(200, 10, 5), strike, boom(500, 70, 8)], 2000);
+    expect(pb.at(250).focus).toEqual({ x: 10, y: 5 });
+    expect(pb.at(400).focus).toEqual({ x: 90, y: 40 });
+    expect(pb.at(600).focus).toEqual({ x: 70, y: 8 });
+  });
+
   test('focus is null before anything happens', () => {
     const pb = new Playback([proj(300, 0, [[0, 0], [1, 1]])], 1000);
     expect(pb.at(100).focus).toBeNull();

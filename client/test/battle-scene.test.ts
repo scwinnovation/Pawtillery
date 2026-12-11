@@ -20,7 +20,7 @@ import type { AppContext, Router } from '../src/router';
 import type { Camera } from '../src/battle/camera';
 import { clampCamera, screenToWorld, worldToScreen } from '../src/battle/camera';
 import { TerrainLayer } from '../src/battle/terrain-layer';
-import { BattleScene, END_BEAT_MS, chipRect, type SceneOptions } from '../src/battle/scene';
+import { BattleScene, END_BEAT_MS, PUSH_IN_SS, chipRect, type SceneOptions } from '../src/battle/scene';
 import { FakeSocket } from './fake-socket';
 import { installFakePath2D, mockContext } from './mock-canvas';
 import { pointer } from './pointer';
@@ -1205,6 +1205,45 @@ describe('BattleScene', () => {
       expect(order[0]).toBe('underlay');
       expect(order.indexOf('underlay')).toBeLessThan(order.indexOf('unit'));
       vi.mocked(art.drawUnit).mockRestore();
+    });
+
+    describe('push-in goal', () => {
+      const pushAfter = (events: ShotEvent[], slot: 's1' | 'ss', checks: number[], level?: string) => {
+        if (level) localStorage.setItem('game.motion', level);
+        try {
+          const { scene, fire } = setup();
+          const { msg } = fire(70);
+          const t0 = performance.now();
+          scene.tick(t0);
+          scene.onShot({ ...msg, slot, events, durationMs: 6000 });
+          return checks.map((at, i) => {
+            run(scene, t0, i ? checks[i - 1]! + 10 : 0, at);
+            return inner(scene).push;
+          });
+        } finally {
+          localStorage.removeItem('game.motion');
+        }
+      };
+      const subShell = (t: number): ShotEvent => ({ t, type: 'explosion', x: 1200, y: 600, radius: 34, weapon: 'popcorn-storm' });
+
+      test('an SS landing pushes in to 1.16 and stays there for the shot', () => {
+        expect(PUSH_IN_SS).toBe(1.16);
+        const [first, later] = pushAfter([subShell(100), subShell(2500), subShell(2540)], 'ss', [2000, 4500]);
+        expect(first).toBeCloseTo(1.16, 2);
+        expect(later).toBeCloseTo(1.16, 2);
+      });
+
+      test('S1 pushes in to 1.08', () => {
+        const [p] = pushAfter([{ t: 100, type: 'explosion', x: 1200, y: 600, radius: 32, weapon: 'popcorn' }], 's1', [2000]);
+        expect(p).toBeCloseTo(1.08, 2);
+      });
+
+      test('motion Off pushes in to neither', () => {
+        const [ss] = pushAfter([subShell(100)], 'ss', [2000], 'off');
+        expect(ss).toBe(1);
+        const [s1] = pushAfter([{ t: 100, type: 'explosion', x: 1200, y: 600, radius: 32, weapon: 'popcorn' }], 's1', [2000], 'off');
+        expect(s1).toBe(1);
+      });
     });
 
     test('fastForward clears flash, lettering and push-in', () => {
