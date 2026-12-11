@@ -821,7 +821,8 @@ export class BattleFx {
   /**
    * The lettering, off every unit hit since its headline, its blast core, the live damage numbers
    * and the `keepOff` boxes (`placeLetter`: above its own unit, else beside, else below), inside the
-   * view. Its spot is kept in world units from the core, so it rides a zoom rather than hop.
+   * view. Its spot is kept from the core with its near edge in world units (`Placement`), so it
+   * rides a zoom rather than hop.
    */
   private drawLetter(ctx: Ctx, w: number, h: number, cam: Camera): void {
     const l = this.letter;
