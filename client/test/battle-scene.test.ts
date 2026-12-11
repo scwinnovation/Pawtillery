@@ -13,6 +13,7 @@ import { drawHandle } from '../src/battle/aim';
 import { CutIn } from '../src/battle/cut-in';
 import type { AimScreen } from '../src/battle/drag';
 import { BattleFx } from '../src/battle/fx';
+import { Hud } from '../src/battle/hud';
 import { MatchMirror } from '../src/battle/mirror';
 import { findImpacts, planBends } from '../src/battle/impact-plan';
 import type { SoundBoard } from '../src/audio/sfx';
@@ -1610,6 +1611,33 @@ describe('BattleScene', () => {
       expect(calls.slice(dim)).toContain('roundRect');
       expect(calls.slice(dim)).toContain('fillText');
       expect(calls.slice(0, dim)).not.toContain('fillText');
+    });
+
+    test('the comic word keeps off the HUD (measured on a resize and at each shot) and every name plate drawn', () => {
+      const band = { x0: 0, y0: 0, x1: 844, y1: 50 };
+      const measure = vi.spyOn(Hud.prototype, 'keepOffBoxes').mockReturnValue([band]);
+      const { scene, fire } = setup();
+      expect(measure).toHaveBeenCalled();
+      measure.mockClear();
+      scene.onShot(fire(70).msg);
+      expect(measure).toHaveBeenCalledTimes(1);
+      const keepOff = vi.spyOn(BattleFx.prototype, 'keepOff');
+      const clear = vi.spyOn(BattleFx.prototype, 'clearKeepOff');
+      const screen = vi.spyOn(BattleFx.prototype, 'drawScreen');
+      const t0 = performance.now();
+      scene.tick(t0 + 16);
+      expect(clear).toHaveBeenCalledTimes(1);
+      expect(clear.mock.invocationCallOrder[0]!).toBeLessThan(keepOff.mock.invocationCallOrder[0]!);
+      expect(keepOff.mock.invocationCallOrder.at(-1)!).toBeLessThan(screen.mock.invocationCallOrder[0]!);
+      const boxes = keepOff.mock.calls.map(([x0, y0, x1, y1]) => ({ x0, y0, x1, y1 }));
+      expect(boxes[0]).toEqual(band);
+      // Then one plate per unit: 26 px tall pills, at least 64 px wide.
+      const plates = boxes.slice(1);
+      expect(plates).toHaveLength(2);
+      for (const p of plates) {
+        expect(p.y1 - p.y0).toBe(26);
+        expect(p.x1 - p.x0).toBeGreaterThanOrEqual(64);
+      }
     });
 
     test('additive blending only while frames take at most 20 ms', () => {

@@ -45,6 +45,8 @@ export const GLINT_MS = 200;
 const GLINT_POOL = 6;
 const GLINT_R = 15;
 const NUMBER_POP_MS = 180;
+/** The numbers' pop at its biggest (`numberPop`). */
+const NUMBER_POP_PEAK = 1.25;
 const NUMBER_PX = 38;
 const PHONE_NUMBER_PX = 30;
 const BIG_NUMBER_PX = 48;
@@ -119,10 +121,10 @@ export function numberStyle(
 /** The numbers' pop: 0.4 → 1.25 → 1.0 over 180 ms (the peak at two thirds). */
 function numberPop(ageMs: number): number {
   const peakAt = (NUMBER_POP_MS * 2) / 3;
-  if (ageMs < peakAt) return 0.4 + 0.85 * easeOutQuad(Math.max(0, ageMs) / peakAt);
+  if (ageMs < peakAt) return 0.4 + (NUMBER_POP_PEAK - 0.4) * easeOutQuad(Math.max(0, ageMs) / peakAt);
   if (ageMs < NUMBER_POP_MS) {
     const q = (ageMs - peakAt) / (NUMBER_POP_MS - peakAt);
-    return 1.25 - 0.25 * q * q;
+    return NUMBER_POP_PEAK - (NUMBER_POP_PEAK - 1) * q * q;
   }
   return 1;
 }
@@ -245,6 +247,9 @@ export class BattleFx {
   private readonly avoid: Box[] = [];
   private readonly core: Box = { x0: 0, y0: 0, x1: 0, y1: 0 };
   private readonly placed = newPlacement();
+  /** What else the lettering keeps off without going around it (the HUD, name plates): the list handed to the layout, and its pooled boxes. */
+  private readonly keepOffs: Box[] = [];
+  private readonly keepOffPool: Box[] = [];
   /** The sky dim (world clock): from `from` until `until`, then fading out. */
   private readonly dim = { amount: 0, from: 0, until: -Infinity };
 
@@ -527,6 +532,25 @@ export class BattleFx {
   }
 
   /**
+   * Forgets the screen boxes the lettering keeps off (`keepOff`). The scene clears and refills them
+   * each frame, before `drawScreen`.
+   */
+  clearKeepOff(): void {
+    this.keepOffs.length = 0;
+  }
+
+  /**
+   * A screen box (CSS px) the lettering keeps off as well as the hit units and numbers: a HUD band,
+   * a name plate. It never joins the impact's cluster, so the word does not go around it. Pooled.
+   */
+  keepOff(x0: number, y0: number, x1: number, y1: number): void {
+    const i = this.keepOffs.length;
+    let b = this.keepOffPool[i];
+    if (!b) this.keepOffPool.push((b = { x0: 0, y0: 0, x1: 0, y1: 0 }));
+    this.keepOffs.push(setBox(b, x0, y0, x1, y1));
+  }
+
+  /**
    * A damage or heal number rising from (x, y), the top of the unit (world units). Given the unit's
    * `feetY`, it starts no lower than just above the unit's box (`hitZone`).
    */
@@ -698,6 +722,7 @@ export class BattleFx {
     for (const c of this.columns) if (c.kind === 'aim') c.live = false;
     this.kickAt = -Infinity;
     this.letter.live = false;
+    this.placed.kept = false;
     this.hitCount = 0;
     this.cancelTimers();
     for (const l of this.links) l.live = false;
@@ -787,8 +812,9 @@ export class BattleFx {
   }
 
   /**
-   * The lettering, off every unit hit since its headline, its blast core and the live damage
-   * numbers (`placeLetter`: above its own unit, else beside, else below), inside the view.
+   * The lettering, off every unit hit since its headline, its blast core, the live damage numbers
+   * and the `keepOff` boxes (`placeLetter`: above its own unit, else beside, else below), inside the
+   * view. Its spot is kept in world units from the core, so it rides a zoom rather than hop.
    */
   private drawLetter(ctx: Ctx, w: number, h: number, cam: Camera): void {
     const l = this.letter;
@@ -799,19 +825,22 @@ export class BattleFx {
     const avoid = this.avoid;
     avoid.length = 0;
     for (let i = 0; i < this.hitCount; i++) avoid.push(hitZone(this.hits[i]!.x, this.hits[i]!.y, cam, w, h, this.box(avoid.length)));
+    // Each number is reserved over the rest of its rise at its pop's peak size: from its top at the
+    // end of its life down to its bottom now. So it never rises into a spot the word has kept.
     for (const n of this.numbers) {
       if (!n.live) continue;
       const nx = (n.x - cam.x) * cam.zoom + w / 2;
-      const nhw = (n.text.length * n.px * 0.66) / 2 * 1.25;
-      const ny = numberY(n, this.real - n.start, cam, h);
-      const top = ny - n.px * 0.65 * 1.25 - (n.tag ? n.px * 0.75 : 0);
-      avoid.push(setBox(this.box(avoid.length), nx - nhw, top, nx + nhw, ny + n.px * 0.65 * 1.25));
+      const nhw = (n.text.length * n.px * 0.66) / 2 * NUMBER_POP_PEAK;
+      const half = n.px * 0.65 * NUMBER_POP_PEAK;
+      const top = numberY(n, NUMBER_MS, cam, h) - half - (n.tag ? n.px * 0.75 : 0);
+      const bottom = numberY(n, this.real - n.start, cam, h) + half;
+      avoid.push(setBox(this.box(avoid.length), nx - nhw, top, nx + nhw, bottom));
     }
     const sx = (l.x - cam.x) * cam.zoom + w / 2;
     const sy = (l.y - cam.y) * cam.zoom + h / 2;
     const core = l.r * CORE_R * cam.zoom;
     setBox(this.core, sx - core, sy - core, sx + core, sy + core);
-    const p = placeLetter(hw, hh, this.core, avoid, w, h, LETTER_GAP, this.placed);
+    const p = placeLetter(hw, hh, this.core, avoid, w, h, LETTER_GAP, this.placed, cam.zoom, this.keepOffs);
     drawLettering(ctx, l.text, p.x, p.y, this.real - l.start, px);
   }
 

@@ -3,8 +3,8 @@ import { setSpriteFactory } from '../src/art/fx/sprites';
 import { MAX_PARTICLES } from '../src/art/fx/particles';
 import { BattleFx, numberStyle } from '../src/battle/fx';
 import type { Impact } from '../src/battle/impact-plan';
-import { hitZone } from '../src/battle/letter-layout';
-import { drawLettering, LETTER_PEAK, letterHalfH, letterHalfW } from '../src/art/fx/lettering';
+import { hitZone, type Box } from '../src/battle/letter-layout';
+import { drawLettering, LETTER_MS, LETTER_PEAK, letterHalfH, letterHalfW } from '../src/art/fx/lettering';
 import { UNIT_VISUAL_TOP } from '../src/art/vehicles';
 import { MOTION, type MotionLevel } from '../src/battle/motion';
 import { OUTLINE } from '../src/art/palette';
@@ -254,6 +254,104 @@ describe('BattleFx', () => {
           for (const [x, y] of feet) expect(overlaps(word, hitZone(x, y, cam, W, H)), where).toBe(false);
           expect(insideView(word, W, H, 8), where).toBe(true);
         }
+      }
+    }
+  });
+
+  /** The word's drawn centre on every 16 ms frame of its life (and its box at the last frame drawn). */
+  const wordTrack = (
+    fx: BattleFx, W: number, H: number, cam: { x: number; y: number; zoom: number }, zoomAt: (ms: number) => number = () => cam.zoom,
+  ): { x: number; y: number; box: Box }[] => {
+    const seen: { x: number; y: number; box: Box }[] = [];
+    for (let ms = 16; ms < LETTER_MS; ms += 16) {
+      fx.update(ms, 16, () => null);
+      cam.zoom = zoomAt(ms);
+      vi.mocked(drawLettering).mockClear();
+      fx.drawScreen(mockContext().ctx, W, H, cam, ms);
+      const call = vi.mocked(drawLettering).mock.calls.at(-1);
+      if (!call) break;
+      const [, text, x, y, , px] = call;
+      const hw = letterHalfW(text, px) * LETTER_PEAK;
+      const hh = letterHalfH(px) * LETTER_PEAK;
+      seen.push({ x, y, box: { x0: x - hw, y0: y - hh, x1: x + hw, y1: y + hh } });
+    }
+    return seen;
+  };
+  /** The biggest move of the word between two frames (px). */
+  const biggestStep = (seen: { x: number; y: number }[]): number => {
+    let most = 0;
+    for (let i = 1; i < seen.length; i++) most = Math.max(most, Math.hypot(seen[i]!.x - seen[i - 1]!.x, seen[i]!.y - seen[i - 1]!.y));
+    return most;
+  };
+  /** A 320 direct hit on a unit standing at (feetX, feetY), as the scene reports it: the impact, the hit, its number. */
+  const directHit = (fx: BattleFx, feetX: number, feetY: number): void => {
+    fx.update(0, 16, () => null);
+    fx.impact(imp({ direct: true, headline: true, x: feetX, y: feetY - 30 }), 0);
+    fx.markHit(feetX, feetY);
+    fx.number(feetX, feetY + UNIT_VISUAL_TOP, 320, 'direct', 0, feetY);
+  };
+
+  it('the word holds still while the number rises, on desktop and on a phone', () => {
+    for (const { phone, W, H } of [{ phone: false, W: 1280, H: 720 }, { phone: true, W: 844, H: 390 }]) {
+      const fx = make('full', phone);
+      directHit(fx, 1000, 600);
+      const seen = wordTrack(fx, W, H, { x: 1000, y: 570, zoom: 0.7 });
+      expect(seen.length, `${W}×${H}`).toBeGreaterThan(30);
+      expect(biggestStep(seen), `${W}×${H}`).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it('the word holds still through a Special Shot push-in (zoom 0.7 → ×1.16), on desktop and on a phone', () => {
+    for (const { phone, W, H } of [{ phone: false, W: 1280, H: 720 }, { phone: true, W: 844, H: 390 }]) {
+      const fx = make('full', phone);
+      directHit(fx, 1000, 600);
+      // The scene's push-in: eased toward its goal at rate 5/s.
+      const zoomAt = (ms: number) => 0.7 * (1 + (1.16 - 1) * (1 - Math.exp((-5 * ms) / 1000)));
+      const seen = wordTrack(fx, W, H, { x: 1000, y: 570, zoom: 0.7 }, zoomAt);
+      expect(seen.length, `${W}×${H}`).toBeGreaterThan(30);
+      expect(biggestStep(seen), `${W}×${H}`).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it('clearTransient forgets the word\'s spot', () => {
+    const fx = make();
+    directHit(fx, 1000, 600);
+    fx.drawScreen(mockContext().ctx, 1280, 720, { x: 1000, y: 570, zoom: 0.7 }, 0);
+    expect((fx as unknown as { placed: { kept: boolean } }).placed.kept).toBe(true);
+    fx.clearTransient();
+    expect((fx as unknown as { placed: { kept: boolean } }).placed.kept).toBe(false);
+  });
+
+  it('the word keeps off the HUD bands and every name plate on a phone', () => {
+    const W = 844;
+    const H = 390;
+    // The phone HUD as laid out (CSS px): the top band, the chat toggle under it, the bottom band.
+    const hud: Box[] = [{ x0: 0, y0: 0, x1: W, y1: 50 }, { x0: 12, y0: 48, x1: 56, y1: 92 }, { x0: 0, y0: 282, x1: W, y1: H }];
+    const zoom = 0.54;
+    // The hit unit's feet on screen: mid-view, high up under the top band, low over the bottom band, at the edges.
+    for (const [sx, sy] of [[422, 250], [422, 150], [422, 280], [60, 250], [790, 250], [300, 200]] as [number, number][]) {
+      const cam = { x: 1000, y: 600, zoom };
+      const feetX = cam.x + (sx - W / 2) / zoom;
+      const feetY = cam.y + (sy - H / 2) / zoom;
+      // Its plate, and a neighbour's plate beside it (as drawn: 26 px tall, 16 px over the unit's top).
+      const plate = (x: number): Box => ({ x0: x - 45, y0: sy + UNIT_VISUAL_TOP * zoom - 28, x1: x + 45, y1: sy + UNIT_VISUAL_TOP * zoom - 2 });
+      const plates = [plate(sx), plate(sx + (sx < W / 2 ? 150 : -150))];
+      const fx = make('full', true);
+      directHit(fx, feetX, feetY);
+      const where = `feet on screen at ${sx},${sy}`;
+      for (let ms = 64; ms + 16 < LETTER_MS; ms += 64) {
+        fx.update(ms, 64, () => null);
+        fx.clearKeepOff();
+        for (const b of [...hud, ...plates]) fx.keepOff(b.x0, b.y0, b.x1, b.y1);
+        vi.mocked(drawLettering).mockClear();
+        fx.drawScreen(mockContext().ctx, W, H, cam, ms);
+        const [, text, lx, ly, , px] = vi.mocked(drawLettering).mock.calls.at(-1)!;
+        const hw = letterHalfW(text, px) * LETTER_PEAK;
+        const hh = letterHalfH(px) * LETTER_PEAK;
+        const word = { x0: lx - hw, y0: ly - hh, x1: lx + hw, y1: ly + hh };
+        for (const b of [...hud, ...plates]) expect(overlaps(word, b), `${where}: word over ${JSON.stringify(b)}`).toBe(false);
+        expect(overlaps(word, hitZone(feetX, feetY, cam, W, H)), where).toBe(false);
+        expect(insideView(word, W, H, 8), where).toBe(true);
       }
     }
   });

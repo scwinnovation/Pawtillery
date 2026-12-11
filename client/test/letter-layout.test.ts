@@ -161,6 +161,33 @@ describe('placeLetter', () => {
     expect([out.x, out.y]).toEqual([200, 400 - GAP - HH]);
   });
 
+  it('keeps off a keepOff box without going around it (a HUD band right under the unit)', () => {
+    const zone = box(180, 400, 220, 470);
+    const c = core(200, 455);
+    const band = box(0, 472, W, H); // the bottom HUD, 2 px under the feet
+    const p = placeLetter(HW, HH, c, [zone], W, H, GAP, newPlacement(), 1, [band]);
+    // Still above its unit: the band did not join the cluster (which would span the whole width).
+    expect([p.x, p.y]).toEqual([200, 400 - GAP - HH]);
+    // A top band over that spot as well: beside the unit (as a cluster box the band would rule that out), clear of everything.
+    const top = box(0, 0, W, 380);
+    const beside = placeLetter(HW, HH, c, [zone], W, H, GAP, newPlacement(), 1, [band, top]);
+    expectClear(beside, [zone, band, top], c);
+    expect(Math.abs(beside.x - 200)).toBeGreaterThanOrEqual(20 + GAP + HW);
+  });
+
+  it('keeps its spot through a zoom: the edge nearest the core rides the world, the word keeps its size', () => {
+    const out = newPlacement();
+    const zone = box(180, 400, 220, 470);
+    const c = core(200, 455);
+    placeLetter(HW, HH, c, [zone], W, H, GAP, out, 0.5);
+    const gapBelow = 400 - (out.y + HH); // the word's bottom edge to the unit's top
+    // Zoomed ×2 about the core's centre: the world offsets double, the word's half height does not.
+    const z2 = (b: Box): Box => box(200 + (b.x0 - 200) * 2, 455 + (b.y0 - 455) * 2, 200 + (b.x1 - 200) * 2, 455 + (b.y1 - 455) * 2);
+    placeLetter(HW, HH, z2(c), [z2(zone)], W, H, GAP, out, 1);
+    expect(out.x).toBeCloseTo(200, 9);
+    expect(455 - (out.y + HH)).toBeCloseTo((455 - 400 + gapBelow) * 2, 9);
+  });
+
   it('reuses a given out', () => {
     const out = newPlacement();
     expect(placeLetter(HW, HH, core(200, 455), [box(180, 400, 220, 470)], W, H, GAP, out)).toBe(out);

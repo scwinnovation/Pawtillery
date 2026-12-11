@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { Hud, type HudState } from '../src/battle/hud';
 
 const state = (over: Partial<HudState> = {}): HudState => ({
@@ -34,6 +34,31 @@ beforeEach(() => {
 });
 
 describe('Hud', () => {
+  test('keepOffBoxes: the top band and the bottom band across the view, the chat column on its own (phone layout)', () => {
+    const hud = new Hud(root);
+    // The phone layout as measured in a browser at 844×390 (client px; the canvas at 0, 0).
+    const at: Record<string, [number, number, number, number]> = {
+      'hud-wind': [12, 6, 83, 42], 'hud-top-center': [245, 6, 599, 48], 'hud-top-right': [607, 6, 832, 50],
+      'hud-chat-slot': [12, 48, 56, 92], 'hud-move-slot': [12, 332, 124, 384], 'hud-center': [156, 282, 576, 384],
+      'hud-shots': [608, 308, 832, 384],
+    };
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const r = at[[...this.classList].find((c) => c in at) ?? ''];
+      const [l, t, rt, b] = r ?? [0, 0, 0, 0];
+      return { left: l, top: t, right: rt, bottom: b, width: rt - l, height: b - t, x: l, y: t, toJSON: () => ({}) } as DOMRect;
+    });
+    expect(hud.keepOffBoxes(0, 0, 844, 390)).toEqual([
+      { x0: 0, y0: 0, x1: 844, y1: 50 },
+      { x0: 12, y0: 48, x1: 56, y1: 92 },
+      { x0: 0, y0: 282, x1: 844, y1: 390 },
+    ]);
+    // Relative to the canvas's own top left.
+    expect(hud.keepOffBoxes(0, 10, 844, 380)[0]).toEqual({ x0: 0, y0: 0, x1: 844, y1: 40 });
+    vi.restoreAllMocks();
+    // Nothing laid out (no layout engine): nothing to keep off.
+    expect(hud.keepOffBoxes(0, 0, 844, 390)).toEqual([]);
+  });
+
   test('shows wind, timer, angle and gauges', () => {
     const hud = new Hud(root);
     hud.update(state());

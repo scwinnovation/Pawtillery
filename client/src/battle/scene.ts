@@ -47,6 +47,7 @@ import { Hud, type HudState } from './hud';
 import { bendsAfter, drillEntries, findImpacts, planBends, type Impact } from './impact-plan';
 import { installKeyboard } from './input-keyboard';
 import { installTouch } from './input-touch';
+import type { Box } from './letter-layout';
 import { createMatchChat, type MatchChat } from './match-chat';
 import { MatchMirror } from './mirror';
 import { MOTION, isPhoneView, loadMotion, saveMotion, type MotionLevel } from './motion';
@@ -338,6 +339,8 @@ export class BattleScene implements DragFeedback {
   private readonly shotLook: ProjectileLook = { scale: SHOT_SCALE, ss: false, outlineBoost: 0 };
   /** The HUD's top corners are stepped back for a cut-in (the `cut-in` class on the HUD root). */
   private hudFaded = false;
+  /** The HUD's boxes over the canvas (CSS px) the comic word keeps off: measured on a resize and at each shot. */
+  private hudBoxes: Box[] = [];
   /** The one canvas the SS cut-in's portrait is drawn into, redrawn for each Special Shot. */
   private portrait: { canvas: HTMLCanvasElement; g: CanvasRenderingContext2D | null } | null = null;
 
@@ -486,6 +489,7 @@ export class BattleScene implements DragFeedback {
     };
     this.shooterId = msg.unitId;
     this.shotFrame = null;
+    this.measureHud();
     this.shotTurn = fired ? { turn: fired, secondsLeft: secondsLeft(fired, msg.serverNow) } : null;
     this.freeLook = false;
     // The cut-in's sweep, for everyone who sees it start (not a late joiner).
@@ -1335,6 +1339,9 @@ export class BattleScene implements DragFeedback {
     }
     this.fx.drawSkyDim(g, w, hgt);
     this.drawAim(g, rc);
+    // The comic word keeps off the HUD and the name plates (drawPlates adds each plate).
+    this.fx.clearKeepOff();
+    for (const b of this.hudBoxes) this.fx.keepOff(b.x0, b.y0, b.x1, b.y1);
     this.drawPlates(g, wnow, rc);
     this.fx.drawScreen(g, w, hgt, rc, wnow);
     if (f) this.drawOffscreenShots(g, f, rc);
@@ -1402,6 +1409,7 @@ export class BattleScene implements DragFeedback {
       if (!u.plateW) u.plateW = Math.max(64, u.awayW + 18 + badgeW);
       const pw = u.plateW;
       const x0 = s.x - pw / 2;
+      this.fx.keepOff(x0, cy - 12, x0 + pw, cy + 14);
       g.globalAlpha = alpha * (away ? 0.7 : 1);
       // Plate: dark pill, team-coloured outline (thicker for me), name and HP bar.
       g.beginPath();
@@ -1525,6 +1533,13 @@ export class BattleScene implements DragFeedback {
     this.dpr = dpr;
     this.canvas.width = Math.round(w * dpr);
     this.canvas.height = Math.round(hgt * dpr);
+    this.measureHud();
+  }
+
+  /** Where the HUD sits over the canvas, for the comic word to keep off (reads the layout: not per frame). */
+  private measureHud(): void {
+    const c = this.canvas.getBoundingClientRect();
+    this.hudBoxes = this.hud.keepOffBoxes(c.left, c.top, this.viewW, this.viewH);
   }
 
   private leaveButton(): HTMLButtonElement {
