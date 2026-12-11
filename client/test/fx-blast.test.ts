@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BASE_BLAST, BLAST_MS, coreRadius, drawBlast, drawFlashDisc, drawScreenFlash, ringRadius, sparkCount, spawnDebris, spawnSparks,
+  BASE_BLAST, BLAST_MS, coreRadius, drawBlast, drawBlastBody, drawFlashDisc, drawScreenFlash, ringRadius, sparkCount, spawnDebris,
+  spawnSparks,
 } from '../src/art/fx/blast';
+import { SOIL_DEPTH, traceShape, type BlastShape } from '../src/art/fx/blast-shapes';
 import { LETTER_IN_MS, WORDS, drawLettering, letterScale } from '../src/art/fx/lettering';
 import { Particles } from '../src/art/fx/particles';
 import { setSpriteFactory } from '../src/art/fx/sprites';
 import { VEHICLE_IDS } from '@game/shared';
 import { mockContext } from './mock-canvas';
+import { reach } from './path-reach';
 
 function fakeCanvas(w: number, h: number): HTMLCanvasElement {
   return { width: w, height: h, getContext: () => mockContext().ctx } as unknown as HTMLCanvasElement;
@@ -70,6 +73,81 @@ describe('blast layers', () => {
     drawScreenFlash(off.ctx, 800, 600, 120, 1);
     drawScreenFlash(off.ctx, 800, 600, 10, 0);
     expect(off.calls).not.toContain('fillRect');
+  });
+});
+
+describe('blast shapes', () => {
+  const SHAPES: readonly BlastShape[] = ['fire', 'splat', 'leafy', 'heat', 'pop', 'soil'];
+  const body = (shape: BlastShape, r: number, age: number) => {
+    const m = mockContext();
+    m.ctx.globalAlpha = 1;
+    drawBlastBody(m.ctx, r, age, { ...BASE_BLAST, shape });
+    return m;
+  };
+
+  it('every shape stays within the ring or core at every age', () => {
+    for (const shape of SHAPES) {
+      for (const r of [28, 40, 75]) {
+        let drawn = 0;
+        for (let age = 0; age <= 900; age += 10) {
+          const { log } = body(shape, r, age);
+          if (log.some((e) => e.name === 'fill')) drawn++;
+          expect(reach(log), `${shape} r ${r} age ${age}`).toBeLessThanOrEqual(Math.max(ringRadius(r, age), coreRadius(r, age)) + 1e-6);
+        }
+        expect(drawn, `${shape} r ${r}`).toBeGreaterThan(30);
+      }
+    }
+  });
+
+  it('shapes are distinct', () => {
+    const paths = SHAPES.map((shape) => JSON.stringify(body(shape, 40, 200).log.map((e) => [e.name, e.args])));
+    expect(new Set(paths).size).toBe(SHAPES.length);
+  });
+
+  it('the soil mound reaches no deeper than 0.3rr below the centre line', () => {
+    for (const rr of [10, 24.36, 40, 75]) {
+      for (const n of [9, 10, 11, 12]) {
+        const ink = Math.min(Math.max(1.5, rr * 0.05), rr * 0.1);
+        // The ink, shade and base-tone passes, as the blast draws them.
+        const passes = [
+          (ctx: CanvasRenderingContext2D) => traceShape(ctx, 'soil', rr, ink, n),
+          (ctx: CanvasRenderingContext2D) => traceShape(ctx, 'soil', rr, 0, n, ink),
+          (ctx: CanvasRenderingContext2D) => traceShape(ctx, 'soil', rr, 0, n, ink, -0.16, -0.18, 0.8),
+        ];
+        for (const pass of passes) {
+          const { ctx, log } = mockContext();
+          pass(ctx);
+          let down = -Infinity;
+          for (const { name, args } of log) {
+            const a = args as number[];
+            if (name === 'arc') down = Math.max(down, a[1]! + a[2]!);
+            else if (name === 'moveTo' || name === 'lineTo') down = Math.max(down, a[1]!);
+          }
+          expect(down, `rr ${rr} n ${n}`).toBeLessThanOrEqual(SOIL_DEPTH * rr + 1e-9);
+          expect(down).toBeGreaterThan(0);
+        }
+      }
+    }
+  });
+
+  it('drawBlastBody uses no transforms', () => {
+    for (const shape of SHAPES) {
+      for (let age = 0; age <= 900; age += 50) {
+        const { calls } = body(shape, 40, age);
+        for (const t of ['translate', 'rotate', 'scale', 'setTransform', 'transform']) expect(calls, `${shape} ${age}`).not.toContain(t);
+      }
+    }
+  });
+
+  it('the crate keeps the fire shape: drawBlast draws its body at the blast centre', () => {
+    expect(BASE_BLAST.shape).toBe('fire');
+    const whole = mockContext();
+    whole.ctx.globalAlpha = 1;
+    drawBlast(whole.ctx, 100, 50, 40, 150, BASE_BLAST);
+    expect(whole.log.filter((e) => e.name === 'translate').map((e) => e.args)).toEqual([[100, 50]]);
+    const fills = (log: typeof whole.log) => log.filter((e) => e.name === 'fill').map((e) => [e.fillStyle, e.alpha]);
+    // No smoke at 150 ms: the shockwave is a stroke, so every fill is the body's.
+    expect(fills(whole.log)).toEqual(fills(body('fire', 40, 150).log));
   });
 });
 

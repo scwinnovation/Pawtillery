@@ -27,6 +27,8 @@ const at = { x: 0, y: 0 };
 
 export const POD_FX: FamilyFx = {
   ...DEFAULT_FAMILY,
+  /** A green splat: fat lobes and droplets flung to the rim. */
+  blast: { shape: 'splat', fire: ['#e9ff9a', '#8fdc3e', '#3f8f2a'], smoke: '#dcefc0', shock: '#f2ffd0' },
   trail: 'vine',
   dust(fx, x, y) {
     spawnDust(fx, x, y, POD_DUST);

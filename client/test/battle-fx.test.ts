@@ -13,6 +13,7 @@ setSpriteFactory(fakeCanvas);
 
 const imp = (o: Partial<Impact> = {}): Impact => ({
   t: 0, kind: 'explosion', x: 500, y: 400, radius: 40, weapon: 'cabbage', vehicle: 'crate-tank', slot: 's1', direct: false, index: 0,
+  run: 0, ssLayer: false, headline: false,
   ...o,
 });
 const ss = (o: Partial<Impact> = {}): Impact => imp({ weapon: 'mega-melon', slot: 'ss', radius: 75, ...o });

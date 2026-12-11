@@ -51,6 +51,8 @@ const lips = [
 
 export const ROOT_FX: FamilyFx = {
   ...DEFAULT_FAMILY,
+  /** A low, wide, lumpy mound of soil with a sandy core. */
+  blast: { shape: 'soil', fire: ['#f0d29a', '#a0703a', '#5c3a1e'], smoke: '#d8b48a', shock: '#f6e2b8' },
   trail: 'spiral',
   onImpact(fx, imp, now) {
     if (imp.kind !== 'explosion' || !(imp.radius > 0)) return;

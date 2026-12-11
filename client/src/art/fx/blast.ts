@@ -4,30 +4,36 @@
  * | age        | layer                                                            |
  * |------------|------------------------------------------------------------------|
  * | 0–60       | core grows to 0.9r (easeOutExpo), held, fading out by 300        |
- * | 40–260     | fire ring of 9–12 puffs (easeOutBack), peaking at exactly r      |
+ * | 40–260     | shaped fire ring (easeOutBack), peaking at exactly r             |
  * | 0–200      | shockwave line 0.6r → 2r, width 6 → 0                            |
  * | 260–900    | smoke rising 0.6r                                                |
  *
  * The fire core and ring stay within the real blast radius r, so the damaging footprint never
  * looks bigger than it is. Only the shockwave line, smoke, sparks and debris reach beyond it.
- * Drawing is pure (no randomness) and allocation-free.
+ * Each family's style picks the ring and core silhouettes (`blast-shapes.ts`) and the palette; the
+ * timeline is the same for all. Drawing is pure (no randomness) and allocation-free.
  */
 import type { ShotSlot } from '@game/shared';
 import { OUTLINE } from '../palette';
 import { TAU } from '../draw';
+import { hotCore, puffs, traceCore, traceShape, type BlastShape } from './blast-shapes';
 import { easeOutBack, easeOutExpo, easeOutQuad } from './ease';
 import type { Particles } from './particles';
 
 type Ctx = CanvasRenderingContext2D;
 
 export interface BlastStyle {
+  /** The ring and core silhouettes. */
+  shape: BlastShape;
   /** Hot, mid and deep fire tones. */
   fire: readonly [string, string, string];
   smoke: string;
   shock: string;
 }
 
-export const BASE_BLAST: BlastStyle = { fire: ['#ffe066', '#ff9d2e', '#e0661a'], smoke: '#c9c2d4', shock: '#fffbe0' };
+export const BASE_BLAST: BlastStyle = {
+  shape: 'fire', fire: ['#ffe066', '#ff9d2e', '#e0661a'], smoke: '#c9c2d4', shock: '#fffbe0',
+};
 
 export const BLAST_MS = 900;
 const CORE_GROW_MS = 60;
@@ -48,8 +54,6 @@ const SCREEN_FLASH_COLOR = '#fff8e0';
 const HOT_WHITE = '#fffbe8';
 /** One fixed spark colour: the sprite cache stays warm. */
 const SPARK_COLOR = '#ffe066';
-/** The largest puff is this much bigger than the base size (jitter). */
-const PUFF_JITTER = 1.15;
 
 /** Peak of easeOutBack(p, s) over [0, 1]: 1 + 4s³ / (27(s + 1)²). */
 const backPeak = (s: number): number => 1 + (4 * s ** 3) / (27 * (s + 1) ** 2);
@@ -83,29 +87,8 @@ export function ringRadius(r: number, ageMs: number): number {
   return Math.min(r, r * RING_SETTLE * easeOutBack(p, RING_BACK));
 }
 
-/** Seeded per-puff size jitter in [0.85, PUFF_JITTER]. */
-const jitter = (i: number): number => 0.85 + (PUFF_JITTER - 0.85) * (((i * 7) % 5) / 4);
-
-/**
- * Adds a ring of `n` puffs (plus a centre puff) to the current path: centres at `d` from the
- * origin (flattened to 0.85 vertically), raised by `rise`, base size `pr`, each grown by `grow`.
- */
-function puffs(ctx: Ctx, n: number, d: number, pr: number, rise: number, grow: number, dx = 0, dy = 0, k = 1): void {
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * TAU + 0.3;
-    const cx = Math.cos(a) * d + dx * pr;
-    const cy = Math.sin(a) * d * 0.85 - rise + dy * pr;
-    const rr = pr * jitter(i) * k + grow;
-    ctx.moveTo(cx + rr, cy);
-    ctx.arc(cx, cy, rr, 0, TAU);
-  }
-  const rc = d * 0.95 * k + grow;
-  ctx.moveTo(dx * pr + rc, -rise + dy * pr);
-  ctx.arc(dx * pr, -rise + dy * pr, rc, 0, TAU);
-}
-
-/** A cel-shaded cloud: ink silhouette, shade tone, then the base tone nudged up-left. */
-function cloud(ctx: Ctx, n: number, d: number, pr: number, rise: number, ink: number, base: string, shade: string): void {
+/** A cel-shaded smoke cloud of puffs: ink silhouette, shade tone, then the base tone nudged up-left. */
+function smokeCloud(ctx: Ctx, n: number, d: number, pr: number, rise: number, ink: number, base: string, shade: string): void {
   ctx.fillStyle = OUTLINE;
   ctx.beginPath();
   puffs(ctx, n, d, pr, rise, ink);
@@ -120,10 +103,29 @@ function cloud(ctx: Ctx, n: number, d: number, pr: number, rise: number, ink: nu
   ctx.fill();
 }
 
+/** The cel-shaded fire ring in `shape`, outer extent `rr` (ink included): ink, shade, then base nudged up-left. */
+function cloud(ctx: Ctx, shape: BlastShape, n: number, rr: number, ink: number, base: string, shade: string): void {
+  ctx.fillStyle = OUTLINE;
+  ctx.beginPath();
+  traceShape(ctx, shape, rr, ink, n);
+  ctx.fill();
+  ctx.fillStyle = shade;
+  ctx.beginPath();
+  traceShape(ctx, shape, rr, 0, n, ink);
+  ctx.fill();
+  ctx.fillStyle = base;
+  ctx.beginPath();
+  traceShape(ctx, shape, rr, 0, n, ink, -0.16, -0.18, 0.8);
+  ctx.fill();
+}
+
+/** Lobe count seed for a blast of radius `r`: 9–12. */
+const lobes = (r: number): number => 9 + (Math.round(r) % 4);
+
 /** The blast at (x, y) with blast radius `r`, `ageMs` into its life (nothing at or after BLAST_MS). */
 export function drawBlast(ctx: Ctx, x: number, y: number, r: number, ageMs: number, style: BlastStyle): void {
   if (!(ageMs >= 0) || ageMs >= BLAST_MS || !(r > 0)) return;
-  const n = 9 + (Math.round(r) % 4);
+  const n = lobes(r);
   const alpha0 = ctx.globalAlpha;
   ctx.save();
   ctx.translate(x, y);
@@ -147,7 +149,7 @@ export function drawBlast(ctx: Ctx, x: number, y: number, r: number, ageMs: numb
     const base = r * RING_SETTLE;
     const pr = base * 0.3 * (1 + 0.35 * k);
     ctx.globalAlpha = alpha0 * a * 0.9;
-    cloud(ctx, n, base * 0.5 * (1 + 0.3 * k), pr, r * SMOKE_RISE * easeOutQuad(k), Math.max(1.5, r * 0.04), style.smoke, style.smoke);
+    smokeCloud(ctx, n, base * 0.5 * (1 + 0.3 * k), pr, r * SMOKE_RISE * easeOutQuad(k), Math.max(1.5, r * 0.04), style.smoke, style.smoke);
     ctx.globalAlpha = alpha0 * a * 0.35;
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
@@ -155,33 +157,47 @@ export function drawBlast(ctx: Ctx, x: number, y: number, r: number, ageMs: numb
     ctx.fill();
   }
 
-  // Fire ring: its outer edge (ink included) is ringRadius, never beyond r.
+  ctx.globalAlpha = alpha0;
+  drawBlastBody(ctx, r, ageMs, style);
+  ctx.restore();
+}
+
+/**
+ * The blast's fire ring and core at the origin, in the style's shape (no shockwave, no smoke, no
+ * transform): the ring's outer edge, ink included, is ringRadius and the core's coreRadius, so
+ * neither ever reaches beyond r. Paints at the canvas's current alpha, and leaves it as found.
+ */
+export function drawBlastBody(ctx: Ctx, r: number, ageMs: number, style: BlastStyle): void {
+  if (!(ageMs >= 0) || ageMs >= BLAST_MS || !(r > 0)) return;
+  const alpha0 = ctx.globalAlpha;
+  const fire = style.fire;
+
+  // Fire ring.
   const rr = ringRadius(r, ageMs);
   if (rr > 0 && ageMs < RING_GONE_MS) {
     const ink = Math.min(Math.max(1.5, r * 0.05), rr * 0.1);
-    const pr = rr * 0.3;
-    const d = Math.max(0, rr - pr * PUFF_JITTER - ink);
-    const fire = style.fire;
     const base = ageMs < 120 ? fire[0] : ageMs < RING_TO_MS ? fire[1] : fire[2];
     const shade = ageMs < 120 ? fire[1] : fire[2];
     ctx.globalAlpha = alpha0 * (ageMs < RING_TO_MS ? 1 : 1 - (ageMs - RING_TO_MS) / (RING_GONE_MS - RING_TO_MS));
-    cloud(ctx, n, d, pr, 0, ink, base, shade);
+    cloud(ctx, style.shape, lobes(r), rr, ink, base, shade);
   }
 
-  // Core: hot white inside the hot fire tone.
+  // Core: the hot fire tone, white-hot inside for the fiery shapes.
   const cr = coreRadius(r, ageMs);
   if (cr > 0) {
     ctx.globalAlpha = alpha0 * coreAlpha(ageMs);
-    ctx.fillStyle = style.fire[0];
+    ctx.fillStyle = fire[0];
     ctx.beginPath();
-    ctx.arc(0, 0, cr, 0, TAU);
+    traceCore(ctx, style.shape, cr);
     ctx.fill();
-    ctx.fillStyle = HOT_WHITE;
-    ctx.beginPath();
-    ctx.arc(-cr * 0.08, -cr * 0.1, cr * 0.6, 0, TAU);
-    ctx.fill();
+    if (hotCore(style.shape)) {
+      ctx.fillStyle = HOT_WHITE;
+      ctx.beginPath();
+      ctx.arc(-cr * 0.08, -cr * 0.1, cr * 0.6, 0, TAU);
+      ctx.fill();
+    }
   }
-  ctx.restore();
+  ctx.globalAlpha = alpha0;
 }
 
 /**

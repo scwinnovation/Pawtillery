@@ -25,6 +25,8 @@ export const POPCORN_DUST: DustLook = { puff: '#fff2cc', kind: 'tuft', bits: KER
 
 export const POPCORN_FX: FamilyFx = {
   ...DEFAULT_FAMILY,
+  /** A few big round buttery lobes round a cream core. */
+  blast: { shape: 'pop', fire: ['#fffbe8', '#ffe9a8', '#ffc94a'], smoke: '#fff2cc', shock: '#fffbe8' },
   trail: 'kernels',
   onImpact(fx, imp) {
     if (imp.kind !== 'explosion' || !(imp.radius > 0)) return;
