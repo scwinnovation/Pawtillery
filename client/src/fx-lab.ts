@@ -27,6 +27,7 @@ import { loadMotion, type MotionLevel } from './battle/motion';
 import { BattleScene } from './battle/scene';
 import { TimeWarp } from './battle/time-warp';
 import { h } from './dom';
+import { buildSheets } from './fx-lab-sheets';
 import type { GameSocket } from './net';
 import type { AppContext, Router } from './router';
 
@@ -524,14 +525,16 @@ function buildPanel(): HTMLElement {
       button('Charge 1 s', () => void run(charge)),
       button('Release', () => void run(release))),
     h('div', { class: 'fx-lab-row', role: 'group', 'aria-label': 'Playback speed' }, [...speedButtons.values()]),
-    h('div', { class: 'fx-lab-row' }, button('Stress', () => void run(stress))),
+    h('div', { class: 'fx-lab-row' }, button('Stress', () => void run(stress)), button('Sheets', () => sheets.toggle(), false)),
     motionSelect,
     statusEl,
   );
   return panel;
 }
 
-document.body.appendChild(buildPanel());
+const sheets = buildSheets();
+document.body.append(sheets.el, buildPanel());
+if (params.get('sheets') === '1') sheets.toggle();
 const speedParam = Number(params.get('speed'));
 setSpeed((SPEEDS as readonly number[]).includes(speedParam) ? speedParam : 1);
 // A stress load starts on the stress stage, so its camera settles once.
