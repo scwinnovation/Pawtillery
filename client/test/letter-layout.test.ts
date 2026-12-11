@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { HIT_HALF_W, HIT_TOP, hitZone, placeLetter, type Box } from '../src/battle/letter-layout';
+import { HIT_HALF_W, HIT_TOP, hitZone, newPlacement, placeLetter, type Box } from '../src/battle/letter-layout';
+import { insideView, overlaps } from './boxes';
 
 const W = 390;
 const H = 844;
@@ -9,34 +10,65 @@ const HH = 30;
 
 const box = (x0: number, y0: number, x1: number, y1: number): Box => ({ x0, y0, x1, y1 });
 const letterBox = (p: { x: number; y: number }, hw = HW, hh = HH): Box => box(p.x - hw, p.y - hh, p.x + hw, p.y + hh);
-const overlaps = (a: Box, b: Box): boolean => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
-const inView = (b: Box, w = W, h = H): boolean => b.x0 >= GAP - 1e-9 && b.x1 <= w - GAP + 1e-9 && b.y0 >= GAP - 1e-9 && b.y1 <= h - GAP + 1e-9;
+/** A blast core of half-size `r` about (x, y). */
+const core = (x: number, y: number, r = 12): Box => box(x - r, y - r, x + r, y + r);
+/** A zone's own direct hit: a core at its lower middle. */
+const coreOf = (z: Box): Box => core((z.x0 + z.x1) / 2, z.y1 - 15);
+/** A hit unit's zone at phone zoom 0.54 for its feet at screen (x, y). */
+const zoneAt = (x: number, y: number): Box => hitZone(x / 0.54, y / 0.54, { x: 0, y: 0, zoom: 0.54 }, 0, 0);
+
+/** Asserts the word is clear of every box and the core, and inside the view. */
+function expectClear(p: { x: number; y: number }, boxes: readonly Box[], c: Box, hw = HW, hh = HH, w = W, h = H): void {
+  const b = letterBox(p, hw, hh);
+  for (const z of [...boxes, c]) expect(overlaps(b, z), `word ${JSON.stringify(b)} over ${JSON.stringify(z)}`).toBe(false);
+  expect(insideView(b, w, h, GAP)).toBe(true);
+}
 
 describe('placeLetter', () => {
   it('goes above the hit unit when there is room', () => {
     const zone = box(180, 400, 220, 470);
-    const p = placeLetter(HW, HH, 200, [zone], W, H, GAP);
+    const c = core(200, 455);
+    const p = placeLetter(HW, HH, c, [zone], W, H, GAP);
     expect(p.x).toBe(200);
     expect(p.y).toBe(400 - GAP - HH);
-    expect(overlaps(letterBox(p), zone)).toBe(false);
+    expectClear(p, [zone], c);
+  });
+
+  it('lifts above a number over the unit too', () => {
+    const zone = box(180, 400, 220, 470);
+    const number = box(170, 340, 230, 380);
+    const c = core(200, 455);
+    const p = placeLetter(HW, HH, c, [zone, number], W, H, GAP);
+    expect(p.y).toBe(340 - GAP - HH);
+    expectClear(p, [zone, number], c);
   });
 
   it('goes beside when the unit is at the top of the view', () => {
     const zone = box(100, 10, 140, 80);
-    const p = placeLetter(HW, HH, 120, [zone], W, H, GAP);
+    const c = coreOf(zone);
+    const p = placeLetter(HW, HH, c, [zone], W, H, GAP);
     // More room on the right (250 px) than the left (100 px); vertically centred on the zone.
     expect(p.x).toBe(140 + GAP + HW);
     expect(p.y).toBe(45);
-    expect(overlaps(letterBox(p), zone)).toBe(false);
-    expect(inView(letterBox(p))).toBe(true);
+    expectClear(p, [zone], c);
+  });
+
+  it('goes beside on the other side when the roomier one is blocked', () => {
+    const zone = box(160, 10, 200, 80);
+    const other = box(205, 0, W, H); // something filling the right
+    const c = coreOf(zone);
+    const p = placeLetter(HW, HH, c, [zone, other], W, H, GAP);
+    expect(p.x).toBe(160 - GAP - HW);
+    expectClear(p, [zone, other], c);
   });
 
   it('goes below as a last resort', () => {
     const zone = box(0, 10, W, 120);
-    const p = placeLetter(HW, HH, 200, [zone], W, H, GAP);
+    const c = core(200, 105);
+    const p = placeLetter(HW, HH, c, [zone], W, H, GAP);
     expect(p.x).toBe(200);
     expect(p.y).toBe(120 + GAP + HH);
-    expect(overlaps(letterBox(p), zone)).toBe(false);
+    expectClear(p, [zone], c);
   });
 
   it('never overlaps either of two hit units', () => {
@@ -45,41 +77,93 @@ describe('placeLetter', () => {
       [box(60, 10, 100, 80), box(160, 40, 200, 110)], // at the top: beside or below
       [box(10, 20, 50, 90), box(330, 20, 370, 90)], // far apart at the top corners
       [box(0, 5, 150, 120), box(240, 5, W, 120)], // a gap between them too narrow for the word
+      [box(31, 31.4, 69, 100), box(281, 731.4, 319, 800)], // one high left, one low right
     ];
     for (const zones of cases) {
-      for (const anchorX of [0, 120, 200, W]) {
-        const p = placeLetter(HW, HH, anchorX, zones, W, H, GAP);
-        const b = letterBox(p);
-        for (const z of zones) expect(overlaps(b, z)).toBe(false);
-        expect(inView(b)).toBe(true);
+      for (const headline of zones) {
+        const c = coreOf(headline);
+        expectClear(placeLetter(HW, HH, c, zones, W, H, GAP), zones, c);
       }
+    }
+  });
+
+  it('two hits far apart (reviewer repro a): the word clears both and stays in view', () => {
+    const zones = [zoneAt(50, 100), zoneAt(300, 800)];
+    const c = core(50, 90, 20);
+    const p = placeLetter(75, 25, c, zones, W, H, GAP);
+    expectClear(p, zones, c, 75, 25);
+  });
+
+  it('units at the two top corners (reviewer repro b): the word goes beside, between them, not below', () => {
+    const zones = [zoneAt(30, 80), zoneAt(360, 80)];
+    for (const [i, z] of zones.entries()) {
+      const c = core((z.x0 + z.x1) / 2, 70, 20);
+      const p = placeLetter(75, 25, c, zones, W, H, GAP);
+      expectClear(p, zones, c, 75, 25);
+      // Between the units, level with them rather than below.
+      expect(p.x - 75).toBeGreaterThanOrEqual(zones[0]!.x1);
+      expect(p.x + 75).toBeLessThanOrEqual(zones[1]!.x0);
+      expect(p.y - 25, `headline ${i}`).toBeLessThan(z.y1);
     }
   });
 
   it('stays inside the view at the left and right edges', () => {
     for (const anchorX of [-50, 0, 5, W - 5, W, W + 50]) {
       const zone = box(anchorX - 20, 500, anchorX + 20, 570);
-      const p = placeLetter(HW, HH, anchorX, [zone], W, H, GAP);
-      expect(inView(letterBox(p))).toBe(true);
-      expect(overlaps(letterBox(p), zone)).toBe(false);
+      const c = coreOf(zone);
+      expectClear(placeLetter(HW, HH, c, [zone], W, H, GAP), [zone], c);
     }
     // A unit at a top corner: still inside the view and off the unit.
     for (const zone of [box(0, 0, 40, 70), box(W - 40, 0, W, 70)]) {
-      const p = placeLetter(HW, HH, (zone.x0 + zone.x1) / 2, [zone], W, H, GAP);
-      expect(inView(letterBox(p))).toBe(true);
-      expect(overlaps(letterBox(p), zone)).toBe(false);
+      const c = coreOf(zone);
+      expectClear(placeLetter(HW, HH, c, [zone], W, H, GAP), [zone], c);
     }
   });
 
-  it('falls back to above, clamped into the view, when nothing fits', () => {
-    const all = box(0, 0, W, H);
-    const p = placeLetter(HW, HH, 200, [all], W, H, GAP);
-    expect(p).toEqual({ x: 200, y: GAP + HH });
+  it('scans the view for a clear spot when above, beside and below all fail', () => {
+    // A wide unit, walled in on every side but for a clear patch at the top right.
+    const boxes = [box(100, 380, 290, 460), box(0, 0, 230, 375), box(0, 465, W, H), box(0, 375, 95, 465), box(295, 375, W, 465)];
+    const c = core(195, 445);
+    const p = placeLetter(HW, HH, c, boxes, W, H, GAP);
+    expectClear(p, boxes, c);
   });
 
-  it('fills a given out without allocating', () => {
-    const out = { x: 0, y: 0 };
-    expect(placeLetter(HW, HH, 200, [box(180, 400, 220, 470)], W, H, GAP, out)).toBe(out);
+  it('falls back to above, clamped into the view, when nothing in the view is clear', () => {
+    const all = box(0, 0, W, H);
+    const p = placeLetter(HW, HH, core(200, 400), [all], W, H, GAP);
+    expect(p.x).toBe(200);
+    expect(p.y).toBe(GAP + HH);
+  });
+
+  it('keeps last frame\'s spot, relative to the blast, while it stays clear', () => {
+    const zone = box(180, 400, 220, 470);
+    const c = core(200, 455);
+    const blocker = box(150, 300, 250, 395); // a number over the unit
+    const out = newPlacement();
+    const first = placeLetter(HW, HH, c, [zone, blocker], W, H, GAP, out);
+    expect(first).toBe(out);
+    const firstX = first.x;
+    const firstY = first.y;
+    // The blocker rises away: "above" would now sit lower, but the old spot is still clear: kept.
+    placeLetter(HW, HH, c, [zone, box(150, 150, 250, 190)], W, H, GAP, out);
+    expect([out.x, out.y]).toEqual([firstX, firstY]);
+    // The camera pans 30 px: the spot moves with the blast.
+    const panned = (b: Box): Box => box(b.x0 + 30, b.y0, b.x1 + 30, b.y1);
+    placeLetter(HW, HH, panned(c), [panned(zone)], W, H, GAP, out);
+    expect([out.x, out.y]).toEqual([firstX + 30, firstY]);
+    // Something lands on the spot: placed afresh, clear of it.
+    const onIt = box(out.x - 10, out.y - 10, out.x + 10, out.y + 10);
+    placeLetter(HW, HH, panned(c), [panned(zone), onIt], W, H, GAP, out);
+    expectClear(out, [panned(zone), onIt], panned(c));
+    // A new word forgets the spot.
+    out.kept = false;
+    placeLetter(HW, HH, c, [zone], W, H, GAP, out);
+    expect([out.x, out.y]).toEqual([200, 400 - GAP - HH]);
+  });
+
+  it('reuses a given out', () => {
+    const out = newPlacement();
+    expect(placeLetter(HW, HH, core(200, 455), [box(180, 400, 220, 470)], W, H, GAP, out)).toBe(out);
   });
 });
 

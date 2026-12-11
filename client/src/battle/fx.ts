@@ -32,7 +32,7 @@ import { CAM_KICK_PX, MUZZLE_MS, camKickAt, drawMuzzleFlash } from '../art/fx/mu
 import { Particles } from '../art/fx/particles';
 import type { Camera } from './camera';
 import type { Impact } from './impact-plan';
-import { HIT_TOP, hitZone, placeLetter, type Box } from './letter-layout';
+import { HIT_TOP, hitZone, newPlacement, placeLetter, type Box } from './letter-layout';
 import type { MotionLook } from './motion';
 import { DIRECT_TRAUMA, TRAUMA, Trauma } from './shake';
 
@@ -233,13 +233,11 @@ export class BattleFx {
   /** The units hit since the live word's headline (feet, world units), for its placement. */
   private readonly hits: { x: number; y: number }[] = [];
   private hitCount = 0;
-  /** The last unit hit (feet), matched by the number that follows it. */
-  private lastHitX = Number.NaN;
-  private lastHitY = Number.NaN;
-  /** The lettering's placement scratch: no-go boxes (pooled), the list handed to the layout, the result. */
+  /** The lettering's placement: no-go boxes (pooled), the list handed to the layout, its blast core, and its spot (kept frame to frame). */
   private readonly boxes: Box[] = [];
   private readonly avoid: Box[] = [];
-  private readonly placed = { x: 0, y: 0 };
+  private readonly core: Box = { x0: 0, y0: 0, x1: 0, y1: 0 };
+  private readonly placed = newPlacement();
   /** The sky dim (world clock): from `from` until `until`, then fading out. */
   private readonly dim = { amount: 0, from: 0, until: -Infinity };
 
@@ -289,6 +287,7 @@ export class BattleFx {
       l.r = imp.radius;
       l.start = this.real;
       this.hitCount = 0;
+      this.placed.kept = false;
     }
     this.trauma.add(TRAUMA[imp.slot] + (imp.direct ? DIRECT_TRAUMA : 0));
     family.onImpact(this, imp, now);
@@ -507,12 +506,10 @@ export class BattleFx {
   }
 
   /**
-   * A unit standing at (feetX, feetY) (world units) took damage: the live word keeps off it, and so
-   * does the number that follows for it (at the same x). Kept until the next headline starts.
+   * A unit standing at (feetX, feetY) (world units) took damage: the live word keeps off it. Kept
+   * until the next headline starts.
    */
   markHit(feetX: number, feetY: number): void {
-    this.lastHitX = feetX;
-    this.lastHitY = feetY;
     if (this.hitCount >= MAX_HITS) return;
     let h = this.hits[this.hitCount];
     if (!h) this.hits.push((h = { x: 0, y: 0 }));
@@ -522,12 +519,11 @@ export class BattleFx {
   }
 
   /**
-   * A damage or heal number rising from (x, y), the top of the unit (world units). After `markHit`
-   * for a unit at the same x, it starts no lower than just above that unit.
+   * A damage or heal number rising from (x, y), the top of the unit (world units). Given the unit's
+   * `feetY`, it starts no lower than just above the unit's box (`hitZone`).
    */
-  number(x: number, y: number, amount: number, kind: NumberKind, _now: number): void {
-    const phone = this.phone();
-    const style = numberStyle(amount, kind, phone);
+  number(x: number, y: number, amount: number, kind: NumberKind, _now: number, feetY = Number.NaN): void {
+    const style = numberStyle(amount, kind, this.phone());
     const n = acquire(this.numbers, MAX_NUMBERS, () => ({
       live: false, x: 0, y: 0, text: '', color: '', px: 0, font: '', tag: null as string | null, tagFont: '', feetY: Number.NaN, start: 0,
     }));
@@ -539,8 +535,8 @@ export class BattleFx {
     n.px = style.px;
     n.font = `900 ${style.px}px ${FONT}`;
     n.tag = style.tag;
-    n.tagFont = phone ? PHONE_TAG_FONT : TAG_FONT;
-    n.feetY = x === this.lastHitX ? this.lastHitY : Number.NaN;
+    n.tagFont = `900 ${style.tagPx}px ${FONT}`;
+    n.feetY = feetY;
     n.start = this.real;
   }
 
@@ -681,7 +677,6 @@ export class BattleFx {
     this.kickAt = -Infinity;
     this.letter.live = false;
     this.hitCount = 0;
-    this.lastHitX = Number.NaN;
     this.cancelTimers();
     for (const l of this.links) l.live = false;
     for (const d of this.decals) d.live = false;
@@ -771,7 +766,7 @@ export class BattleFx {
 
   /**
    * The lettering, off every unit hit since its headline, its blast core and the live damage
-   * numbers: above them, else beside, else below (`placeLetter`), inside the view.
+   * numbers (`placeLetter`: above its own unit, else beside, else below), inside the view.
    */
   private drawLetter(ctx: Ctx, w: number, h: number, cam: Camera): void {
     const l = this.letter;
@@ -782,10 +777,6 @@ export class BattleFx {
     const avoid = this.avoid;
     avoid.length = 0;
     for (let i = 0; i < this.hitCount; i++) avoid.push(hitZone(this.hits[i]!.x, this.hits[i]!.y, cam, w, h, this.box(avoid.length)));
-    const sx = (l.x - cam.x) * cam.zoom + w / 2;
-    const sy = (l.y - cam.y) * cam.zoom + h / 2;
-    const core = l.r * CORE_R * cam.zoom;
-    avoid.push(setBox(this.box(avoid.length), sx - core, sy - core, sx + core, sy + core));
     for (const n of this.numbers) {
       if (!n.live) continue;
       const nx = (n.x - cam.x) * cam.zoom + w / 2;
@@ -794,7 +785,11 @@ export class BattleFx {
       const top = ny - n.px * 0.65 * 1.25 - (n.tag ? n.px * 0.75 : 0);
       avoid.push(setBox(this.box(avoid.length), nx - nhw, top, nx + nhw, ny + n.px * 0.65 * 1.25));
     }
-    const p = placeLetter(hw, hh, sx, avoid, w, h, LETTER_GAP, this.placed);
+    const sx = (l.x - cam.x) * cam.zoom + w / 2;
+    const sy = (l.y - cam.y) * cam.zoom + h / 2;
+    const core = l.r * CORE_R * cam.zoom;
+    setBox(this.core, sx - core, sy - core, sx + core, sy + core);
+    const p = placeLetter(hw, hh, this.core, avoid, w, h, LETTER_GAP, this.placed);
     drawLettering(ctx, l.text, p.x, p.y, this.real - l.start, px);
   }
 
@@ -806,8 +801,6 @@ export class BattleFx {
   }
 }
 
-const TAG_FONT = `900 ${TAG_PX}px ${FONT}`;
-const PHONE_TAG_FONT = `900 ${PHONE_TAG_PX}px ${FONT}`;
 
 /**
  * A number's screen y: it rises 50 px over its life from 40 px above its anchor, or from just above

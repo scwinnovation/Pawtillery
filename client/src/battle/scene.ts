@@ -750,7 +750,7 @@ export class BattleScene implements DragFeedback {
         u.hp = e.hpAfter;
         u.hurtUntil = now + HURT_MS;
         this.fx.markHit(u.x, u.y);
-        this.fx.number(u.x, u.y + UNIT_VISUAL_TOP, e.amount, e.direct ? 'direct' : 'damage', now);
+        this.fx.number(u.x, u.y + UNIT_VISUAL_TOP, e.amount, e.direct ? 'direct' : 'damage', now, u.y);
         if (e.direct) this.directHit(u, e.t);
         break;
       }

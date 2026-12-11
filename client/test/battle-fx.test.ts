@@ -3,12 +3,13 @@ import { setSpriteFactory } from '../src/art/fx/sprites';
 import { MAX_PARTICLES } from '../src/art/fx/particles';
 import { BattleFx, numberStyle } from '../src/battle/fx';
 import type { Impact } from '../src/battle/impact-plan';
-import { hitZone, type Box } from '../src/battle/letter-layout';
+import { hitZone } from '../src/battle/letter-layout';
 import { drawLettering, LETTER_PEAK, letterHalfH, letterHalfW } from '../src/art/fx/lettering';
 import { UNIT_VISUAL_TOP } from '../src/art/vehicles';
 import { MOTION, type MotionLevel } from '../src/battle/motion';
 import { OUTLINE } from '../src/art/palette';
 import { mockContext } from './mock-canvas';
+import { insideView, overlaps } from './boxes';
 
 // The word as drawn, watched: where the lettering lands is what the no-go tests check.
 vi.mock('../src/art/fx/lettering', async (importOriginal) => {
@@ -186,8 +187,6 @@ describe('BattleFx', () => {
     expect(fx.lettering).toBeNull();
   });
 
-  const overlaps = (a: Box, b: Box): boolean => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
-
   /** The screen y each number is drawn at (its translate), in the order drawn. */
   const numberYs = (fx: BattleFx, w: number, h: number, cam: { x: number; y: number; zoom: number }): number[] => {
     const m = mockContext();
@@ -210,8 +209,7 @@ describe('BattleFx', () => {
         // Anchored where the scene puts it (the unit's top), and at the feet (a zone that must push it up).
         for (const anchorY of [400 + UNIT_VISUAL_TOP, 400]) {
           const fx = make('full', true);
-          fx.markHit(500, 400);
-          fx.number(500, anchorY, amount, kind, 0);
+          fx.number(500, anchorY, amount, kind, 0, 400);
           const [ny] = numberYs(fx, W, H, cam);
           const px = numberStyle(amount, kind, true).px;
           expect(ny! + px * 0.65).toBeLessThanOrEqual(hitZone(500, 400, cam, W, H).y0);
@@ -225,37 +223,37 @@ describe('BattleFx', () => {
   });
 
   it('the drawn word never overlaps the hit zone on a phone', () => {
-    const W = 390;
-    const H = 844;
-    const zoom = 0.54;
-    // The hit unit's feet on screen: mid-view, at the top edge, at the left and right edges, at a top corner.
-    const spots: [number, number][] = [[195, 500], [195, 120], [195, 80], [20, 500], [370, 500], [30, 90], [360, 90]];
-    for (const [sx, sy] of spots) {
-      for (const twoUnits of [false, true]) {
-        const cam = { x: 1000, y: 600, zoom };
-        const feetX = cam.x + (sx - W / 2) / zoom;
-        const feetY = cam.y + (sy - H / 2) / zoom;
-        const fx = make('full', true);
-        fx.impact(imp({ direct: true, headline: true, x: feetX + 10, y: feetY - 20 }), 0);
-        const feet: [number, number][] = [[feetX, feetY]];
-        if (twoUnits) feet.push([feetX + (sx < W / 2 ? 90 : -90), feetY + 30]);
-        for (const [x, y] of feet) {
-          fx.markHit(x, y);
-          fx.number(x, y + UNIT_VISUAL_TOP, 320, 'direct', 0);
+    // The hit unit's feet on screen: mid-view, at the top edge, at the left and right edges, at the top corners.
+    const views = [
+      { phone: true, W: 390, H: 844, zoom: 0.54, px: 28, spots: [[195, 500], [195, 120], [195, 80], [20, 500], [370, 500], [30, 90], [360, 90]] },
+      { phone: false, W: 1280, H: 800, zoom: 1, px: 46, spots: [[640, 400], [640, 140], [640, 100], [25, 400], [1255, 400], [40, 120], [1240, 120]] },
+    ];
+    for (const { phone, W, H, zoom, px: wantPx, spots } of views) {
+      for (const [sx, sy] of spots as [number, number][]) {
+        for (const twoUnits of [false, true]) {
+          const cam = { x: 1000, y: 600, zoom };
+          const feetX = cam.x + (sx - W / 2) / zoom;
+          const feetY = cam.y + (sy - H / 2) / zoom;
+          const fx = make('full', phone);
+          fx.impact(imp({ direct: true, headline: true, x: feetX + 10, y: feetY - 20 }), 0);
+          const feet: [number, number][] = [[feetX, feetY]];
+          if (twoUnits) feet.push([feetX + (sx < W / 2 ? 90 : -90), feetY + 30]);
+          for (const [x, y] of feet) {
+            fx.markHit(x, y);
+            fx.number(x, y + UNIT_VISUAL_TOP, 320, 'direct', 0, y);
+          }
+          fx.update(100, 100, () => null);
+          vi.mocked(drawLettering).mockClear();
+          fx.drawScreen(mockContext().ctx, W, H, cam, 0);
+          const [, text, lx, ly, , px] = vi.mocked(drawLettering).mock.calls.at(-1)!;
+          expect(px).toBe(wantPx);
+          const hw = letterHalfW(text, px) * LETTER_PEAK;
+          const hh = letterHalfH(px) * LETTER_PEAK;
+          const word = { x0: lx - hw, y0: ly - hh, x1: lx + hw, y1: ly + hh };
+          const where = `${phone ? 'phone' : 'desktop'}, feet on screen at ${sx},${sy}${twoUnits ? ', two units' : ''}`;
+          for (const [x, y] of feet) expect(overlaps(word, hitZone(x, y, cam, W, H)), where).toBe(false);
+          expect(insideView(word, W, H, 8), where).toBe(true);
         }
-        fx.update(100, 100, () => null);
-        vi.mocked(drawLettering).mockClear();
-        fx.drawScreen(mockContext().ctx, W, H, cam, 0);
-        const [, text, lx, ly, , px] = vi.mocked(drawLettering).mock.calls.at(-1)!;
-        expect(px).toBe(28);
-        const hw = letterHalfW(text, px) * LETTER_PEAK;
-        const hh = letterHalfH(px) * LETTER_PEAK;
-        const word = { x0: lx - hw, y0: ly - hh, x1: lx + hw, y1: ly + hh };
-        for (const [x, y] of feet) expect(overlaps(word, hitZone(x, y, cam, W, H)), `feet on screen at ${sx},${sy}`).toBe(false);
-        expect(word.x0).toBeGreaterThanOrEqual(8);
-        expect(word.x1).toBeLessThanOrEqual(W - 8);
-        expect(word.y0).toBeGreaterThanOrEqual(8);
-        expect(word.y1).toBeLessThanOrEqual(H - 8);
       }
     }
   });
