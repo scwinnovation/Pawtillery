@@ -55,6 +55,9 @@ interface Shot { name: string; title: string; query: string; slot: 's1' | 'ss'; 
 const SHOTS: Shot[] = [
   { name: 'cabbage-s1', title: 'Cabbage (Crate Tank S1)', query: 'vehicle=crate-tank&slot=s1', slot: 's1', charge: false },
   { name: 'megamelon-ss', title: 'Mega Melon (Crate Tank SS)', query: 'vehicle=crate-tank&slot=ss', slot: 'ss', charge: false },
+  ...(['pod-launcher', 'salad-slinger', 'chili-blaster', 'popcorn-mortar', 'root-drill'] as const).flatMap((v): Shot[] => (['s1', 'ss'] as const).map((slot) => ({
+    name: `${v}-${slot}`, title: `${v} ${slot.toUpperCase()}`, query: `vehicle=${v}&slot=${slot}`, slot, charge: false,
+  }))),
   { name: 'release-cratetank-s1', title: 'Release: Crate Tank S1 after a 1 s charge', query: 'vehicle=crate-tank&slot=s1&charge=1', slot: 's1', charge: true },
 ];
 

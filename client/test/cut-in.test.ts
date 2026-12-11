@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, test } from 'vitest';
 import { SS_INTRO_MS } from '@game/shared';
 import { BANNER_H, CUT_IN_MS, CutIn, DIM_ALPHA, introCharge, type CutInSide } from '../src/battle/cut-in';
+import { GlintGate } from '../src/battle/charge';
 import { MOTION } from '../src/battle/motion';
 import { installFakePath2D, mockContext } from './mock-canvas';
 
@@ -107,12 +108,26 @@ describe('CutIn', () => {
     expect(later.calls).not.toContain('createRadialGradient');
   });
 
-  test('the shooter\'s charge ramps 0 → 1 through the intro', () => {
+  test('the shooter\'s charge ramps 0 → 1 through the intro, and holds full for its last 100 ms', () => {
+    expect(CUT_IN_MS).toBe(500);
     expect(introCharge(0)).toBe(0);
-    expect(introCharge(250)).toBeCloseTo(0.5, 6);
-    expect(introCharge(499)).toBeGreaterThan(0.99);
+    expect(introCharge(200)).toBeCloseTo(0.5, 6);
+    expect(introCharge(399)).toBeLessThan(1);
+    expect(introCharge(400)).toBe(1);
+    expect(introCharge(499)).toBe(1);
     expect(introCharge(CUT_IN_MS)).toBe(0);
     expect(introCharge(-10)).toBe(0);
     expect(introCharge(Number.NaN)).toBe(0);
+  });
+
+  test('the build reaches full charge on some frame at any frame rate down to 10 fps, so the glint fires for every viewer', () => {
+    for (const fps of [144, 60, 30, 20, 10]) {
+      for (const phase of [0, 0.25, 0.5, 0.75]) {
+        const gate = new GlintGate();
+        let glints = 0;
+        for (let age = (phase * 1000) / fps; age < CUT_IN_MS; age += 1000 / fps) if (gate.update(introCharge(age))) glints++;
+        expect(glints, `${fps} fps, phase ${phase}`).toBe(1);
+      }
+    }
   });
 });

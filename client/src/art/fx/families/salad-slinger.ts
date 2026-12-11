@@ -45,6 +45,8 @@ type Projectile = Extract<ShotEvent, { type: 'projectile' }>;
 
 export const SALAD_FX: FamilyFx = {
   ...DEFAULT_FAMILY,
+  /** A crown of leaves, juice into leaf. */
+  blast: { shape: 'leafy', fire: ['#fff3b0', '#ffb347', '#6cc93a'], smoke: '#efe8d0', shock: '#fff8d6' },
   trail: 'juice',
   dust(fx, x, y) {
     spawnDust(fx, x, y, SALAD_DUST);

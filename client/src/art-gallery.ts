@@ -94,7 +94,7 @@ function ground(ctx: CanvasRenderingContext2D, x0: number, x1: number, y: number
 function pose(x: number, y: number, t: number, seed: number, over: Partial<UnitPose> = {}): UnitPose {
   return {
     x, y, facing: 1, angle: 40, recoil: 0, t, blink: isBlinking(t, seed), expression: 'idle',
-    squashX: 1, squashY: 1, charge: 0, tint: 0, ...over,
+    squashX: 1, squashY: 1, charge: 0, sweat: false, tint: 0, ...over,
   };
 }
 

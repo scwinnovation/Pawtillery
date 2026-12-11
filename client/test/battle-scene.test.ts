@@ -10,9 +10,10 @@ import { ROOT_DUST, SOIL } from '../src/art/fx/families/root-drill';
 import { MAX_PARTICLES } from '../src/art/fx/particles';
 import { drawRankBadge } from '../src/art/rank';
 import { drawHandle } from '../src/battle/aim';
-import { CutIn } from '../src/battle/cut-in';
+import { CutIn, INTRO_HOLD_MS } from '../src/battle/cut-in';
 import type { AimScreen } from '../src/battle/drag';
 import { BattleFx } from '../src/battle/fx';
+import { Hud } from '../src/battle/hud';
 import { MatchMirror } from '../src/battle/mirror';
 import { findImpacts, planBends } from '../src/battle/impact-plan';
 import type { SoundBoard } from '../src/audio/sfx';
@@ -20,7 +21,7 @@ import type { AppContext, Router } from '../src/router';
 import type { Camera } from '../src/battle/camera';
 import { clampCamera, screenToWorld, worldToScreen } from '../src/battle/camera';
 import { TerrainLayer } from '../src/battle/terrain-layer';
-import { BattleScene, END_BEAT_MS, chipRect, type SceneOptions } from '../src/battle/scene';
+import { BattleScene, END_BEAT_MS, PUSH_IN_SS, chipRect, type SceneOptions } from '../src/battle/scene';
 import { FakeSocket } from './fake-socket';
 import { installFakePath2D, mockContext } from './mock-canvas';
 import { pointer } from './pointer';
@@ -1192,6 +1193,60 @@ describe('BattleScene', () => {
       expect(inner(scene).shotMs).toBe(boom.t); // the shot itself is still held
     });
 
+    test('the impact glow is drawn before the units', () => {
+      const { scene, fire } = setup();
+      const a = fire(70);
+      const t0 = performance.now();
+      scene.tick(t0);
+      scene.onShot({ ...a.msg, events: [ssBoom(1200, 600)], durationMs: 3000 });
+      const order: string[] = [];
+      vi.spyOn(inner(scene).fx, 'drawUnderlay').mockImplementation(() => void order.push('underlay'));
+      vi.spyOn(art, 'drawUnit').mockImplementation(() => void order.push('unit'));
+      run(scene, t0, 10, 160);
+      expect(order[0]).toBe('underlay');
+      expect(order.indexOf('underlay')).toBeLessThan(order.indexOf('unit'));
+      vi.mocked(art.drawUnit).mockRestore();
+    });
+
+    describe('push-in goal', () => {
+      const pushAfter = (events: ShotEvent[], slot: 's1' | 'ss', checks: number[], level?: string) => {
+        if (level) localStorage.setItem('game.motion', level);
+        try {
+          const { scene, fire } = setup();
+          const { msg } = fire(70);
+          const t0 = performance.now();
+          scene.tick(t0);
+          scene.onShot({ ...msg, slot, events, durationMs: 6000 });
+          return checks.map((at, i) => {
+            run(scene, t0, i ? checks[i - 1]! + 10 : 0, at);
+            return inner(scene).push;
+          });
+        } finally {
+          localStorage.removeItem('game.motion');
+        }
+      };
+      const subShell = (t: number): ShotEvent => ({ t, type: 'explosion', x: 1200, y: 600, radius: 34, weapon: 'popcorn-storm' });
+
+      test('an SS landing pushes in to 1.16 and stays there for the shot', () => {
+        expect(PUSH_IN_SS).toBe(1.16);
+        const [first, later] = pushAfter([subShell(100), subShell(2500), subShell(2540)], 'ss', [2000, 4500]);
+        expect(first).toBeCloseTo(1.16, 2);
+        expect(later).toBeCloseTo(1.16, 2);
+      });
+
+      test('S1 pushes in to 1.08', () => {
+        const [p] = pushAfter([{ t: 100, type: 'explosion', x: 1200, y: 600, radius: 32, weapon: 'popcorn' }], 's1', [2000]);
+        expect(p).toBeCloseTo(1.08, 2);
+      });
+
+      test('motion Off pushes in to neither', () => {
+        const [ss] = pushAfter([subShell(100)], 'ss', [2000], 'off');
+        expect(ss).toBe(1);
+        const [s1] = pushAfter([{ t: 100, type: 'explosion', x: 1200, y: 600, radius: 32, weapon: 'popcorn' }], 's1', [2000], 'off');
+        expect(s1).toBe(1);
+      });
+    });
+
     test('fastForward clears flash, lettering and push-in', () => {
       const { scene, fire } = setup();
       const a = fire(70);
@@ -1558,6 +1613,36 @@ describe('BattleScene', () => {
       expect(calls.slice(0, dim)).not.toContain('fillText');
     });
 
+    test('the comic word keeps off the HUD (measured on a resize and at each shot) and every name plate drawn', () => {
+      const band = { x0: 0, y0: 0, x1: 844, y1: 50 };
+      const measure = vi.spyOn(Hud.prototype, 'keepOffBoxes').mockReturnValue([band]);
+      const { scene, fire } = setup();
+      expect(measure).toHaveBeenCalled();
+      const keepOff = vi.spyOn(BattleFx.prototype, 'keepOff');
+      const plate = vi.spyOn(BattleFx.prototype, 'plate');
+      const clear = vi.spyOn(BattleFx.prototype, 'clearScreenBoxes');
+      const screen = vi.spyOn(BattleFx.prototype, 'drawScreen');
+      const t0 = performance.now();
+      scene.tick(t0 + 16); // a still view (no shake, no kick)
+      expect(clear).toHaveBeenCalledTimes(1);
+      expect(clear.mock.invocationCallOrder[0]!).toBeLessThan(keepOff.mock.invocationCallOrder[0]!);
+      expect(clear.mock.invocationCallOrder[0]!).toBeLessThan(plate.mock.invocationCallOrder[0]!);
+      expect(plate.mock.invocationCallOrder.at(-1)!).toBeLessThan(screen.mock.invocationCallOrder[0]!);
+      expect(keepOff.mock.invocationCallOrder.at(-1)!).toBeLessThan(screen.mock.invocationCallOrder[0]!);
+      expect(keepOff.mock.calls.map(([x0, y0, x1, y1]) => ({ x0, y0, x1, y1 }))).toEqual([band]);
+      // One plate per unit: 26 px tall pills, at least 64 px wide.
+      const plates = plate.mock.calls.map(([x0, y0, x1, y1]) => ({ x0, y0, x1, y1 }));
+      expect(plates).toHaveLength(2);
+      for (const p of plates) {
+        expect(p.y1 - p.y0).toBe(26);
+        expect(p.x1 - p.x0).toBeGreaterThanOrEqual(64);
+      }
+      // Measured again at each shot.
+      measure.mockClear();
+      scene.onShot(fire(70).msg);
+      expect(measure).toHaveBeenCalledTimes(1);
+    });
+
     test('additive blending only while frames take at most 20 ms', () => {
       const { scene } = setup();
       const draw = vi.spyOn(BattleFx.prototype, 'drawWorld');
@@ -1620,7 +1705,7 @@ describe('BattleScene', () => {
     }
     const inner = (scene: BattleScene) => scene as unknown as Internals;
     const characterOf = (id: string) => config.players.find((p) => p.playerId === id)!.look.character;
-    type Seen = { character: string; x: number; charge: number; expression: string; recoil: number; squashX: number; squashY: number };
+    type Seen = { character: string; x: number; charge: number; expression: string; recoil: number; squashX: number; squashY: number; sweat: boolean };
     /** Every unit's pose as drawn (the pose object is reused: copy what matters). */
     const watchPoses = () => {
       const poses: Seen[] = [];
@@ -1628,7 +1713,7 @@ describe('BattleScene', () => {
       vi.spyOn(art, 'drawUnit').mockImplementation((ctx, vehicle, look, pose) => {
         poses.push({
           character: look.character, x: pose.x, charge: pose.charge, expression: pose.expression, recoil: pose.recoil,
-          squashX: pose.squashX, squashY: pose.squashY,
+          squashX: pose.squashX, squashY: pose.squashY, sweat: pose.sweat,
         });
         real(ctx, vehicle, look, pose);
       });
@@ -1657,12 +1742,94 @@ describe('BattleScene', () => {
       expect(last(theirs)).toMatchObject({ charge: 0, expression: 'idle' });
       inner(t.scene).controls.holdCancel();
       t.scene.tick(t0 + 32);
+      // Let go: the face relaxes at once; the charge's telegraph eases out over 150 ms.
+      expect(last(mine)).toMatchObject({ charge: 0.55, expression: 'idle' });
+      t.scene.tick(t0 + 32 + 75);
+      expect(last(mine).charge).toBeCloseTo(0.55 / 4, 9);
+      t.scene.tick(t0 + 32 + 150);
       expect(last(mine)).toMatchObject({ charge: 0, expression: 'idle' });
       // A Space charge focuses from its first frame, at power 0.
       key('keydown', 'Space');
-      t.scene.tick(t0 + 48);
+      t.scene.tick(t0 + 200);
       expect(last(mine)).toMatchObject({ charge: 0, expression: 'focus' });
       expect(last(theirs)).toMatchObject({ charge: 0, expression: 'idle' });
+    });
+
+    describe('the charge telegraph, from each source: a crouch, a sweat drop above 0.75, a glint on reaching full', () => {
+      /** Checks the shooter's frames as the charge builds, and that exactly one glint fired, on the frame it reached full. */
+      const expectTelegraph = (frames: (Seen & { glints: number })[], label: string) => {
+        const charged = frames.filter((f) => f.charge > 0);
+        expect(charged.length, label).toBeGreaterThan(5);
+        for (const f of charged) {
+          expect(f.squashY, `${label} at ${f.charge}`).toBeLessThan(1);
+          expect(f.squashX, `${label} at ${f.charge}`).toBeGreaterThan(1);
+          expect(f.sweat, `${label} at ${f.charge}`).toBe(f.charge > 0.75);
+        }
+        expect(charged.some((f) => f.sweat), label).toBe(true);
+        const full = frames.findIndex((f) => f.charge >= 1);
+        expect(full, label).toBeGreaterThan(0);
+        expect(frames[full]!.glints, label).toBe(1);
+        expect(frames[full - 1]!.glints, label).toBe(0);
+        expect(frames.at(-1)!.glints, label).toBe(1);
+      };
+
+      test('FIRE (Space) held', () => {
+        const t = setup(undefined, 'current');
+        vi.setSystemTime(t.match.snapshot().turn!.startsAt + 1);
+        const poses = watchPoses();
+        const glint = vi.spyOn(BattleFx.prototype, 'glint');
+        const mine = characterOf(t.match.snapshot().turn!.unitId);
+        t.scene.tick(performance.now());
+        key('keydown', 'Space');
+        const frames: (Seen & { glints: number })[] = [];
+        for (let ms = 0; ms <= 2700; ms += 16) {
+          vi.advanceTimersByTime(16);
+          poses.length = 0;
+          t.scene.tick(performance.now());
+          frames.push({ ...poses.find((p) => p.character === mine)!, glints: glint.mock.calls.length });
+        }
+        expect(frames.at(-1)!.charge).toBe(1);
+        expectTelegraph(frames, 'Space');
+      });
+
+      test('a drag-held power', () => {
+        const t = setup(undefined, 'current');
+        vi.setSystemTime(t.match.snapshot().turn!.startsAt + 1);
+        const poses = watchPoses();
+        const glint = vi.spyOn(BattleFx.prototype, 'glint');
+        const mine = characterOf(t.match.snapshot().turn!.unitId);
+        const t0 = performance.now();
+        t.scene.tick(t0);
+        const frames: (Seen & { glints: number })[] = [];
+        for (let power = 0; power <= 100; power += 5) {
+          inner(t.scene).controls.powerHold(power);
+          poses.length = 0;
+          t.scene.tick(t0 + 16 + power * 4);
+          frames.push({ ...poses.find((p) => p.character === mine)!, glints: glint.mock.calls.length });
+        }
+        expectTelegraph(frames, 'drag');
+      });
+
+      test('an SS cut-in build, on every screen', () => {
+        for (const as of ['current', 'other'] as const) {
+          const poses = watchPoses();
+          const glint = vi.spyOn(BattleFx.prototype, 'glint');
+          glint.mockClear();
+          const { scene, fire } = setup(undefined, as);
+          const msg = asSs(fire(70).msg);
+          const shooter = characterOf(msg.unitId);
+          const t0 = performance.now();
+          scene.tick(t0);
+          scene.onShot(msg);
+          const frames: (Seen & { glints: number })[] = [];
+          for (let r = 16; r < SS_INTRO_MS; r += 16) {
+            poses.length = 0;
+            scene.tick(t0 + r);
+            frames.push({ ...poses.find((p) => p.character === shooter)!, glints: glint.mock.calls.length });
+          }
+          expectTelegraph(frames, `SS, ${as}`);
+        }
+      });
     });
 
     test('release applies recoil and shout on every client, at the launch time (SS: 500 ms after shot start)', () => {
@@ -1691,7 +1858,14 @@ describe('BattleScene', () => {
           const before = seen.filter((f) => f.ms < launch);
           if (ss) expect(before.length, label).toBeGreaterThan(40);
           for (const f of before) {
-            expect(f, label).toMatchObject({ muzzles: 0, recoil: 0, squashX: 1, squashY: 1 });
+            expect(f, label).toMatchObject({ muzzles: 0, recoil: 0 });
+            // No firing squash yet; only an SS intro's charge crouch (up to ×1.04 / ×0.95) moves it.
+            if (ss) {
+              expect(f.squashX, label).toBeGreaterThanOrEqual(1);
+              expect(f.squashX, label).toBeLessThanOrEqual(1.04);
+              expect(f.squashY, label).toBeGreaterThanOrEqual(0.95);
+              expect(f.squashY, label).toBeLessThanOrEqual(1);
+            } else expect(f, label).toMatchObject({ squashX: 1, squashY: 1 });
             expect(f.expression, label).not.toBe('shout');
           }
           const after = seen.filter((f) => f.ms >= launch);
@@ -1899,8 +2073,8 @@ describe('BattleScene', () => {
           // One cut-in draw a frame, aged on real time since the shot start.
           expect(f.cutIn, `${as} ${f.r}`).toEqual([f.r]);
           expect(f.flying, `${as} ${f.r}`).toBe(0);
-          // Everybody sees the shooter's charge build up, with a focused face.
-          expect(f.charge, `${as} ${f.r}`).toBeCloseTo(f.r / SS_INTRO_MS, 6);
+          // Everybody sees the shooter's charge build up to full (held for the intro's last 100 ms), with a focused face.
+          expect(f.charge, `${as} ${f.r}`).toBeCloseTo(Math.min(1, f.r / (SS_INTRO_MS - INTRO_HOLD_MS)), 6);
           expect(f.expression, `${as} ${f.r}`).toBe('focus');
           // The HUD's top corners step back so the banner reads.
           expect(f.faded, `${as} ${f.r}`).toBe(true);

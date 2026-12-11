@@ -29,6 +29,8 @@ export const CHILI_DUST: DustLook = { puff: '#ffd9b0', kind: 'spark', bits: CRAC
 
 export const CHILI_FX: FamilyFx = {
   ...DEFAULT_FAMILY,
+  /** Flame tongues, long and short, round a white-hot core (Hot and Double Chili). */
+  blast: { shape: 'heat', fire: ['#fff1a8', '#ff5a2a', '#b8241a'], smoke: '#8a6a6a', shock: '#fff1a8' },
   trail: 'glow',
   onImpact(fx, imp, now) {
     // A strike's look is the beam's (`chiliBeam`), with no blast of its own.

@@ -45,7 +45,7 @@ export interface ArtKit {
    * life (nothing after). The fire core and ring stay within `radius`; the shockwave line and the
    * smoke reach past it. `style` defaults to the base fire colours.
    */
-  drawBlast(ctx: Ctx, x: number, y: number, radius: number, ageMs: number, style?: BlastStyle): void;
+  drawBlast(ctx: Ctx, x: number, y: number, radius: number, ageMs: number, style?: BlastStyle, ssLayer?: boolean): void;
   /** Comic lettering on a starburst centred on (x, y) (screen px), `ageMs` into its life, `px` tall. */
   drawLettering(ctx: Ctx, text: string, x: number, y: number, ageMs: number, px: number): void;
   /**
@@ -68,7 +68,7 @@ export interface ArtKit {
 export const art: ArtKit = {
   drawUnit,
   drawProjectile,
-  drawBlast: (ctx, x, y, radius, ageMs, style = BASE_BLAST) => drawBlast(ctx, x, y, radius, ageMs, style),
+  drawBlast: (ctx, x, y, radius, ageMs, style = BASE_BLAST, ssLayer = false) => drawBlast(ctx, x, y, radius, ageMs, style, ssLayer),
   drawLettering,
   drawBackground,
   terrainStyle,

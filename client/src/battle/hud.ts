@@ -10,6 +10,7 @@
 import { ITEMS, MOVE_GAUGE, SS_MAX, type ItemId, type ShotSlot, type TeamId, type Wind } from '@game/shared';
 import { h } from '../dom';
 import { ITEM_ICON } from '../items-ui';
+import type { Box } from './letter-layout';
 
 export interface HudOrderEntry { unitId: string; nickname: string; team: TeamId; delay: number }
 export interface HudMinimapEntry { x: number; team: TeamId; alive: boolean }
@@ -88,6 +89,11 @@ export class Hud {
   private readonly itemUsedEl: HTMLElement;
   private readonly calloutEl: HTMLElement;
   private readonly slotNames: Record<ShotSlot, HTMLElement>;
+
+  /** The top band's centre and right (minimap and turn order; timer and menu), and the bottom right (shots). */
+  private readonly topCenter: HTMLElement;
+  private readonly topRight: HTMLElement;
+  private readonly shots: HTMLElement;
 
   private dots: HTMLElement[] = [];
   private itemsKey = '';
@@ -168,20 +174,60 @@ export class Hud {
               h('span', { class: 'hud-gauge-label' }, 'Move'), h('span', { class: 'hud-gauge-track' }, this.moveFill)),
             this.ssGauge))));
 
+    this.topCenter = h('div', { class: 'hud-top-center' }, this.minimap, this.order);
+    this.topRight = h('div', { class: 'hud-top-right' }, this.recenterButton, this.timer, this.menuSlot);
+    this.shots = h('div', { class: 'hud-shots' },
+      h('div', { class: 'hud-slots', role: 'group', 'aria-label': 'Shot' }, SLOTS.map((s) => this.slotButtons[s])),
+      this.fireSlot);
     this.el = h('div', { class: 'hud' },
       h('div', { class: 'hud-top' },
         h('div', { class: 'hud-top-left' }, this.windBadge, this.sdBadge, this.chatSlot),
-        h('div', { class: 'hud-top-center' }, this.minimap, this.order),
-        h('div', { class: 'hud-top-right' }, this.recenterButton, this.timer, this.menuSlot)),
+        this.topCenter,
+        this.topRight),
       this.sdBanner,
       this.calloutEl,
       h('div', { class: 'hud-bottom' },
         this.moveSlot,
         this.center,
-        h('div', { class: 'hud-shots' },
-          h('div', { class: 'hud-slots', role: 'group', 'aria-label': 'Shot' }, SLOTS.map((s) => this.slotButtons[s])),
-          this.fireSlot)));
+        this.shots));
     root.appendChild(this.el);
+  }
+
+  /**
+   * Where the HUD sits over the battle, for the comic word to keep off: boxes in px from (`ox`, `oy`)
+   * (the canvas's top left) in a `w` × `h` view. The top band (wind, minimap and turn order, timer
+   * and menu) and the bottom band (walk, items and dash, shots) span the view; the left column under
+   * the top band (the sudden-death badge, the chat) is its own box. A part not laid out takes no room.
+   * Reads the layout and allocates: call it when the layout may have changed, not per frame.
+   */
+  keepOffBoxes(ox: number, oy: number, w: number, h: number): Box[] {
+    const out: Box[] = [];
+    let top = -Infinity;
+    for (const el of [this.windBadge, this.topCenter, this.topRight]) {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) top = Math.max(top, r.bottom - oy);
+    }
+    if (top > 0) out.push({ x0: 0, y0: 0, x1: w, y1: top });
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (const el of [this.sdBadge, this.chatSlot]) {
+      const r = el.getBoundingClientRect();
+      if (!(r.width > 0 && r.height > 0)) continue;
+      x0 = Math.min(x0, r.left - ox);
+      y0 = Math.min(y0, r.top - oy);
+      x1 = Math.max(x1, r.right - ox);
+      y1 = Math.max(y1, r.bottom - oy);
+    }
+    if (x1 > x0) out.push({ x0, y0, x1, y1 });
+    let bottom = Infinity;
+    for (const el of [this.moveSlot, this.center, this.shots]) {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) bottom = Math.min(bottom, r.top - oy);
+    }
+    if (bottom < h) out.push({ x0: 0, y0: bottom, x1: w, y1: h });
+    return out;
   }
 
   update(s: HudState): void {

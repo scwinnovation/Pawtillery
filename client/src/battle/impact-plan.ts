@@ -1,4 +1,4 @@
-import { WEAPONS, weaponInfo, type ShotEvent, type ShotSlot, type VehicleId, type WeaponId } from '@game/shared';
+import { DOUBLE_GAP_MS, WEAPONS, weaponInfo, type ShotEvent, type ShotSlot, type VehicleId, type WeaponId } from '@game/shared';
 import type { Bend } from './time-warp';
 
 /**
@@ -19,6 +19,12 @@ export interface Impact {
   direct: boolean;
   /** 0-based position in the shot's impact list. */
   index: number;
+  /** 0-based run index: a shot has a second run when a Double Shot item or sudden death fires again. */
+  run: number;
+  /** The run's first SS explosion: the one that gets the SS blast ring (a strike never does). */
+  ssLayer: boolean;
+  /** The run's first SS-or-direct impact (a strike included): it gets the comic word and the screen flash. */
+  headline: boolean;
 }
 
 export const HIT_STOP_MS: Record<ShotSlot, number> = { s1: 60, s2: 80, ss: 140 };
@@ -32,16 +38,35 @@ export const SLOW_FACTOR = 0.6;
  * Explosions and strikes in event order. A strike's point is (x, fromY) with radius 0.
  * `direct` is true when a `damage` event with `direct: true` shares the impact's `t`; if several
  * impacts share that `t`, only the first of them carries the flag.
+ *
+ * A new run starts at a `projectile` event with no `parent` that is at least DOUBLE_GAP_MS past
+ * every earlier event (and is not the first event). The server starts a second run at
+ * `endT + DOUBLE_GAP_MS`, while the gaps inside a run stay under that: volley shells are at most
+ * 300 ms apart and split children carry a `parent`. `ssLayer` and `headline` are given once per run.
  */
 export function findImpacts(events: readonly ShotEvent[]): Impact[] {
   const directAt = new Set<number>();
   for (const e of events) if (e.type === 'damage' && e.direct) directAt.add(e.t);
   const out: Impact[] = [];
-  for (const e of events) {
+  let run = 0;
+  let maxT = -Infinity;
+  let ssGiven = false;
+  let headlineGiven = false;
+  for (const [i, e] of events.entries()) {
+    if (e.type === 'projectile' && e.parent === undefined && i > 0 && e.t >= maxT + DOUBLE_GAP_MS) {
+      run++;
+      ssGiven = false;
+      headlineGiven = false;
+    }
+    maxT = Math.max(maxT, e.t);
     if (e.type !== 'explosion' && e.type !== 'strike') continue;
     const direct = directAt.delete(e.t);
     const { vehicle, slot } = weaponInfo(e.weapon);
-    const base = { t: e.t, weapon: e.weapon, vehicle, slot, direct, index: out.length };
+    const ssLayer = e.type === 'explosion' && slot === 'ss' && !ssGiven;
+    const headline = (slot === 'ss' || direct) && !headlineGiven;
+    if (ssLayer) ssGiven = true;
+    if (headline) headlineGiven = true;
+    const base = { t: e.t, weapon: e.weapon, vehicle, slot, direct, index: out.length, run, ssLayer, headline };
     out.push(e.type === 'explosion'
       ? { ...base, kind: 'explosion', x: e.x, y: e.y, radius: e.radius }
       : { ...base, kind: 'strike', x: e.x, y: e.fromY, radius: 0 });

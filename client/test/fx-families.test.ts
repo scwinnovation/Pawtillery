@@ -29,6 +29,7 @@ function hit(weapon: WeaponId, o: Partial<Impact> = {}): Impact {
   const { vehicle, slot } = weaponInfo(weapon);
   return {
     t: 0, kind: 'explosion', x: 500, y: 400, radius: WEAPONS[weapon].blastRadius, weapon, vehicle, slot, direct: false, index: 0,
+    run: 0, ssLayer: false, headline: false,
     ...o,
   };
 }
@@ -71,6 +72,24 @@ function seedRain(): { events: ShotEvent[]; impacts: Impact[] } {
   }
   return { events, impacts };
 }
+
+describe('family blasts', () => {
+  it('each family has its own shape', () => {
+    const want: Record<VehicleId, { shape: string; fire: readonly string[]; smoke: string }> = {
+      'crate-tank': { shape: 'fire', fire: ['#ffe066', '#ff9d2e', '#e0661a'], smoke: '#c9c2d4' },
+      'pod-launcher': { shape: 'splat', fire: ['#e9ff9a', '#8fdc3e', '#3f8f2a'], smoke: '#dcefc0' },
+      'salad-slinger': { shape: 'leafy', fire: ['#fff3b0', '#ffb347', '#6cc93a'], smoke: '#efe8d0' },
+      'chili-blaster': { shape: 'heat', fire: ['#fff1a8', '#ff5a2a', '#b8241a'], smoke: '#8a6a6a' },
+      'popcorn-mortar': { shape: 'pop', fire: ['#fffbe8', '#ffe9a8', '#ffc94a'], smoke: '#fff2cc' },
+      'root-drill': { shape: 'soil', fire: ['#f0d29a', '#a0703a', '#5c3a1e'], smoke: '#d8b48a' },
+    };
+    for (const [vehicle, w] of Object.entries(want) as [VehicleId, (typeof want)[VehicleId]][]) {
+      const { shape, fire, smoke } = FAMILY_FX[vehicle].blast;
+      expect({ shape, fire: [...fire], smoke }, vehicle).toEqual(w);
+    }
+    expect(FAMILY_FX['crate-tank'].blast).toBe(BASE_BLAST);
+  });
+});
 
 describe('family recipes: crate', () => {
   it('mega melon: second pulse at +180 ms stays within r', () => {

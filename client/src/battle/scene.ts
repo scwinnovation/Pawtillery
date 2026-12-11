@@ -38,6 +38,7 @@ import { teamColors } from '../team-colors';
 import { HANDLE_DISTANCE, aimDirection, drawGuide, drawHandle, guideSegment } from './aim';
 import { clampCamera, fitWorldZoom, follow, MAX_ZOOM, MIN_ZOOM, screenToWorld, worldToScreen, type Camera } from './camera';
 import { ServerClock, secondsLeft } from './clock';
+import { ChargeEase, GlintGate, SWEAT_FROM, chargeCrouch } from './charge';
 import { BattleControls, type AimState } from './controls';
 import { CUT_IN_MS, CutIn, introCharge, type CutInSpot } from './cut-in';
 import { DirectDrag, type AimScreen, type DragFeedback, type DragReadout } from './drag';
@@ -46,6 +47,7 @@ import { Hud, type HudState } from './hud';
 import { bendsAfter, drillEntries, findImpacts, planBends, type Impact } from './impact-plan';
 import { installKeyboard } from './input-keyboard';
 import { installTouch } from './input-touch';
+import type { Box } from './letter-layout';
 import { createMatchChat, type MatchChat } from './match-chat';
 import { MatchMirror } from './mirror';
 import { MOTION, isPhoneView, loadMotion, saveMotion, type MotionLevel } from './motion';
@@ -90,6 +92,8 @@ const BLAST_TINT = 0.8;
 const BLAST_TINT_FRAMES = 2;
 /** Camera: push-in while holding on the last impact, a gentler zoom and a warm tint in a slow window. */
 const PUSH_IN = 1.08;
+/** A Special Shot's push-in: harder than a plain shot's, for the rest of the shot once one has landed. */
+export const PUSH_IN_SS = 1.16;
 const SLOW_ZOOM = 1.04;
 /** Firing: the camera eases out to 0.9× of its zoom (most of the way in 400 ms) while the shot flies. */
 const FIRE_ZOOM = 0.9;
@@ -143,6 +147,10 @@ interface UnitView {
   dizzyUntil: number;
   /** Frames left of the white blast flash. */
   tintFrames: number;
+  /** Fires the full-power glint once per charge. */
+  readonly glint: GlintGate;
+  /** My charge as its telegraph shows it: eased out on a release, so the crouch blends into the firing squash. */
+  readonly ease: ChargeEase;
   /** Plate width; 0 until measured, and again when the badge changes. */
   plateW: number;
   /** Name widths, measured once: the plain name and the "away" one. */
@@ -171,6 +179,8 @@ interface ShotRun extends Running {
   lastMs: number | null;
   /** Something has landed: the camera may push in once nothing is flying. */
   landed: boolean;
+  /** A Special Shot's explosion or strike has landed: the push-in goal is PUSH_IN_SS from then on. */
+  ssLanded: boolean;
   /** A Special Shot (its release flash is doubled). */
   ss: boolean;
   /** The first projectile has launched (the release played, or was skipped as late). */
@@ -304,7 +314,7 @@ export class BattleScene implements DragFeedback {
   // Reused every frame.
   private readonly pose: UnitPose = {
     x: 0, y: 0, facing: 1, angle: 0, recoil: 0, t: 0, blink: false, expression: 'idle',
-    squashX: 1, squashY: 1, charge: 0, tint: 0,
+    squashX: 1, squashY: 1, charge: 0, sweat: false, tint: 0,
   };
   /**
    * The camera as rendered this frame (the follow camera pushed in and shaken; see
@@ -314,6 +324,7 @@ export class BattleScene implements DragFeedback {
   private readonly shakeOut = { x: 0, y: 0, rot: 0 };
   private readonly react: HitReaction = { squashX: 1, squashY: 1, knock: 0 };
   private readonly squash: [number, number] = [1, 1];
+  private readonly crouch: [number, number] = [1, 1];
   private readonly view = { left: 0, top: 0, right: 0, bottom: 0 };
   /**
    * The terrain as shown at this moment of playback, carved event by event with the terrain layer
@@ -330,6 +341,8 @@ export class BattleScene implements DragFeedback {
   private readonly shotLook: ProjectileLook = { scale: SHOT_SCALE, ss: false, outlineBoost: 0 };
   /** The HUD's top corners are stepped back for a cut-in (the `cut-in` class on the HUD root). */
   private hudFaded = false;
+  /** The HUD's boxes over the canvas (CSS px) the comic word keeps off: measured on a resize and at each shot. */
+  private hudBoxes: Box[] = [];
   /** The one canvas the SS cut-in's portrait is drawn into, redrawn for each Special Shot. */
   private portrait: { canvas: HTMLCanvasElement; g: CanvasRenderingContext2D | null } | null = null;
 
@@ -370,7 +383,7 @@ export class BattleScene implements DragFeedback {
         angle: unit.angle, angleTarget: unit.angle, facing: unit.facing,
         fromX: unit.x, fromY: unit.y, toX: unit.x, toY: unit.y, moveStart: 0, moveDur: 0, easeIn: false,
         deathAt: unit.alive ? -1 : -Infinity, hurtUntil: 0, firedAt: -Infinity, hitAt: -Infinity, knockDir: 1, dizzyUntil: 0,
-        tintFrames: 0, plateW: 0, nameW: -1, awayW: -1, badge: null, badgeKey: '',
+        tintFrames: 0, glint: new GlintGate(), ease: new ChargeEase(), plateW: 0, nameW: -1, awayW: -1, badge: null, badgeKey: '',
       };
       this.byId.set(unit.id, u);
       return u;
@@ -472,12 +485,13 @@ export class BattleScene implements DragFeedback {
     this.shot = {
       pb: new Playback(msg.events, msg.durationMs), start: now - elapsed, warp: new TimeWarp(ahead, msg.durationMs), impacts, events: msg.events,
       vehicle: launch?.type === 'projectile' ? weaponInfo(launch.weapon).vehicle : null, drillEntries: drillEntries(msg.events),
-      slow: ahead.find((b): b is Extract<Bend, { kind: 'slow' }> => b.kind === 'slow') ?? null, lastMs: null, landed: false,
+      slow: ahead.find((b): b is Extract<Bend, { kind: 'slow' }> => b.kind === 'slow') ?? null, lastMs: null, landed: false, ssLanded: false,
       ss: msg.slot === 'ss', released: false, cutIn: msg.slot === 'ss' && elapsed < CUT_IN_MS ? this.cutInFor(msg) : null,
       stung: false,
     };
     this.shooterId = msg.unitId;
     this.shotFrame = null;
+    this.measureHud();
     this.shotTurn = fired ? { turn: fired, secondsLeft: secondsLeft(fired, msg.serverNow) } : null;
     this.freeLook = false;
     // The cut-in's sweep, for everyone who sees it start (not a late joiner).
@@ -718,6 +732,11 @@ export class BattleScene implements DragFeedback {
     }
   }
 
+  private landedBy(shot: ShotRun, impact: Impact): void {
+    shot.landed = true;
+    if (impact.slot === 'ss') shot.ssLanded = true;
+  }
+
   /**
    * One event, as it happens on screen (world clock `fxNow`), of `shot` (null: an item's or a
    * forfeit's). A `live` event also sounds and gets the flashy effects; a skipped
@@ -736,7 +755,7 @@ export class BattleScene implements DragFeedback {
       case 'explosion':
         this.fx.impact(impact!, now, !live);
         if (live) this.blastTint(e.x, e.y, e.radius);
-        if (this.shot) this.shot.landed = true;
+        if (this.shot) this.landedBy(this.shot, impact!);
         break;
       case 'terrain':
         this.terrain.apply(e.change);
@@ -749,7 +768,8 @@ export class BattleScene implements DragFeedback {
         if (!u) break;
         u.hp = e.hpAfter;
         u.hurtUntil = now + HURT_MS;
-        this.fx.number(u.x, u.y + UNIT_VISUAL_TOP, e.amount, e.direct ? 'direct' : 'damage', now);
+        this.fx.markHit(u.x, u.y);
+        this.fx.number(u.x, u.y + UNIT_VISUAL_TOP, e.amount, e.direct ? 'direct' : 'damage', now, u.y);
         if (e.direct) this.directHit(u, e.t);
         break;
       }
@@ -788,7 +808,7 @@ export class BattleScene implements DragFeedback {
       case 'strike':
         if (live) this.fx.strike(e.x, e.fromY, e.toY, now);
         this.fx.impact(impact!, now, !live);
-        if (this.shot) this.shot.landed = true;
+        if (this.shot) this.landedBy(this.shot, impact!);
         break;
     }
   }
@@ -806,7 +826,7 @@ export class BattleScene implements DragFeedback {
     u.firedAt = this.fxNow - lateMs;
     const tip = barrelTip(u, u.angle);
     const a = (u.angle * Math.PI) / 180;
-    this.fx.muzzle(tip.x, tip.y, Math.atan2(-Math.sin(a), Math.cos(a) * u.facing), BARREL_W, u.firedAt, shot.ss);
+    this.fx.muzzle(tip.x, tip.y, Math.atan2(-Math.sin(a), Math.cos(a) * u.facing), BARREL_W, u.firedAt, shot.ss, u.unit.vehicle);
   }
 
   /** A Special Shot's cut-in: the shooter's portrait (drawn once, into the reused canvas) and the SS name. */
@@ -1164,9 +1184,10 @@ export class BattleScene implements DragFeedback {
 
   /**
    * The render-only look of the shot: once fired it eases out to ×0.9; once something has landed
-   * and nothing flies, the camera holds on it pushing in to ×1.08; in the slow-motion window it
-   * eases ×1.04 and warms the world. All ease back once the shot ends (fastForward drops them at
-   * once). The motion setting's `pushIn` switches the zoom-out and the push-in.
+   * and nothing flies, the camera holds on it pushing in to ×1.08 (×1.16 once a Special Shot has
+   * landed, for the rest of the shot); in the slow-motion window it eases ×1.04 and warms the world.
+   * All ease back once the shot ends (fastForward drops them at once). The motion setting's
+   * `pushIn` switches the zoom-out and the push-in.
    */
   private updateLook(dt: number): void {
     const look = MOTION[this.motion];
@@ -1174,7 +1195,7 @@ export class BattleScene implements DragFeedback {
     let push = 1;
     let warm = 0;
     if (shot && look.pushIn && shot.landed && !this.shotFrame?.projectiles.length) {
-      push = PUSH_IN;
+      push = shot.ssLanded ? PUSH_IN_SS : PUSH_IN;
     } else if (shot?.slow && look.slowLook && this.shotMs >= shot.slow.from && this.shotMs < shot.slow.to) {
       push = SLOW_ZOOM;
       warm = 1;
@@ -1246,9 +1267,12 @@ export class BattleScene implements DragFeedback {
     const right = (view.right = left + w / z);
     const bottom = (view.bottom = top + hgt / z);
 
+    this.fx.drawUnderlay(g, view);
+
     const pose = this.pose;
     const react = this.react;
     const squash = this.squash;
+    const crouch = this.crouch;
     const wnow = this.fxNow;
     const me = this.mine();
     const charging = this.controls.charging;
@@ -1277,9 +1301,18 @@ export class BattleScene implements DragFeedback {
       pose.blink = isBlinking(wt, u.seed);
       pose.expression = wnow < u.dizzyUntil ? 'dizzy' : wnow < u.hurtUntil ? 'hurt'
         : fired >= 0 && fired < SHOUT_MS ? 'shout' : focus ? 'focus' : 'idle';
-      pose.squashX = react.squashX * squash[0];
-      pose.squashY = react.squashY * squash[1];
-      pose.charge = build ? intro : focus ? charge : 0;
+      // My charge eases out once released (or cancelled); the intro's build is shown as it is.
+      const held = u.ease.update(charging && u === me ? charge : 0, now);
+      const c = build ? Math.max(intro, held) : held;
+      chargeCrouch(c, crouch);
+      pose.squashX = react.squashX * squash[0] * crouch[0];
+      pose.squashY = react.squashY * squash[1] * crouch[1];
+      pose.charge = c;
+      pose.sweat = c > SWEAT_FROM;
+      if (u.glint.update(c)) {
+        const tip = barrelTip(u, u.angle);
+        this.fx.glint(tip.x, tip.y);
+      }
       pose.tint = tint;
       g.globalAlpha = alpha;
       art.drawUnit(g, u.unit.vehicle, u.unit.look, pose);
@@ -1311,6 +1344,9 @@ export class BattleScene implements DragFeedback {
     }
     this.fx.drawSkyDim(g, w, hgt);
     this.drawAim(g, rc);
+    // The comic word keeps off the HUD and the name plates (drawPlates adds each plate).
+    this.fx.clearScreenBoxes();
+    for (const b of this.hudBoxes) this.fx.keepOff(b.x0, b.y0, b.x1, b.y1);
     this.drawPlates(g, wnow, rc);
     this.fx.drawScreen(g, w, hgt, rc, wnow);
     if (f) this.drawOffscreenShots(g, f, rc);
@@ -1378,6 +1414,7 @@ export class BattleScene implements DragFeedback {
       if (!u.plateW) u.plateW = Math.max(64, u.awayW + 18 + badgeW);
       const pw = u.plateW;
       const x0 = s.x - pw / 2;
+      this.fx.plate(x0, cy - 12, x0 + pw, cy + 14);
       g.globalAlpha = alpha * (away ? 0.7 : 1);
       // Plate: dark pill, team-coloured outline (thicker for me), name and HP bar.
       g.beginPath();
@@ -1501,6 +1538,13 @@ export class BattleScene implements DragFeedback {
     this.dpr = dpr;
     this.canvas.width = Math.round(w * dpr);
     this.canvas.height = Math.round(hgt * dpr);
+    this.measureHud();
+  }
+
+  /** Where the HUD sits over the canvas, for the comic word to keep off (reads the layout: not per frame). */
+  private measureHud(): void {
+    const c = this.canvas.getBoundingClientRect();
+    this.hudBoxes = this.hud.keepOffBoxes(c.left, c.top, this.viewW, this.viewH);
   }
 
   private leaveButton(): HTMLButtonElement {

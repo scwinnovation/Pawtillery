@@ -54,6 +54,35 @@ export function particleSprite(kind: ParticleKind, color: string, size: number):
 }
 
 /**
+ * A soft round glow of about `size` world units across: `color` at the centre fading to clear.
+ * Sizes snap to steps of 8 so the cache stays warm. Draw it scaled to the size you want.
+ */
+export function glowSprite(color: string, size: number): HTMLCanvasElement {
+  const s = Math.max(8, Math.round(size / 8) * 8);
+  const key = `glow|${color}|${s}`;
+  const hit = cache.get(key);
+  if (hit) {
+    cache.delete(key);
+    cache.set(key, hit);
+    return hit;
+  }
+  const side = s * SPRITE_SCALE;
+  const canvas = factory(side, side);
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const h = side / 2;
+    const g = ctx.createRadialGradient(h, h, 0, h, h, h);
+    g.addColorStop(0, color);
+    g.addColorStop(1, clearOf(color));
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, side, side);
+  }
+  cache.set(key, canvas);
+  if (cache.size > MAX_SPRITES) cache.delete(cache.keys().next().value as string);
+  return canvas;
+}
+
+/**
  * `color` at alpha 0, for the end of a fade: fading to transparent black would leave a dark
  * fringe, as canvas gradients interpolate unpremultiplied colour.
  */

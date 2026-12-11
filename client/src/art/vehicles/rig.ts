@@ -33,8 +33,13 @@ export interface UnitPose {
   /** Unit scale about the feet, 1 = none (e.g. 1.08 / 0.92 on firing). */
   squashX: number;
   squashY: number;
-  /** 0..1: the barrel vibrates (1.5 rig units × charge at 27 Hz) and the muzzle glows (radius 10 × charge). */
+  /**
+   * 0..1: the barrel vibrates (1.5 rig units × charge at 27 Hz) and the muzzle glows (radius
+   * 10 × 2.2 × charge, pulsing at 6 Hz above half charge).
+   */
   charge: number;
+  /** A sweat drop on the face (a heavy charge), for any expression. */
+  sweat: boolean;
   /** 0..1: white overlay on the whole unit (blast flash). */
   tint: number;
 }
