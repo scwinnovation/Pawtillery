@@ -883,10 +883,11 @@ export class BattleFx {
       d.x = tx;
       d.y = ty;
     } else if (Math.hypot(tx - d.toX, ty - d.toY) > GLIDE_FROM) {
-      // Placed afresh somewhere else: glide there from where it is drawn now.
+      // Placed afresh somewhere else: glide there from where it is drawn now, unless that is already
+      // over a hit unit or the core (then it goes at once).
       d.fromX = d.x;
       d.fromY = d.y;
-      d.at = this.real;
+      d.at = this.overHit(sx + d.x, sy + d.y, hw, hh) ? -Infinity : this.real;
     }
     d.toX = tx;
     d.toY = ty;
@@ -894,7 +895,23 @@ export class BattleFx {
     const k = g >= 1 ? 1 : g <= 0 ? 0 : g * g * (3 - 2 * g);
     d.x = d.fromX + (tx - d.fromX) * k;
     d.y = d.fromY + (ty - d.fromY) * k;
+    // A glide never crosses a hit unit or the core: where it would, the word goes to its spot at once.
+    if (k < 1 && this.overHit(sx + d.x, sy + d.y, hw, hh)) {
+      d.at = -Infinity;
+      d.x = tx;
+      d.y = ty;
+    }
     drawLettering(ctx, l.text, sx + d.x, sy + d.y, this.real - l.start, px);
+  }
+
+  /**
+   * Whether the word centred at (x, y), `hw` × `hh` (half sizes, px), overlaps the live word's blast
+   * core or a unit it hit (the first `hitCount` boxes of `avoid`, as `drawLetter` laid them out).
+   */
+  private overHit(x: number, y: number, hw: number, hh: number): boolean {
+    if (covers(x, y, hw, hh, this.core)) return true;
+    for (let i = 0; i < this.hitCount; i++) if (covers(x, y, hw, hh, this.avoid[i]!)) return true;
+    return false;
   }
 
   /** The `i`th pooled scratch box. */
@@ -915,6 +932,11 @@ function numberY(n: NumberFx, age: number, cam: Camera, h: number): number {
   let start = (n.y - cam.y) * cam.zoom + h / 2 - 40;
   if (!Number.isNaN(n.feetY)) start = Math.min(start, (n.feetY - HIT_TOP - cam.y) * cam.zoom + h / 2 - n.px * 0.65 - LETTER_GAP);
   return start - 50 * easeOutQuad(p);
+}
+
+/** Whether a box `hw` × `hh` (half sizes) centred at (x, y) overlaps `b` (touching edges do not). */
+function covers(x: number, y: number, hw: number, hh: number, b: Box): boolean {
+  return x - hw < b.x1 && b.x0 < x + hw && y - hh < b.y1 && b.y0 < y + hh;
 }
 
 /** The `i`th box of `pool` (made on first use), set to the given corners. */

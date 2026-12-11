@@ -365,6 +365,73 @@ describe('BattleFx', () => {
     expect(Math.hypot(settled.x - end.x, settled.y - end.y)).toBeLessThan(0.5);
   });
 
+  /** The word's box as drawn now (at its pop's peak size), or null when none is drawn. */
+  const wordBox = (fx: BattleFx, W: number, H: number, cam: { x: number; y: number; zoom: number }, ms: number): Box | null => {
+    vi.mocked(drawLettering).mockClear();
+    fx.drawScreen(mockContext().ctx, W, H, cam, ms);
+    const call = vi.mocked(drawLettering).mock.calls.at(-1);
+    if (!call) return null;
+    const [, text, x, y, , px] = call;
+    const hw = letterHalfW(text, px) * LETTER_PEAK;
+    const hh = letterHalfH(px) * LETTER_PEAK;
+    return { x0: x - hw, y0: y - hh, x1: x + hw, y1: y + hh };
+  };
+
+  it('a word squeezed off its spot above the hit unit never crosses the unit on its way beside it (any frame, any view)', () => {
+    for (const phone of [false, true]) {
+      for (const zoom of [0.55, 0.7, 1]) {
+        const W = phone ? 844 : 1280;
+        const H = phone ? 390 : 720;
+        const fx = make('full', phone);
+        fx.update(0, 16, () => null);
+        fx.impact(imp({ direct: true, headline: true, x: 1000, y: 570 }), 0);
+        fx.markHit(1000, 600);
+        const cam = { x: 1000, y: 500, zoom };
+        fx.update(16, 16, () => null);
+        const first = wordBox(fx, W, H, cam, 16)!;
+        const zone = hitZone(1000, 600, cam, W, H);
+        const where = `${phone ? 'phone' : 'desktop'} zoom ${zoom}`;
+        expect(overlaps(first, zone), where).toBe(false);
+        // The top HUD band comes down onto the word: it must go elsewhere.
+        let moved = false;
+        for (let ms = 32; ms <= 400; ms += 16) {
+          fx.update(ms, 16, () => null);
+          fx.clearScreenBoxes();
+          fx.keepOff(0, 0, W, first.y1 + 1);
+          const w = wordBox(fx, W, H, cam, ms)!;
+          expect(overlaps(w, zone), `${where} at ${ms} ms`).toBe(false);
+          moved ||= w.y1 > first.y1 + 1;
+        }
+        expect(moved, where).toBe(true);
+      }
+    }
+  });
+
+  it('a later impact of the run hitting a unit under the kept word never leaves the word over it (any frame)', () => {
+    for (const phone of [false, true]) {
+      const W = phone ? 844 : 1280;
+      const H = phone ? 390 : 720;
+      const fx = make('full', phone);
+      fx.update(0, 16, () => null);
+      fx.impact(imp({ direct: true, headline: true, x: 1000, y: 570 }), 0);
+      fx.markHit(1000, 600);
+      fx.number(1000, 600 + UNIT_VISUAL_TOP, 320, 'direct', 0, 600);
+      const cam = { x: 1000, y: 570, zoom: 0.7 };
+      fx.update(16, 16, () => null);
+      const first = wordBox(fx, W, H, cam, 16)!;
+      // A second unit, its feet just under the word's middle, is hit.
+      const feetX = cam.x + ((first.x0 + first.x1) / 2 - W / 2) / cam.zoom + 60;
+      const feetY = cam.y + (first.y1 + 20 - H / 2) / cam.zoom;
+      fx.markHit(feetX, feetY);
+      const zones = [hitZone(1000, 600, cam, W, H), hitZone(feetX, feetY, cam, W, H)];
+      for (let ms = 32; ms <= 400; ms += 16) {
+        fx.update(ms, 16, () => null);
+        const w = wordBox(fx, W, H, cam, ms)!;
+        for (const z of zones) expect(overlaps(w, z), `${phone ? 'phone' : 'desktop'} at ${ms} ms`).toBe(false);
+      }
+    }
+  });
+
   it('clearTransient forgets the word\'s spot', () => {
     const fx = make();
     directHit(fx, 1000, 600);
