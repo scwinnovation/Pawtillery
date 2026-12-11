@@ -139,6 +139,29 @@ describe('BattleFx', () => {
     expect(fx.particles.count).toBe(live);
   });
 
+  it('only an impact flagged ssLayer draws the layer', () => {
+    const view = { left: 0, top: 0, right: 2000, bottom: 800 };
+    const strokes = (flag: boolean) => {
+      const fx = make();
+      fx.update(1000, 16, () => null);
+      fx.impact(ss({ ssLayer: flag }), 1000);
+      fx.update(1000, 100, () => null);
+      const m = mockContext();
+      fx.drawWorld(m.ctx, view, true);
+      return m.log.filter((l) => l.name === 'stroke').length;
+    };
+    expect(strokes(true) - strokes(false)).toBeGreaterThanOrEqual(10);
+    // Two SS impacts in one run: only the first (flagged) carries the extra strokes.
+    const fx = make();
+    fx.update(1000, 16, () => null);
+    fx.impact(ss({ ssLayer: true, x: 500 }), 1000);
+    fx.impact(ss({ ssLayer: false, x: 1500 }), 1000);
+    fx.update(1000, 100, () => null);
+    const m = mockContext();
+    fx.drawWorld(m.ctx, view, true);
+    expect(m.log.filter((l) => l.name === 'stroke').length - strokes(false) * 2).toBeGreaterThanOrEqual(10);
+  });
+
   it('the white flash disc is gone 50 ms of real time after impact, even while a hit-stop holds the world', () => {
     const view = { left: 0, top: 0, right: 1000, bottom: 800 };
     for (const hit of [imp(), ss({ direct: true })]) {

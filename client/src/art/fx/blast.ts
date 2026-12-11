@@ -45,6 +45,17 @@ const RING_GONE_MS = 420;
 /** The ring settles here (fraction of r) after peaking at exactly r. */
 const RING_SETTLE = 0.87;
 const SHOCK_MS = 200;
+/** The Special Shot's outer layer: two racing rings and radial streaks (lines only, past r). */
+export const SS_RING_MS = 260;
+export const SS_RING_FROM = 0.9;
+export const SS_RING_TO = 2.2;
+export const SS_RING_W = 10;
+export const SS_STREAKS = 8;
+export const SS_STREAK_MS = 180;
+export const SS_STREAK_TO = 1.6;
+const SS_INNER = 0.85;
+const SS_INK = 4;
+const SS_STREAK_W = 4;
 const SMOKE_FROM_MS = 260;
 const SMOKE_RISE = 0.6;
 const FLASH_MS = 50;
@@ -123,13 +134,15 @@ function cloud(ctx: Ctx, shape: BlastShape, n: number, rr: number, ink: number, 
 const lobes = (r: number): number => 9 + (Math.round(r) % 4);
 
 /** The blast at (x, y) with blast radius `r`, `ageMs` into its life (nothing at or after BLAST_MS). */
-export function drawBlast(ctx: Ctx, x: number, y: number, r: number, ageMs: number, style: BlastStyle): void {
+export function drawBlast(ctx: Ctx, x: number, y: number, r: number, ageMs: number, style: BlastStyle, ssLayer = false): void {
   if (!(ageMs >= 0) || ageMs >= BLAST_MS || !(r > 0)) return;
   const n = lobes(r);
   const alpha0 = ctx.globalAlpha;
   ctx.save();
   ctx.translate(x, y);
   ctx.lineJoin = 'round';
+
+  if (ssLayer) drawSsLayer(ctx, r, ageMs, style, alpha0);
 
   // Shockwave: a thin line racing out past the blast.
   if (ageMs < SHOCK_MS) {
@@ -160,6 +173,47 @@ export function drawBlast(ctx: Ctx, x: number, y: number, r: number, ageMs: numb
   ctx.globalAlpha = alpha0;
   drawBlastBody(ctx, r, ageMs, style);
   ctx.restore();
+}
+
+/** The SS layer, behind everything: two ink-edged rings 0.9r → 2.2r and 8 streaks out to 1.6r (origin-centred). */
+function drawSsLayer(ctx: Ctx, r: number, ageMs: number, style: BlastStyle, alpha0: number): void {
+  if (ageMs < SS_RING_MS) {
+    const q = ageMs / SS_RING_MS;
+    const outer = r * (SS_RING_FROM + (SS_RING_TO - SS_RING_FROM) * easeOutQuad(q));
+    const w = SS_RING_W * (1 - q);
+    ctx.globalAlpha = alpha0 * (1 - 0.4 * q);
+    for (let k = 0; k < 2; k++) {
+      const rad = k === 0 ? outer : outer * SS_INNER;
+      ctx.beginPath();
+      ctx.arc(0, 0, rad, 0, TAU);
+      ctx.lineWidth = w + SS_INK;
+      ctx.strokeStyle = OUTLINE;
+      ctx.stroke();
+      ctx.lineWidth = w;
+      ctx.strokeStyle = style.fire[1];
+      ctx.stroke();
+    }
+  }
+  if (ageMs < SS_STREAK_MS) {
+    const q = ageMs / SS_STREAK_MS;
+    const to = r * (1 + (SS_STREAK_TO - 1) * easeOutQuad(q));
+    const from = r * (1 + 0.5 * (SS_STREAK_TO - 1) * q);
+    ctx.globalAlpha = alpha0 * (1 - q);
+    ctx.lineWidth = SS_STREAK_W * (1 - q);
+    ctx.strokeStyle = style.shock;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < SS_STREAKS; i++) {
+      const a = ((i + 0.5) / SS_STREAKS) * TAU;
+      const c = Math.cos(a);
+      const sn = Math.sin(a);
+      ctx.beginPath();
+      ctx.moveTo(c * from, sn * from);
+      ctx.lineTo(c * to, sn * to);
+      ctx.stroke();
+    }
+    ctx.lineCap = 'butt';
+  }
+  ctx.globalAlpha = alpha0;
 }
 
 /**

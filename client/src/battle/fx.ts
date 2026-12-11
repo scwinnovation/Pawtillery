@@ -148,7 +148,7 @@ export function hitReaction(ageMs: number, out: HitReaction): HitReaction {
 }
 
 /** A blast: `start` on the world clock; `realStart` on the real clock, for its flash disc. */
-interface BlastFx { live: boolean; x: number; y: number; r: number; start: number; realStart: number; style: BlastStyle }
+interface BlastFx { live: boolean; x: number; y: number; r: number; start: number; realStart: number; style: BlastStyle; ss: boolean }
 export type ColumnKind = 'aim' | 'beam';
 
 interface ColumnFx {
@@ -242,7 +242,7 @@ export class BattleFx {
     if (silent) return;
     const family = FAMILY_FX[imp.vehicle];
     if (imp.kind === 'explosion' && imp.radius > 0) {
-      this.addBlast(imp.x, imp.y, imp.radius, now, family.blast);
+      this.addBlast(imp.x, imp.y, imp.radius, now, family.blast, imp.ssLayer);
       this.embers(imp.x, imp.y, crater > 0 ? crater : imp.radius * 0.8, imp.radius);
     }
     if (imp.slot === 'ss' || imp.direct) {
@@ -530,7 +530,7 @@ export class BattleFx {
     }
     for (const b of this.blasts) {
       if (!b.live || outside(view, b.x, b.y, b.r * 2)) continue;
-      drawBlast(ctx, b.x, b.y, b.r, now - b.start, b.style);
+      drawBlast(ctx, b.x, b.y, b.r, now - b.start, b.style, b.ss);
     }
     for (const p of this.pulses) {
       if (!p.live || outside(view, p.x, p.y, p.r)) continue;
@@ -660,8 +660,8 @@ export class BattleFx {
     }
   }
 
-  private addBlast(x: number, y: number, r: number, now: number, style: BlastStyle): void {
-    const b = acquire(this.blasts, MAX_BLASTS, () => ({ live: false, x: 0, y: 0, r: 0, start: 0, realStart: 0, style }));
+  private addBlast(x: number, y: number, r: number, now: number, style: BlastStyle, ss: boolean): void {
+    const b = acquire(this.blasts, MAX_BLASTS, () => ({ live: false, x: 0, y: 0, r: 0, start: 0, realStart: 0, style, ss }));
     b.live = true;
     b.x = x;
     b.y = y;
@@ -669,6 +669,7 @@ export class BattleFx {
     b.start = now;
     b.realStart = this.real;
     b.style = style;
+    b.ss = ss;
   }
 
   /** 3–6 embers glowing on the crater rim, and a smoke wisp. */

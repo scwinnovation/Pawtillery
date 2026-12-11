@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BASE_BLAST, BLAST_MS, coreRadius, drawBlast, drawBlastBody, drawFlashDisc, drawScreenFlash, ringRadius, sparkCount, spawnDebris,
+  BASE_BLAST, BLAST_MS, SS_RING_FROM, SS_RING_MS, SS_RING_TO, coreRadius, drawBlast, drawBlastBody, drawFlashDisc, drawScreenFlash, ringRadius, sparkCount, spawnDebris,
   spawnSparks,
 } from '../src/art/fx/blast';
 import { SOIL_DEPTH, traceShape, type BlastShape } from '../src/art/fx/blast-shapes';
@@ -73,6 +73,33 @@ describe('blast layers', () => {
     drawScreenFlash(off.ctx, 800, 600, 120, 1);
     drawScreenFlash(off.ctx, 800, 600, 10, 0);
     expect(off.calls).not.toContain('fillRect');
+  });
+});
+
+describe('SS outer layer', () => {
+  const strokes = (age: number, ss: boolean) => {
+    const m = mockContext();
+    drawBlast(m.ctx, 0, 0, 75, age, BASE_BLAST, ss);
+    return m.log.filter((l) => l.name === 'stroke').length;
+  };
+
+  it('the SS layer adds two ring strokes and 8 streaks, gone by 260 ms', () => {
+    expect(strokes(100, true) - strokes(100, false)).toBeGreaterThanOrEqual(10);
+    expect(strokes(SS_RING_MS, true)).toBe(strokes(SS_RING_MS, false));
+    expect(strokes(100, false)).toBe(strokes(100, false));
+  });
+
+  it('the SS rings race from 0.9r to 2.2r', () => {
+    const outer = (age: number) => {
+      const m = mockContext();
+      drawBlast(m.ctx, 0, 0, 75, age, BASE_BLAST, true);
+      const base = mockContext();
+      drawBlast(base.ctx, 0, 0, 75, age, BASE_BLAST, false);
+      const had = new Set(base.log.filter((l) => l.name === 'arc').map((l) => l.args[2] as number));
+      return Math.max(...m.log.filter((l) => l.name === 'arc' && !had.has(l.args[2] as number)).map((l) => l.args[2] as number));
+    };
+    expect(outer(0)).toBeCloseTo(75 * SS_RING_FROM, 5);
+    expect(outer(SS_RING_MS - 1)).toBeCloseTo(75 * SS_RING_TO, 0);
   });
 });
 
