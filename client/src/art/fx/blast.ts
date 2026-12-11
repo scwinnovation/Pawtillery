@@ -37,7 +37,8 @@ export const BASE_BLAST: BlastStyle = {
 };
 
 export const BLAST_MS = 900;
-const CORE_GROW_MS = 60;
+/** The core's growth to 0.9r. A blast caught by a hit-stop still grows this far on real time (`BattleFx`). */
+export const CORE_GROW_MS = 60;
 const CORE_FADE_MS = 300;
 const CORE_MAX = 0.9;
 const RING_FROM_MS = 40;

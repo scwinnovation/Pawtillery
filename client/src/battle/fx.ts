@@ -21,7 +21,7 @@
 import { WEAPONS, type VehicleId } from '@game/shared';
 import { OUTLINE } from '../art';
 import { drawAimLine, drawBeam } from '../art/fx/beam';
-import { BLAST_MS, GLOW_MS, drawBlast, drawImpactGlow, drawScreenFlash, screenFlashAlpha, type BlastStyle } from '../art/fx/blast';
+import { BLAST_MS, CORE_GROW_MS, GLOW_MS, drawBlast, drawImpactGlow, drawScreenFlash, screenFlashAlpha, type BlastStyle } from '../art/fx/blast';
 import { easeOutElastic, easeOutQuad } from '../art/fx/ease';
 import { FAMILY_FX } from '../art/fx/families';
 import { spawnDust, type DustLook } from '../art/fx/families/base';
@@ -165,8 +165,8 @@ export function hitReaction(ageMs: number, out: HitReaction): HitReaction {
   return out;
 }
 
-/** A blast: `start` on the world clock. */
-interface BlastFx { live: boolean; x: number; y: number; r: number; start: number; style: BlastStyle; ss: boolean }
+/** A blast: `start` on the world clock, `realStart` on the real clock. */
+interface BlastFx { live: boolean; x: number; y: number; r: number; start: number; realStart: number; style: BlastStyle; ss: boolean }
 /** The soft glow under the units: `start` on the real clock. */
 interface GlowFx { live: boolean; x: number; y: number; r: number; start: number; color: string }
 export type ColumnKind = 'aim' | 'beam';
@@ -613,7 +613,10 @@ export class BattleFx {
     }
     for (const b of this.blasts) {
       if (!b.live || outside(view, b.x, b.y, b.r * (b.ss ? 2.4 : 2))) continue;
-      drawBlast(ctx, b.x, b.y, b.r, now - b.start, b.style, b.ss);
+      // A hit-stop freezes the world on the impact frame: the core still grows to 0.9r on real time,
+      // so the freeze holds a full fireball rather than an empty frame; then the world clock takes over.
+      const age = Math.max(now - b.start, Math.min(this.real - b.realStart, CORE_GROW_MS));
+      drawBlast(ctx, b.x, b.y, b.r, age, b.style, b.ss);
     }
     for (const p of this.pulses) {
       if (!p.live || outside(view, p.x, p.y, p.r)) continue;
@@ -774,12 +777,13 @@ export class BattleFx {
   }
 
   private addBlast(x: number, y: number, r: number, now: number, style: BlastStyle, ss: boolean): void {
-    const b = acquire(this.blasts, MAX_BLASTS, () => ({ live: false, x: 0, y: 0, r: 0, start: 0, style, ss }));
+    const b = acquire(this.blasts, MAX_BLASTS, () => ({ live: false, x: 0, y: 0, r: 0, start: 0, realStart: 0, style, ss }));
     b.live = true;
     b.x = x;
     b.y = y;
     b.r = r;
     b.start = now;
+    b.realStart = this.real;
     b.style = style;
     b.ss = ss;
   }

@@ -8,6 +8,7 @@ import { drawLettering, LETTER_MS, LETTER_PEAK, letterHalfH, letterHalfW } from 
 import { UNIT_VISUAL_TOP } from '../src/art/vehicles';
 import { MOTION, type MotionLevel } from '../src/battle/motion';
 import { OUTLINE } from '../src/art/palette';
+import { coreRadius, drawBlast } from '../src/art/fx/blast';
 import { mockContext } from './mock-canvas';
 import { insideView, overlaps } from './boxes';
 
@@ -15,6 +16,12 @@ import { insideView, overlaps } from './boxes';
 vi.mock('../src/art/fx/lettering', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/art/fx/lettering')>();
   return { ...actual, drawLettering: vi.fn(actual.drawLettering) };
+});
+
+// The blast as drawn, watched: the age it is drawn at is what the hit-stop tests check.
+vi.mock('../src/art/fx/blast', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/art/fx/blast')>();
+  return { ...actual, drawBlast: vi.fn(actual.drawBlast) };
 });
 
 function fakeCanvas(w: number, h: number): HTMLCanvasElement {
@@ -398,11 +405,12 @@ describe('BattleFx', () => {
     fx.update(1000, 16, () => null);
     fx.impact(ss({ ssLayer: true, x: 500 }), 1000);
     fx.impact(ss({ ssLayer: false, x: 1500 }), 1000);
-    fx.update(1000, 100, () => null);
+    // Drawn on the impact frame itself (age 0 on both clocks: a hit-stop's real-clock floor would grow the core to 0.9r too).
+    fx.update(1000, 0, () => null);
     const m = mockContext();
     fx.drawWorld(m.ctx, view, true);
     expect(m.log.filter((l) => l.name === 'stroke').length - strokes(false) * 2).toBeGreaterThanOrEqual(10);
-    // The extra rings (arcs at 0.9r of the 75 blast, the world clock held at age 0) sit inside the first impact's translate only.
+    // The extra rings (arcs at 0.9r of the 75 blast, at age 0) sit inside the first impact's translate only.
     let tx = NaN;
     const ringX = new Set<number>();
     for (const l of m.log) {
@@ -442,6 +450,35 @@ describe('BattleFx', () => {
     expect(glowDraws(fx)).toBe(1);
     fx.update(1000, 40, () => null); // real +100
     expect(glowDraws(fx)).toBe(0);
+  });
+
+  it('a hit-stop never shows an empty frame: the core grows to 0.9r on the real clock while the world is frozen', () => {
+    const view = { left: 0, top: 0, right: 1000, bottom: 800 };
+    /** The age the blast is drawn at now. */
+    const drawnAge = (fx: BattleFx): number => {
+      vi.mocked(drawBlast).mockClear();
+      fx.drawWorld(mockContext().ctx, view, true);
+      return vi.mocked(drawBlast).mock.calls.at(-1)![4];
+    };
+    const frozen = make();
+    frozen.update(1000, 16, () => null);
+    frozen.impact(imp(), 1000);
+    frozen.update(1000, 60, () => null); // the world frozen at the impact, real +60
+    expect(coreRadius(40, drawnAge(frozen))).toBeCloseTo(0.9 * 40, 9);
+    frozen.update(1000, 80, () => null); // still frozen, real +140: held at the full core, no further
+    expect(drawnAge(frozen)).toBe(60);
+    frozen.update(1030, 16, () => null); // the world resumes: held until it passes the floor
+    expect(drawnAge(frozen)).toBe(60);
+    frozen.update(1100, 16, () => null);
+    expect(drawnAge(frozen)).toBe(100);
+    // No freeze: the drawn age is the world age.
+    const running = make();
+    running.update(1000, 16, () => null);
+    running.impact(imp(), 1000);
+    for (const [now, dt] of [[1016, 16], [1032, 16], [1100, 68], [1400, 300]] as const) {
+      running.update(now, dt, () => null);
+      expect(drawnAge(running)).toBe(now - 1000);
+    }
   });
 
   it('a silent impact adds no glow', () => {
