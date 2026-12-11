@@ -1192,6 +1192,21 @@ describe('BattleScene', () => {
       expect(inner(scene).shotMs).toBe(boom.t); // the shot itself is still held
     });
 
+    test('the impact glow is drawn before the units', () => {
+      const { scene, fire } = setup();
+      const a = fire(70);
+      const t0 = performance.now();
+      scene.tick(t0);
+      scene.onShot({ ...a.msg, events: [ssBoom(1200, 600)], durationMs: 3000 });
+      const order: string[] = [];
+      vi.spyOn(inner(scene).fx, 'drawUnderlay').mockImplementation(() => void order.push('underlay'));
+      vi.spyOn(art, 'drawUnit').mockImplementation(() => void order.push('unit'));
+      run(scene, t0, 10, 160);
+      expect(order[0]).toBe('underlay');
+      expect(order.indexOf('underlay')).toBeLessThan(order.indexOf('unit'));
+      vi.mocked(art.drawUnit).mockRestore();
+    });
+
     test('fastForward clears flash, lettering and push-in', () => {
       const { scene, fire } = setup();
       const a = fire(70);

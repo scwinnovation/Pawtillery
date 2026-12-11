@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BASE_BLAST, BLAST_MS, SS_RING_FROM, SS_RING_MS, SS_RING_TO, coreRadius, drawBlast, drawBlastBody, drawFlashDisc, drawScreenFlash, ringRadius, sparkCount, spawnDebris,
+  BASE_BLAST, BLAST_MS, SS_RING_FROM, SS_RING_MS, SS_RING_TO, coreRadius, drawBlast, drawBlastBody, drawImpactGlow, drawScreenFlash, ringRadius, sparkCount, spawnDebris,
   spawnSparks,
 } from '../src/art/fx/blast';
 import { SOIL_DEPTH, traceShape, type BlastShape } from '../src/art/fx/blast-shapes';
@@ -58,20 +58,34 @@ describe('blast layers', () => {
     }
   });
 
-  it('flash disc shows only in the first 50 ms; the screen flash only for 120 ms', () => {
-    const early = mockContext();
-    drawFlashDisc(early.ctx, 0, 0, 40, 0);
-    expect(early.calls).toContain('fill');
-    const late = mockContext();
-    drawFlashDisc(late.ctx, 0, 0, 40, 50);
-    expect(late.calls).not.toContain('fill');
+  it('the glow is a 0.6r sprite under 90 ms, scaled by flash', () => {
+    const at = (age: number, scale: number) => {
+      const m = mockContext();
+      m.ctx.globalAlpha = 1;
+      drawImpactGlow(m.ctx, 100, 50, 40, age, '#ffd24a', scale);
+      return m;
+    };
+    const early = at(0, 1);
+    expect(early.drawImages).toHaveLength(1);
+    expect(early.drawImages[0]!.slice(1)).toEqual([100 - 24, 50 - 24, 48, 48]); // 1.2r across
+    expect(at(90, 1).drawImages).toHaveLength(0);
+    const half = at(0, 0.5);
+    expect(half.log.find((l) => l.name === 'drawImage')!.alpha).toBeCloseTo(0.55 * 0.5, 5);
+    expect(at(0, 0).drawImages).toHaveLength(0);
+  });
+
+  it('the screen flash is source-over, tinted, 0.18 peak, only for 120 ms', () => {
     const on = mockContext();
-    drawScreenFlash(on.ctx, 800, 600, 10, 1);
+    drawScreenFlash(on.ctx, 800, 600, 0, 1, '#ffd24a');
     expect(on.calls).toContain('fillRect');
-    expect(on.compositeOps).toContain('lighter');
+    expect(on.compositeOps).not.toContain('lighter');
+    expect(on.compositeOps).toContain('source-over');
+    const fill = on.log.find((l) => l.name === 'fillRect')!;
+    expect(fill.fillStyle).toBe('#ffd24a');
+    expect(fill.alpha).toBeCloseTo(0.18, 5);
     const off = mockContext();
-    drawScreenFlash(off.ctx, 800, 600, 120, 1);
-    drawScreenFlash(off.ctx, 800, 600, 10, 0);
+    drawScreenFlash(off.ctx, 800, 600, 120, 1, '#ffd24a');
+    drawScreenFlash(off.ctx, 800, 600, 10, 0, '#ffd24a');
     expect(off.calls).not.toContain('fillRect');
   });
 });

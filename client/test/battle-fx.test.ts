@@ -4,6 +4,7 @@ import { MAX_PARTICLES } from '../src/art/fx/particles';
 import { BattleFx, numberStyle } from '../src/battle/fx';
 import type { Impact } from '../src/battle/impact-plan';
 import { MOTION, type MotionLevel } from '../src/battle/motion';
+import { OUTLINE } from '../src/art/palette';
 import { mockContext } from './mock-canvas';
 
 function fakeCanvas(w: number, h: number): HTMLCanvasElement {
@@ -16,7 +17,7 @@ const imp = (o: Partial<Impact> = {}): Impact => ({
   run: 0, ssLayer: false, headline: false,
   ...o,
 });
-const ss = (o: Partial<Impact> = {}): Impact => imp({ weapon: 'mega-melon', slot: 'ss', radius: 75, ...o });
+const ss = (o: Partial<Impact> = {}): Impact => imp({ weapon: 'mega-melon', slot: 'ss', radius: 75, headline: true, ...o });
 
 function make(level: MotionLevel = 'full', phone = false) {
   const fx = new BattleFx({ motion: () => MOTION[level], phone: () => phone, terrainColors: ['#b88a5a', '#8a5f38', '#6fbf4a'], rand: () => 0 });
@@ -28,7 +29,7 @@ describe('BattleFx', () => {
     const fx = make();
     fx.impact(ss(), 0);
     expect(fx.trauma.value).toBeCloseTo(0.8, 5);
-    expect(fx.flashAlpha).toBeCloseTo(0.35, 5);
+    expect(fx.flashAlpha).toBeCloseTo(0.18, 5);
     expect(fx.lettering).toBe('THWOMP!');
     expect(fx.particles.count).toBeGreaterThan(0);
   });
@@ -43,7 +44,7 @@ describe('BattleFx', () => {
 
   it('direct s1 adds 0.55 trauma and lettering', () => {
     const fx = make();
-    fx.impact(imp({ direct: true }), 0);
+    fx.impact(imp({ direct: true, headline: true }), 0);
     expect(fx.trauma.value).toBeCloseTo(0.55, 5);
     expect(fx.lettering).toBe('THWOMP!');
     expect(fx.flashAlpha).toBeGreaterThan(0);
@@ -95,7 +96,7 @@ describe('BattleFx', () => {
     expect(compositeOps).not.toContain('lighter');
     const reduced = make('reduced');
     reduced.impact(ss(), 0);
-    expect(reduced.flashAlpha).toBeCloseTo(0.35 * MOTION.reduced.flash, 5);
+    expect(reduced.flashAlpha).toBeCloseTo(0.18 * MOTION.reduced.flash, 5);
   });
 
   it('impact calls onScorch with the crater radius', () => {
@@ -170,23 +171,59 @@ describe('BattleFx', () => {
     expect([...ringX]).toEqual([500]);
   });
 
-  it('the white flash disc is gone 50 ms of real time after impact, even while a hit-stop holds the world', () => {
-    const view = { left: 0, top: 0, right: 1000, bottom: 800 };
+  const VIEW = { left: 0, top: 0, right: 1000, bottom: 800 };
+  const glowDraws = (fx: BattleFx) => {
+    const m = mockContext();
+    fx.drawUnderlay(m.ctx, VIEW);
+    return m.drawImages.length;
+  };
+
+  it('only a headline impact flashes the screen', () => {
+    const fx = make();
+    fx.impact(ss(), 0);
+    expect(fx.flashAlpha).toBeCloseTo(0.18, 5);
+    fx.update(60, 60, () => null);
+    const decayed = fx.flashAlpha;
+    expect(decayed).toBeLessThan(0.18);
+    fx.impact(ss({ headline: false, x: 600 }), 60); // the run's second SS impact
+    expect(fx.flashAlpha).toBeCloseTo(decayed, 5);
+    fx.update(200, 140, () => null);
+    fx.impact(ss({ run: 1 }), 200); // the next run's headline
+    expect(fx.flashAlpha).toBeCloseTo(0.18, 5);
+  });
+
+  it('the glow ages on the real clock, not through a hit-stop', () => {
+    const fx = make();
+    fx.update(1000, 16, () => null);
+    fx.impact(imp(), 1000);
+    expect(glowDraws(fx)).toBe(1);
+    fx.update(1000, 60, () => null); // the world frozen, real +60
+    expect(glowDraws(fx)).toBe(1);
+    fx.update(1000, 40, () => null); // real +100
+    expect(glowDraws(fx)).toBe(0);
+  });
+
+  it('a silent impact adds no glow', () => {
+    const fx = make();
+    fx.impact(ss(), 0, true);
+    expect(glowDraws(fx)).toBe(0);
+  });
+
+  it('motion off draws no glow', () => {
+    const fx = make('off');
+    fx.impact(ss(), 0);
+    expect(glowDraws(fx)).toBe(0);
+  });
+
+  it('drawWorld no longer draws a white disc', () => {
     for (const hit of [imp(), ss({ direct: true })]) {
       const fx = make();
       fx.update(1000, 16, () => null);
       fx.impact(hit, 1000);
-      // The disc: a 1.1r circle at the impact.
-      const disc = () => {
-        const m = mockContext();
-        fx.drawWorld(m.ctx, view, true);
-        return m.log.some((l) => l.name === 'arc' && l.args[0] === hit.x && l.args[1] === hit.y && l.args[2] === hit.radius * 1.1);
-      };
-      expect(disc(), hit.slot).toBe(true);
-      fx.update(1000, 40, () => null); // frozen: the world clock stands still, 40 ms of real time
-      expect(disc(), hit.slot).toBe(true);
-      fx.update(1000, 20, () => null); // real +60, the world still frozen
-      expect(disc(), hit.slot).toBe(false);
+      const m = mockContext();
+      fx.drawWorld(m.ctx, VIEW, true);
+      expect(m.log.some((l) => l.name === 'fill' && l.fillStyle === '#ffffff' && l.strokeStyle === OUTLINE && l.lineWidth === 3)).toBe(false);
+      expect(m.log.some((l) => l.name === 'arc' && l.args[2] === hit.radius * 1.1)).toBe(false);
     }
   });
 

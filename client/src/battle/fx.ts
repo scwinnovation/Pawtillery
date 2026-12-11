@@ -21,7 +21,7 @@
 import { WEAPONS, type VehicleId } from '@game/shared';
 import { OUTLINE } from '../art';
 import { drawAimLine, drawBeam } from '../art/fx/beam';
-import { BLAST_MS, drawBlast, drawFlashDisc, drawScreenFlash, screenFlashAlpha, type BlastStyle } from '../art/fx/blast';
+import { BLAST_MS, GLOW_MS, drawBlast, drawImpactGlow, drawScreenFlash, screenFlashAlpha, type BlastStyle } from '../art/fx/blast';
 import { easeOutElastic, easeOutQuad } from '../art/fx/ease';
 import { FAMILY_FX } from '../art/fx/families';
 import { spawnDust, type DustLook } from '../art/fx/families/base';
@@ -38,8 +38,6 @@ import { DIRECT_TRAUMA, TRAUMA, Trauma } from './shake';
 type Ctx = CanvasRenderingContext2D;
 
 const FONT = 'ui-rounded, "Nunito", "Segoe UI Rounded", system-ui, sans-serif';
-/** A blast's white flash disc shows this long, in real time: a hit-stop does not hold it over the target. */
-const FLASH_DISC_MS = 50;
 const NUMBER_MS = 1000;
 const NUMBER_POP_MS = 180;
 const NUMBER_PX = 38;
@@ -147,8 +145,10 @@ export function hitReaction(ageMs: number, out: HitReaction): HitReaction {
   return out;
 }
 
-/** A blast: `start` on the world clock; `realStart` on the real clock, for its flash disc. */
-interface BlastFx { live: boolean; x: number; y: number; r: number; start: number; realStart: number; style: BlastStyle; ss: boolean }
+/** A blast: `start` on the world clock. */
+interface BlastFx { live: boolean; x: number; y: number; r: number; start: number; style: BlastStyle; ss: boolean }
+/** The soft glow under the units: `start` on the real clock. */
+interface GlowFx { live: boolean; x: number; y: number; r: number; start: number; color: string }
 export type ColumnKind = 'aim' | 'beam';
 
 interface ColumnFx {
@@ -194,6 +194,8 @@ export class BattleFx {
   /** The real clock: the sum of `update`'s `dtMs`. */
   private real = 0;
   private flashAt = -Infinity;
+  private flashColor = '#ffffff';
+  private readonly glows: GlowFx[] = [];
   private readonly blasts: BlastFx[] = [];
   private readonly columns: ColumnFx[] = [];
   private readonly muzzles: MuzzleFx[] = [];
@@ -243,10 +245,14 @@ export class BattleFx {
     const family = FAMILY_FX[imp.vehicle];
     if (imp.kind === 'explosion' && imp.radius > 0) {
       this.addBlast(imp.x, imp.y, imp.radius, now, family.blast, imp.ssLayer);
+      this.addGlow(imp.x, imp.y, imp.radius, family.blast.fire[0]);
       this.embers(imp.x, imp.y, crater > 0 ? crater : imp.radius * 0.8, imp.radius);
     }
-    if (imp.slot === 'ss' || imp.direct) {
+    if (imp.headline) {
       this.flashAt = this.real;
+      this.flashColor = family.blast.fire[0];
+    }
+    if (imp.slot === 'ss' || imp.direct) {
       const words = WORDS[imp.vehicle];
       const l = this.letter;
       l.live = true;
@@ -513,8 +519,7 @@ export class BattleFx {
 
   /**
    * World pass: decals, blasts, pulses, vine threads, targeting lines and beams (from the view's
-   * top), particles, muzzle flashes, then the blasts' flash discs (their first 50 ms of real
-   * time). Culled to `view`.
+   * top), particles, muzzle flashes, Culled to `view`.
    */
   drawWorld(ctx: Ctx, view: { left: number; top: number; right: number; bottom: number }, allowAdditive: boolean): void {
     const now = this.world;
@@ -552,10 +557,24 @@ export class BattleFx {
       if (!m.live || outside(view, m.x, m.y, m.w * 4 * m.scale)) continue;
       drawMuzzleFlash(ctx, m.x, m.y, m.dir, m.w, now - m.start, m.scale);
     }
-    for (const b of this.blasts) {
-      const age = this.real - b.realStart;
-      if (!b.live || age >= FLASH_DISC_MS || outside(view, b.x, b.y, b.r * 1.2)) continue;
-      drawFlashDisc(ctx, b.x, b.y, b.r, age);
+  }
+
+  /**
+   * Under the units (after the terrain): each live explosion's soft glow, for its first 90 ms of
+   * real time. Culled to `view`.
+   */
+  drawUnderlay(ctx: Ctx, view: { left: number; top: number; right: number; bottom: number }): void {
+    const scale = this.motion().flash;
+    if (!(scale > 0)) return;
+    for (const g of this.glows) {
+      if (!g.live) continue;
+      const age = this.real - g.start;
+      if (age >= GLOW_MS) {
+        g.live = false;
+        continue;
+      }
+      if (outside(view, g.x, g.y, g.r)) continue;
+      drawImpactGlow(ctx, g.x, g.y, g.r, age, g.color, scale);
     }
   }
 
@@ -597,7 +616,7 @@ export class BattleFx {
     }
     ctx.restore();
     this.drawLetter(ctx, w, h, cam);
-    drawScreenFlash(ctx, w, h, this.real - this.flashAt, this.motion().flash);
+    drawScreenFlash(ctx, w, h, this.real - this.flashAt, this.motion().flash, this.flashColor);
   }
 
   /**
@@ -661,15 +680,24 @@ export class BattleFx {
   }
 
   private addBlast(x: number, y: number, r: number, now: number, style: BlastStyle, ss: boolean): void {
-    const b = acquire(this.blasts, MAX_BLASTS, () => ({ live: false, x: 0, y: 0, r: 0, start: 0, realStart: 0, style, ss }));
+    const b = acquire(this.blasts, MAX_BLASTS, () => ({ live: false, x: 0, y: 0, r: 0, start: 0, style, ss }));
     b.live = true;
     b.x = x;
     b.y = y;
     b.r = r;
     b.start = now;
-    b.realStart = this.real;
     b.style = style;
     b.ss = ss;
+  }
+
+  private addGlow(x: number, y: number, r: number, color: string): void {
+    const g = acquire(this.glows, MAX_BLASTS, () => ({ live: false, x: 0, y: 0, r: 0, start: 0, color }));
+    g.live = true;
+    g.x = x;
+    g.y = y;
+    g.r = r;
+    g.start = this.real;
+    g.color = color;
   }
 
   /** 3–6 embers glowing on the crater rim, and a smoke wisp. */

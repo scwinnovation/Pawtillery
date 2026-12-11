@@ -1246,6 +1246,8 @@ export class BattleScene implements DragFeedback {
     const right = (view.right = left + w / z);
     const bottom = (view.bottom = top + hgt / z);
 
+this.fx.drawUnderlay(g, view);
+
     const pose = this.pose;
     const react = this.react;
     const squash = this.squash;

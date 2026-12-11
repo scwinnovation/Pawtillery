@@ -19,6 +19,7 @@ import { TAU } from '../draw';
 import { hotCore, puffs, traceCore, traceShape, type BlastShape } from './blast-shapes';
 import { easeOutBack, easeOutExpo, easeOutQuad } from './ease';
 import type { Particles } from './particles';
+import { glowSprite } from './sprites';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -58,10 +59,8 @@ const SS_INK = 4;
 const SS_STREAK_W = 4;
 const SMOKE_FROM_MS = 260;
 const SMOKE_RISE = 0.6;
-const FLASH_MS = 50;
 const SCREEN_FLASH_MS = 120;
-const SCREEN_FLASH_ALPHA = 0.35;
-const SCREEN_FLASH_COLOR = '#fff8e0';
+const SCREEN_FLASH_ALPHA = 0.18;
 const HOT_WHITE = '#fffbe8';
 /** One fixed spark colour: the sprite cache stays warm. */
 const SPARK_COLOR = '#ffe066';
@@ -254,35 +253,40 @@ export function drawBlastBody(ctx: Ctx, r: number, ageMs: number, style: BlastSt
   ctx.globalAlpha = alpha0;
 }
 
+/** The glow under the units lasts this long (real time). */
+export const GLOW_MS = 90;
+const GLOW_ALPHA = 0.55;
+
 /**
- * Frame 0 of an impact: a white disc of 1.1r with a 3-unit ink ring, gone after 50 ms. `ageMs` is
- * real time (the effects age it so), so a hit-stop never holds it over the target.
+ * The soft glow an impact leaves under the units for its first 90 ms: a sprite disc of 0.6r,
+ * `0.55 × (1 - age / GLOW_MS) × alphaScale`. `ageMs` is real time, so a hit-stop never holds it.
  */
-export function drawFlashDisc(ctx: Ctx, x: number, y: number, r: number, ageMs: number): void {
-  if (!(ageMs >= 0) || ageMs >= FLASH_MS || !(r > 0)) return;
-  ctx.beginPath();
-  ctx.arc(x, y, r * 1.1, 0, TAU);
-  ctx.fillStyle = '#ffffff';
-  ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = OUTLINE;
-  ctx.stroke();
+export function drawImpactGlow(ctx: Ctx, x: number, y: number, r: number, ageMs: number, color: string, alphaScale: number): void {
+  if (!(ageMs >= 0) || ageMs >= GLOW_MS || !(r > 0)) return;
+  const a = GLOW_ALPHA * (1 - ageMs / GLOW_MS) * alphaScale;
+  if (!(a > 0)) return;
+  const d = r * 1.2;
+  const img = glowSprite(color, d);
+  const alpha = ctx.globalAlpha;
+  ctx.globalAlpha = alpha * a;
+  ctx.drawImage(img, x - d / 2, y - d / 2, d, d);
+  ctx.globalAlpha = alpha;
 }
 
-/** The warm full-screen flash's alpha: 0.35 → 0 over 120 ms, times `alphaScale` (the motion setting). */
+/** The tinted full-screen flash's alpha: 0.18 → 0 over 120 ms, times `alphaScale` (the motion setting). */
 export function screenFlashAlpha(ageMs: number, alphaScale: number): number {
   if (!(ageMs >= 0) || ageMs >= SCREEN_FLASH_MS) return 0;
   return Math.max(0, SCREEN_FLASH_ALPHA * (1 - ageMs / SCREEN_FLASH_MS) * alphaScale);
 }
 
-/** The warm full-screen flash (screen space, `w`×`h`), blended `lighter`. */
-export function drawScreenFlash(ctx: Ctx, w: number, h: number, ageMs: number, alphaScale: number): void {
+/** The full-screen flash (screen space, `w`×`h`), tinted `color`, blended `source-over`. */
+export function drawScreenFlash(ctx: Ctx, w: number, h: number, ageMs: number, alphaScale: number, color: string): void {
   const a = screenFlashAlpha(ageMs, alphaScale);
   if (a <= 0) return;
   ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalCompositeOperation = 'source-over';
   ctx.globalAlpha = a;
-  ctx.fillStyle = SCREEN_FLASH_COLOR;
+  ctx.fillStyle = color;
   ctx.fillRect(0, 0, w, h);
   ctx.restore();
 }
