@@ -247,7 +247,10 @@ export class BattleFx {
   private readonly avoid: Box[] = [];
   private readonly core: Box = { x0: 0, y0: 0, x1: 0, y1: 0 };
   private readonly placed = newPlacement();
-  /** What else the lettering keeps off without going around it (the HUD, name plates): the list handed to the layout, and its pooled boxes. */
+  /**
+   * What else the lettering keeps off without going around it (the HUD, name plates): the list
+   * handed to the layout, and its pooled boxes.
+   */
   private readonly keepOffs: Box[] = [];
   private readonly keepOffPool: Box[] = [];
   /** The sky dim (world clock): from `from` until `until`, then fading out. */
@@ -597,7 +600,7 @@ export class BattleFx {
 
   /**
    * World pass: decals, blasts, pulses, vine threads, targeting lines and beams (from the view's
-   * top), particles and muzzle flashes, each culled to `view`.
+   * top), particles, muzzle flashes and full-power glints, each culled to `view`.
    */
   drawWorld(ctx: Ctx, view: { left: number; top: number; right: number; bottom: number }, allowAdditive: boolean): void {
     const now = this.world;
@@ -880,10 +883,14 @@ function outside(view: { left: number; top: number; right: number; bottom: numbe
   return x + m < view.left || x - m > view.right || y + m < view.top || y - m > view.bottom;
 }
 
-/** A 4-point sparkle: it opens to full size by the middle of its life, then thins away. `u` is 0..1 of its life. */
+/**
+ * A 4-point sparkle: it opens to full size by the middle of its life, then thins away. `u` is 0..1 of
+ * its life. Leaves the canvas state as it found it.
+ */
 function drawGlint(ctx: Ctx, x: number, y: number, u: number): void {
   const r = GLINT_R * Math.sin(u * Math.PI);
   const w = r * 0.22;
+  ctx.save();
   ctx.beginPath();
   ctx.moveTo(x, y - r);
   ctx.lineTo(x + w, y - w);
@@ -900,6 +907,7 @@ function drawGlint(ctx: Ctx, x: number, y: number, u: number): void {
   ctx.lineWidth = 2;
   ctx.strokeStyle = OUTLINE;
   ctx.stroke();
+  ctx.restore();
 }
 
 /** A free pooled entry, a new one under `max`, or the oldest (by start) to reuse. */

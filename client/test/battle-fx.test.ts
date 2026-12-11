@@ -555,6 +555,27 @@ describe('BattleFx', () => {
     expect(screen.calls).toContain('fillText');
   });
 
+  it('a glint leaves the canvas state as it found it', () => {
+    const fx = make();
+    fx.glint(500, 400);
+    fx.update(0, 100, () => null);
+    const m = mockContext();
+    // The recording context keeps no state stack: give it one for the styles in question.
+    const keys = ['fillStyle', 'strokeStyle', 'lineWidth', 'lineJoin', 'globalAlpha'] as const;
+    const ctx = m.ctx as unknown as Record<string, unknown>;
+    const stack: unknown[][] = [];
+    ctx.save = () => void stack.push(keys.map((k) => ctx[k]));
+    ctx.restore = () => {
+      const top = stack.pop();
+      if (top) keys.forEach((k, i) => (ctx[k] = top[i]));
+    };
+    Object.assign(m.ctx, { fillStyle: '#123456', strokeStyle: '#654321', lineWidth: 7, lineJoin: 'miter' });
+    fx.drawWorld(m.ctx, { left: 0, top: 0, right: 1000, bottom: 800 }, true);
+    expect(m.log.some((e) => e.name === 'stroke' && e.strokeStyle === OUTLINE)).toBe(true);
+    expect({ fillStyle: m.ctx.fillStyle, strokeStyle: m.ctx.strokeStyle, lineWidth: m.ctx.lineWidth, lineJoin: m.ctx.lineJoin })
+      .toEqual({ fillStyle: '#123456', strokeStyle: '#654321', lineWidth: 7, lineJoin: 'miter' });
+  });
+
   it('a glint draws for 200 ms of real time', () => {
     const fx = make();
     const view = { left: 0, top: 0, right: 1000, bottom: 800 };

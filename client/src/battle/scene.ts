@@ -1184,9 +1184,10 @@ export class BattleScene implements DragFeedback {
 
   /**
    * The render-only look of the shot: once fired it eases out to ×0.9; once something has landed
-   * and nothing flies, the camera holds on it pushing in to ×1.08 (×1.16 once a Special Shot has landed, for the rest of the
-   * shot); in the slow-motion window it eases ×1.04 and warms the world. All ease back once the shot ends (fastForward drops them at
-   * once). The motion setting's `pushIn` switches the zoom-out and the push-in.
+   * and nothing flies, the camera holds on it pushing in to ×1.08 (×1.16 once a Special Shot has
+   * landed, for the rest of the shot); in the slow-motion window it eases ×1.04 and warms the world.
+   * All ease back once the shot ends (fastForward drops them at once). The motion setting's
+   * `pushIn` switches the zoom-out and the push-in.
    */
   private updateLook(dt: number): void {
     const look = MOTION[this.motion];
