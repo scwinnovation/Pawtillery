@@ -1,7 +1,7 @@
 import { describe, expect, it, test } from 'vitest';
 import { weaponInfo, type ShotEvent, type WeaponId } from '@game/shared';
 import {
-  DIRECT_STOP_MS, HIT_STOP_MS, SLOW_FACTOR, SLOW_LEAD_MS, bendsAfter, drillEntries, drillTunnels, findImpacts, planBends, type Impact,
+  DIRECT_STOP_MS, DOUBLE_GAP_MS, HIT_STOP_MS, SLOW_FACTOR, SLOW_LEAD_MS, bendsAfter, drillEntries, drillTunnels, findImpacts, planBends, type Impact,
 } from '../src/battle/impact-plan';
 import type { Bend } from '../src/battle/time-warp';
 
@@ -11,7 +11,7 @@ const dmg = (t: number, direct: boolean): ShotEvent =>
   ({ t, type: 'damage', unitId: 'c', amount: 10, hpAfter: 90, direct });
 
 const imp = (t: number, weapon: WeaponId, x = 0, y = 0, direct = false): Impact =>
-  ({ t, kind: 'explosion', x, y, radius: 30, weapon, ...weaponInfo(weapon), direct, index: 0 });
+  ({ t, kind: 'explosion', x, y, radius: 30, weapon, ...weaponInfo(weapon), direct, index: 0, run: 0, ssLayer: false, headline: false });
 
 describe('findImpacts', () => {
   test('finds explosions and strikes with weapon, slot and direct', () => {
@@ -36,6 +36,51 @@ describe('findImpacts', () => {
   test('a direct flag at a shared t goes to the first impact only', () => {
     const out = findImpacts([boom(700, 'popcorn'), boom(700, 'popcorn'), dmg(700, true)]);
     expect(out.map((i) => i.direct)).toEqual([true, false]);
+  });
+});
+
+describe('runs', () => {
+  const proj = (t: number, parent?: number): ShotEvent =>
+    ({ t, type: 'projectile', id: 0, weapon: 'cabbage', path: [], ...(parent === undefined ? {} : { parent }) });
+  const strike = (t: number): ShotEvent => ({ t, type: 'strike', x: 300, fromY: 10, toY: 200, weapon: 'chili-beam' });
+  const G = DOUBLE_GAP_MS;
+
+  it('a root projectile DOUBLE_GAP_MS past every earlier event starts a run', () => {
+    const out = findImpacts([
+      proj(0), boom(900, 'cabbage'), dmg(900, true),
+      proj(900 + G), boom(1800 + G, 'cabbage'), dmg(1800 + G, true),
+    ]);
+    expect(out.map((i) => i.run)).toEqual([0, 1]);
+    expect(out.map((i) => i.headline)).toEqual([true, true]);
+  });
+
+  it('a second volley shell and split children stay in their run', () => {
+    const out = findImpacts([proj(0), proj(300), boom(800, 'cabbage'), boom(1000, 'cabbage'), proj(600, 0)]);
+    expect(out.map((i) => i.run)).toEqual([0, 0]);
+  });
+
+  it('a long flight is one run', () => {
+    expect(findImpacts([proj(0), boom(2600, 'cabbage')])[0]!.run).toBe(0);
+  });
+
+  it('a run whose first shot left the map still splits', () => {
+    expect(findImpacts([proj(0), proj(3500), boom(4200, 'cabbage')])[0]!.run).toBe(1);
+  });
+
+  it('ssLayer marks only the first SS explosion of each run', () => {
+    const ss = 'popcorn-storm';
+    const out = findImpacts([
+      proj(0), boom(900, ss), boom(1000, ss), boom(1100, ss),
+      proj(1100 + G), boom(2000 + G, ss), boom(2100 + G, ss),
+    ]);
+    expect(out.map((i) => i.ssLayer)).toEqual([true, false, false, true, false]);
+    expect(findImpacts([proj(0), strike(900)])[0]!.ssLayer).toBe(false);
+  });
+
+  it('headline marks the first SS-or-direct impact of each run, a strike included', () => {
+    const out = findImpacts([proj(0), boom(900, 'cabbage'), dmg(900, true), boom(950, 'cabbage'), dmg(950, true)]);
+    expect(out.map((i) => i.headline)).toEqual([true, false]);
+    expect(findImpacts([proj(0), strike(900)])[0]!.headline).toBe(weaponInfo('chili-beam').slot === 'ss');
   });
 });
 
