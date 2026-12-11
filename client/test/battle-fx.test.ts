@@ -268,6 +268,21 @@ describe('BattleFx', () => {
     expect(fx.particles.count).toBe(live);
   });
 
+  it('the muzzle burst drawn is the shooter vehicle\'s own', () => {
+    const view = { left: 0, top: 0, right: 2000, bottom: 800 };
+    const drawn = (vehicle: 'crate-tank' | 'chili-blaster') => {
+      const fx = make();
+      fx.update(1000, 16, () => null);
+      fx.muzzle(500, 400, 0, 14, 1000, false, vehicle);
+      fx.update(1000, 20, () => null);
+      const m = mockContext();
+      fx.drawWorld(m.ctx, view, true);
+      return m.log.filter((l) => l.name === 'quadraticCurveTo').length;
+    };
+    expect(drawn('crate-tank')).toBe(0);
+    expect(drawn('chili-blaster')).toBeGreaterThan(0);
+  });
+
   it('only an impact flagged ssLayer draws the layer', () => {
     const view = { left: 0, top: 0, right: 2000, bottom: 800 };
     const strokes = (flag: boolean) => {

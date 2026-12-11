@@ -172,7 +172,7 @@ export type ColumnKind = 'aim' | 'beam';
 interface ColumnFx {
   live: boolean; kind: ColumnKind; x: number; fromY: number; toY: number; halfW: number; color: string; start: number; until: number;
 }
-interface MuzzleFx { live: boolean; x: number; y: number; dir: number; w: number; scale: number; start: number }
+interface MuzzleFx { live: boolean; x: number; y: number; dir: number; w: number; scale: number; start: number; vehicle: VehicleId }
 interface PulseFx { live: boolean; kind: PulseKind; x: number; y: number; r: number; start: number }
 interface LinkFx { live: boolean; x1: number; y1: number; x2: number; y2: number; start: number; reach: number; until: number }
 /** A mark on the ground; `cut` is when its shot ended and it began to fade out (Infinity: not yet). */
@@ -470,12 +470,13 @@ export class BattleFx {
 
   /**
    * A shot leaves the barrel tip (x, y) along `dirRad` (world, y down) at world time `now`: the
-   * muzzle flash star and shock ring (2× for a Special Shot), 3–5 smoke puffs over 450 ms, and a
+   * muzzle burst (the vehicle's own) and shock ring (2× for a Special Shot), 3–5 smoke puffs over 450 ms, and a
    * camera kick back against the barrel. `barrelW` sizes the flash.
    */
-  muzzle(x: number, y: number, dirRad: number, barrelW: number, now: number, ss: boolean): void {
-    const m = acquire(this.muzzles, MAX_MUZZLES, () => ({ live: false, x: 0, y: 0, dir: 0, w: 0, scale: 1, start: 0 }));
+  muzzle(x: number, y: number, dirRad: number, barrelW: number, now: number, ss: boolean, vehicle: VehicleId): void {
+    const m = acquire(this.muzzles, MAX_MUZZLES, () => ({ live: false, x: 0, y: 0, dir: 0, w: 0, scale: 1, start: 0, vehicle: 'crate-tank' as VehicleId }));
     m.live = true;
+    m.vehicle = vehicle;
     m.x = x;
     m.y = y;
     m.dir = dirRad;
@@ -608,7 +609,7 @@ export class BattleFx {
     this.particles.draw(ctx, allowAdditive);
     for (const m of this.muzzles) {
       if (!m.live || outside(view, m.x, m.y, m.w * 4 * m.scale)) continue;
-      drawMuzzleFlash(ctx, m.x, m.y, m.dir, m.w, now - m.start, m.scale);
+      drawMuzzleFlash(ctx, m.vehicle, m.x, m.y, m.dir, m.w, now - m.start, m.scale);
     }
     for (const g of this.glints) {
       const age = this.real - g.start;

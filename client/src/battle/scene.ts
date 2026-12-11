@@ -820,7 +820,7 @@ export class BattleScene implements DragFeedback {
     u.firedAt = this.fxNow - lateMs;
     const tip = barrelTip(u, u.angle);
     const a = (u.angle * Math.PI) / 180;
-    this.fx.muzzle(tip.x, tip.y, Math.atan2(-Math.sin(a), Math.cos(a) * u.facing), BARREL_W, u.firedAt, shot.ss);
+    this.fx.muzzle(tip.x, tip.y, Math.atan2(-Math.sin(a), Math.cos(a) * u.facing), BARREL_W, u.firedAt, shot.ss, u.unit.vehicle);
   }
 
   /** A Special Shot's cut-in: the shooter's portrait (drawn once, into the reused canvas) and the SS name. */
