@@ -529,7 +529,7 @@ export class BattleFx {
       ctx.globalAlpha = alpha;
     }
     for (const b of this.blasts) {
-      if (!b.live || outside(view, b.x, b.y, b.r * 2)) continue;
+      if (!b.live || outside(view, b.x, b.y, b.r * (b.ss ? 2.4 : 2))) continue;
       drawBlast(ctx, b.x, b.y, b.r, now - b.start, b.style, b.ss);
     }
     for (const p of this.pulses) {

@@ -186,7 +186,7 @@ function drawSsLayer(ctx: Ctx, r: number, ageMs: number, style: BlastStyle, alph
       const rad = k === 0 ? outer : outer * SS_INNER;
       ctx.beginPath();
       ctx.arc(0, 0, rad, 0, TAU);
-      ctx.lineWidth = w + SS_INK;
+      ctx.lineWidth = w + SS_INK * (1 - q);
       ctx.strokeStyle = OUTLINE;
       ctx.stroke();
       ctx.lineWidth = w;

@@ -86,7 +86,7 @@ describe('SS outer layer', () => {
   it('the SS layer adds two ring strokes and 8 streaks, gone by 260 ms', () => {
     expect(strokes(100, true) - strokes(100, false)).toBeGreaterThanOrEqual(10);
     expect(strokes(SS_RING_MS, true)).toBe(strokes(SS_RING_MS, false));
-    expect(strokes(100, false)).toBe(strokes(100, false));
+    expect(strokes(SS_RING_MS - 1, true)).toBeGreaterThan(strokes(SS_RING_MS - 1, false));
   });
 
   it('the SS rings race from 0.9r to 2.2r', () => {

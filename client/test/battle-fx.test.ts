@@ -160,6 +160,14 @@ describe('BattleFx', () => {
     const m = mockContext();
     fx.drawWorld(m.ctx, view, true);
     expect(m.log.filter((l) => l.name === 'stroke').length - strokes(false) * 2).toBeGreaterThanOrEqual(10);
+    // The extra rings (arcs at 0.9r of the 75 blast, the world clock held at age 0) sit inside the first impact's translate only.
+    let tx = NaN;
+    const ringX = new Set<number>();
+    for (const l of m.log) {
+      if (l.name === 'translate') tx = l.args[0] as number;
+      else if (l.name === 'arc' && Math.abs((l.args[2] as number) - 75 * 0.9) < 1e-6) ringX.add(tx);
+    }
+    expect([...ringX]).toEqual([500]);
   });
 
   it('the white flash disc is gone 50 ms of real time after impact, even while a hit-stop holds the world', () => {
