@@ -1745,7 +1745,14 @@ describe('BattleScene', () => {
           const before = seen.filter((f) => f.ms < launch);
           if (ss) expect(before.length, label).toBeGreaterThan(40);
           for (const f of before) {
-            expect(f, label).toMatchObject({ muzzles: 0, recoil: 0, squashX: 1, squashY: 1 });
+            expect(f, label).toMatchObject({ muzzles: 0, recoil: 0 });
+            // No firing squash yet; only an SS intro's charge crouch (up to ×1.04 / ×0.95) moves it.
+            if (ss) {
+              expect(f.squashX, label).toBeGreaterThanOrEqual(1);
+              expect(f.squashX, label).toBeLessThanOrEqual(1.04);
+              expect(f.squashY, label).toBeGreaterThanOrEqual(0.95);
+              expect(f.squashY, label).toBeLessThanOrEqual(1);
+            } else expect(f, label).toMatchObject({ squashX: 1, squashY: 1 });
             expect(f.expression, label).not.toBe('shout');
           }
           const after = seen.filter((f) => f.ms >= launch);

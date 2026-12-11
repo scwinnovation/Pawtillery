@@ -212,4 +212,15 @@ describe('characters', () => {
       }
     }
   });
+
+  test('sweat draws on a focus face', async () => {
+    const { drawFace } = await import('../src/art/characters/face');
+    const layout = { eyeL: { x: -10, y: -90 }, eyeR: { x: 14, y: -90 }, eyeRadius: 9, mouth: { x: 2, y: -76 }, iris: '#29b8a3', blush: '#ff9fb0' };
+    const { ctx: c1, calls: a } = mockContext();
+    drawFace(c1, layout, { blink: false, expression: 'focus', t: 0.4 });
+    const { ctx: c2, calls: b } = mockContext();
+    drawFace(c2, layout, { blink: false, expression: 'focus', t: 0.4, sweat: true });
+    expect(paints(b)).toBeGreaterThan(paints(a));
+    expect(count(b, 'save')).toBe(count(b, 'restore'));
+  });
 });

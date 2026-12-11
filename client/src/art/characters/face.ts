@@ -21,6 +21,8 @@ export interface Face {
   expression: Expression;
   /** Seconds, for idle motion and the dizzy spiral spin. */
   t: number;
+  /** A sweat drop by the eye, whatever the expression (hurt always shows one). */
+  sweat?: boolean;
 }
 
 /** Where a face sits on a body, in the body's drawing units. */
@@ -61,7 +63,7 @@ const BROW_FOCUS_R = path('M10 -11 L-6 -5.5');
 // Shout: brows arched high over wide eyes.
 const BROW_SHOUT_L = path('M-9 -11 Q-1 -18 7 -13');
 const BROW_SHOUT_R = path('M9 -11 Q1 -18 -7 -13');
-/** Hurt: a sweat drop, around the right eye's centre. */
+/** Hurt, or a heavy charge: a sweat drop, around the right eye's centre. */
 const SWEAT = path('M24 -27 C20 -19 18 -15 22 -12 C26 -10 29 -14 27 -19Z');
 // Mouths around the mouth point.
 const SMILE = path('M-5.5 -1 Q0 0.5 5.5 -1 Q5 6 0 6.5 Q-5 6 -5.5 -1Z');
@@ -72,7 +74,7 @@ const SPIRAL_TURNS = 2;
 const SPIRAL_STEPS = 32;
 const SPIRAL_SPIN = 5;
 
-/** Blush, eyes and brows, mouth, and the hurt sweat drop. */
+/** Blush, eyes and brows, mouth, and the sweat drop (hurt, or `sweat`). */
 export function drawFace(ctx: Ctx, layout: FaceLayout, face: Face): void {
   const s = layout.eyeRadius / EYE_R;
   ctx.save();
@@ -109,7 +111,7 @@ export function drawFace(ctx: Ctx, layout: FaceLayout, face: Face): void {
   }
   ctx.restore();
 
-  if (face.expression === 'hurt') {
+  if (face.expression === 'hurt' || face.sweat) {
     ctx.save();
     ctx.translate(layout.eyeR.x, layout.eyeR.y);
     ctx.scale(s, s);

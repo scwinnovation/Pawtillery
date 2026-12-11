@@ -404,4 +404,21 @@ describe('BattleFx', () => {
     }
     expect(screen.calls).toContain('fillText');
   });
+
+  it('a glint draws for 200 ms of real time', () => {
+    const fx = make();
+    const view = { left: 0, top: 0, right: 1000, bottom: 800 };
+    const strokes = (): number => {
+      const m = mockContext();
+      fx.drawWorld(m.ctx, view, true);
+      return m.log.filter((e) => e.name === 'fill' || e.name === 'stroke').length;
+    };
+    const before = strokes();
+    fx.glint(500, 400);
+    expect(strokes()).toBeGreaterThan(before);
+    fx.update(0, 150, () => null);
+    expect(strokes()).toBeGreaterThan(before);
+    fx.update(0, 60, () => null);
+    expect(strokes()).toBe(before);
+  });
 });

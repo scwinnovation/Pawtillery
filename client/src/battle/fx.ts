@@ -40,6 +40,10 @@ type Ctx = CanvasRenderingContext2D;
 
 const FONT = 'ui-rounded, "Nunito", "Segoe UI Rounded", system-ui, sans-serif';
 const NUMBER_MS = 1000;
+/** The full-power glint: how long it lives (real ms), its pool size, and its half-size (world units) at the peak. */
+export const GLINT_MS = 200;
+const GLINT_POOL = 6;
+const GLINT_R = 15;
 const NUMBER_POP_MS = 180;
 const NUMBER_PX = 38;
 const PHONE_NUMBER_PX = 30;
@@ -227,6 +231,9 @@ export class BattleFx {
   private kickAt = -Infinity;
   private kickX = 0;
   private kickY = 0;
+  /** The full-power glints: a small ring of (x, y, start on the real clock). */
+  private readonly glints = Array.from({ length: GLINT_POOL }, () => ({ x: 0, y: 0, start: -Infinity }));
+  private glintNext = 0;
   private readonly numbers: NumberFx[] = [];
   /** The live word, and its impact: the point and blast radius (world units) whose core it keeps off. */
   private readonly letter = { live: false, text: '', x: 0, y: 0, r: 0, start: 0 };
@@ -603,6 +610,20 @@ export class BattleFx {
       if (!m.live || outside(view, m.x, m.y, m.w * 4 * m.scale)) continue;
       drawMuzzleFlash(ctx, m.x, m.y, m.dir, m.w, now - m.start, m.scale);
     }
+    for (const g of this.glints) {
+      const age = this.real - g.start;
+      if (!(age >= 0 && age < GLINT_MS) || outside(view, g.x, g.y, GLINT_R)) continue;
+      drawGlint(ctx, g.x, g.y, age / GLINT_MS);
+    }
+  }
+
+  /** A 4-point inked sparkle at (x, y), for the charge reaching full power; 200 ms of real time. */
+  glint(x: number, y: number): void {
+    const g = this.glints[this.glintNext]!;
+    this.glintNext = (this.glintNext + 1) % GLINT_POOL;
+    g.x = x;
+    g.y = y;
+    g.start = this.real;
   }
 
   /**
@@ -823,6 +844,28 @@ function setBox(b: Box, x0: number, y0: number, x1: number, y1: number): Box {
 
 function outside(view: { left: number; top: number; right: number; bottom: number }, x: number, y: number, m: number): boolean {
   return x + m < view.left || x - m > view.right || y + m < view.top || y - m > view.bottom;
+}
+
+/** A 4-point sparkle: it opens to full size by the middle of its life, then thins away. `u` is 0..1 of its life. */
+function drawGlint(ctx: Ctx, x: number, y: number, u: number): void {
+  const r = GLINT_R * Math.sin(u * Math.PI);
+  const w = r * 0.22;
+  ctx.beginPath();
+  ctx.moveTo(x, y - r);
+  ctx.lineTo(x + w, y - w);
+  ctx.lineTo(x + r, y);
+  ctx.lineTo(x + w, y + w);
+  ctx.lineTo(x, y + r);
+  ctx.lineTo(x - w, y + w);
+  ctx.lineTo(x - r, y);
+  ctx.lineTo(x - w, y - w);
+  ctx.closePath();
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = OUTLINE;
+  ctx.stroke();
 }
 
 /** A free pooled entry, a new one under `max`, or the oldest (by start) to reuse. */

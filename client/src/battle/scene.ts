@@ -38,6 +38,7 @@ import { teamColors } from '../team-colors';
 import { HANDLE_DISTANCE, aimDirection, drawGuide, drawHandle, guideSegment } from './aim';
 import { clampCamera, fitWorldZoom, follow, MAX_ZOOM, MIN_ZOOM, screenToWorld, worldToScreen, type Camera } from './camera';
 import { ServerClock, secondsLeft } from './clock';
+import { GlintGate, SWEAT_FROM, chargeCrouch } from './charge';
 import { BattleControls, type AimState } from './controls';
 import { CUT_IN_MS, CutIn, introCharge, type CutInSpot } from './cut-in';
 import { DirectDrag, type AimScreen, type DragFeedback, type DragReadout } from './drag';
@@ -145,6 +146,8 @@ interface UnitView {
   dizzyUntil: number;
   /** Frames left of the white blast flash. */
   tintFrames: number;
+  /** Fires the full-power glint once per charge. */
+  readonly glint: GlintGate;
   /** Plate width; 0 until measured, and again when the badge changes. */
   plateW: number;
   /** Name widths, measured once: the plain name and the "away" one. */
@@ -308,7 +311,7 @@ export class BattleScene implements DragFeedback {
   // Reused every frame.
   private readonly pose: UnitPose = {
     x: 0, y: 0, facing: 1, angle: 0, recoil: 0, t: 0, blink: false, expression: 'idle',
-    squashX: 1, squashY: 1, charge: 0, tint: 0,
+    squashX: 1, squashY: 1, charge: 0, sweat: false, tint: 0,
   };
   /**
    * The camera as rendered this frame (the follow camera pushed in and shaken; see
@@ -318,6 +321,7 @@ export class BattleScene implements DragFeedback {
   private readonly shakeOut = { x: 0, y: 0, rot: 0 };
   private readonly react: HitReaction = { squashX: 1, squashY: 1, knock: 0 };
   private readonly squash: [number, number] = [1, 1];
+  private readonly crouch: [number, number] = [1, 1];
   private readonly view = { left: 0, top: 0, right: 0, bottom: 0 };
   /**
    * The terrain as shown at this moment of playback, carved event by event with the terrain layer
@@ -374,7 +378,7 @@ export class BattleScene implements DragFeedback {
         angle: unit.angle, angleTarget: unit.angle, facing: unit.facing,
         fromX: unit.x, fromY: unit.y, toX: unit.x, toY: unit.y, moveStart: 0, moveDur: 0, easeIn: false,
         deathAt: unit.alive ? -1 : -Infinity, hurtUntil: 0, firedAt: -Infinity, hitAt: -Infinity, knockDir: 1, dizzyUntil: 0,
-        tintFrames: 0, plateW: 0, nameW: -1, awayW: -1, badge: null, badgeKey: '',
+        tintFrames: 0, glint: new GlintGate(), plateW: 0, nameW: -1, awayW: -1, badge: null, badgeKey: '',
       };
       this.byId.set(unit.id, u);
       return u;
@@ -1174,8 +1178,8 @@ export class BattleScene implements DragFeedback {
 
   /**
    * The render-only look of the shot: once fired it eases out to ×0.9; once something has landed
-   * and nothing flies, the camera holds on it pushing in to ×1.08 (×1.16 once a Special Shot has landed, for the rest of the shot); in the slow-motion window it
-   * eases ×1.04 and warms the world. All ease back once the shot ends (fastForward drops them at
+   * and nothing flies, the camera holds on it pushing in to ×1.08 (×1.16 once a Special Shot has landed, for the rest of the
+   * shot); in the slow-motion window it eases ×1.04 and warms the world. All ease back once the shot ends (fastForward drops them at
    * once). The motion setting's `pushIn` switches the zoom-out and the push-in.
    */
   private updateLook(dt: number): void {
@@ -1261,6 +1265,7 @@ export class BattleScene implements DragFeedback {
     const pose = this.pose;
     const react = this.react;
     const squash = this.squash;
+    const crouch = this.crouch;
     const wnow = this.fxNow;
     const me = this.mine();
     const charging = this.controls.charging;
@@ -1289,9 +1294,16 @@ export class BattleScene implements DragFeedback {
       pose.blink = isBlinking(wt, u.seed);
       pose.expression = wnow < u.dizzyUntil ? 'dizzy' : wnow < u.hurtUntil ? 'hurt'
         : fired >= 0 && fired < SHOUT_MS ? 'shout' : focus ? 'focus' : 'idle';
-      pose.squashX = react.squashX * squash[0];
-      pose.squashY = react.squashY * squash[1];
-      pose.charge = build ? intro : focus ? charge : 0;
+      const c = build ? intro : focus ? charge : 0;
+      chargeCrouch(c, crouch);
+      pose.squashX = react.squashX * squash[0] * crouch[0];
+      pose.squashY = react.squashY * squash[1] * crouch[1];
+      pose.charge = c;
+      pose.sweat = c > SWEAT_FROM;
+      if (u.glint.update(c)) {
+        const tip = barrelTip(u, u.angle);
+        this.fx.glint(tip.x, tip.y);
+      }
       pose.tint = tint;
       g.globalAlpha = alpha;
       art.drawUnit(g, u.unit.vehicle, u.unit.look, pose);

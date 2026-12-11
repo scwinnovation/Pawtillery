@@ -68,7 +68,7 @@ beforeAll(async () => {
 
 const pose = (over: Partial<UnitPose> = {}): UnitPose => ({
   x: 100, y: 200, facing: 1, angle: 40, recoil: 0, t: 1.3, blink: false, expression: 'idle',
-  squashX: 1, squashY: 1, charge: 0, tint: 0, ...over,
+  squashX: 1, squashY: 1, charge: 0, sweat: false, tint: 0, ...over,
 });
 
 describe('palette', () => {
@@ -290,6 +290,36 @@ describe('unit pose: expressions, recoil, squash, charge, tint', () => {
     };
     expect(glows(0)).toBe(0);
     expect(glows(0.5)).toBeGreaterThan(0);
+  });
+
+  test('the muzzle glow reaches 2.2 × GLOW_R at full charge', () => {
+    const outer = (charge: number, t = 0) => {
+      const { ctx, log } = mockContext();
+      art.drawUnit(ctx, 'crate-tank', look, pose({ charge, t }));
+      // the glow's three discs follow each other; the outermost is the first of them
+      const i = log.findIndex((e) => e.name === 'fill' && e.fillStyle === palette.C.muzzleGlow);
+      const before = log.slice(0, i).filter((e) => e.name === 'arc');
+      return Number(before[before.length - 1]!.args[2]);
+    };
+    // GLOW_R 10 world units over the rig scale; at full charge the disc is 2.2 × that, at a pulse peak (sin = 1) the pulse factor is 1.
+    const r1 = outer(1, 1 / 24);
+    const r05 = outer(0.5, 1 / 24);
+    expect(r1 / r05).toBeCloseTo(2, 6);
+    expect(r1).toBeGreaterThan(0);
+  });
+
+  test('pulses above half charge only', () => {
+    const radius = (charge: number, t: number) => {
+      const { ctx, log } = mockContext();
+      art.drawUnit(ctx, 'crate-tank', look, pose({ charge, t }));
+      const i = log.findIndex((e) => e.name === 'fill' && e.fillStyle === palette.C.muzzleGlow);
+      const before = log.slice(0, i).filter((e) => e.name === 'arc');
+      return Number(before[before.length - 1]!.args[2]);
+    };
+    // 6 Hz: a quarter period is the peak, three quarters the trough.
+    expect(radius(0.5, 1 / 24)).toBeCloseTo(radius(0.5, 3 / 24), 9);
+    expect(radius(0.4, 1 / 24)).toBeCloseTo(radius(0.4, 3 / 24), 9);
+    expect(radius(1, 1 / 24)).toBeGreaterThan(radius(1, 3 / 24) * 1.1);
   });
 
   test('tint draws a white overlay only when > 0', () => {
