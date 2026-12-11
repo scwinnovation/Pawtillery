@@ -8,7 +8,7 @@
  *   next turn (unless the server refused that fire);
  * - the camera (pan, zoom) is always free.
  */
-import { clamp, type ItemId, type ShotSlot, type Vec2 } from '@paw/shared';
+import { clamp, type ItemId, type ShotSlot, type Vec2 } from '@game/shared';
 import { toast } from '../dom';
 import { errorText, request, type GameSocket } from '../net';
 import { powerAt } from './charge';
@@ -16,7 +16,7 @@ import { powerAt } from './charge';
 /** At most one angle send per this many ms. */
 export const ANGLE_SEND_MS = 100;
 
-/** My cat's aim as the controls see it: the local angle and facing, and the vehicle's range. */
+/** My unit's aim as the controls see it: the local angle and facing, and the vehicle's range. */
 export interface AimState { angle: number; facing: 1 | -1; min: number; max: number }
 
 export interface InputSink {
@@ -31,13 +31,21 @@ export interface InputSink {
   chargeRelease(): void;
   /** Drops a charge without firing (focus lost, touch cancelled). */
   chargeCancel(): void;
-  /** Turns my cat in place (the aim handle dragged over to the other side). */
+  /** True while it's my turn and I may still act in it (not yet fired). */
+  myTurn(): boolean;
+  /** Direct power (slingshot pull, power bar): holds `power` (rounded, 0-100) on the bar. */
+  powerHold(power: number): void;
+  /** Fires at `power` now (flushes the pending angle first; once per turn). */
+  fireAt(power: number): void;
+  /** Drops a held power without firing (a FIRE or Space timer charge is left alone). */
+  holdCancel(): void;
+  /** Turns my unit in place (the aim handle dragged over to the other side). */
   face(dir: 1 | -1): void;
   /** Moves the view by (dx, dy) screen px: the world follows the finger or mouse. */
   pan(dx: number, dy: number): void;
   /** Zooms by `factor`, keeping the world point under screen point `at` in place. */
   zoom(factor: number, at: Vec2): void;
-  /** My cat's aim, or null when I have no cat. */
+  /** My unit's aim, or null when I have no unit. */
   aim(): AimState | null;
   /** My items, in bar order (keys Z X C V B N). */
   items(): readonly ItemId[];
@@ -63,6 +71,8 @@ export class BattleControls implements InputSink {
   power = 0;
   charging = false;
 
+  /** `powerHold` is on: the power is the held value, not the timer's. */
+  private held = false;
   private turn: number | null = null;
   private chargeAt = 0;
   private firedTurn: number | null = null;
@@ -81,7 +91,7 @@ export class BattleControls implements InputSink {
   /** Every frame: follows turn changes and the charge. */
   tick(): void {
     this.active();
-    if (this.charging) this.power = powerAt(this.now() - this.chargeAt);
+    if (this.charging && !this.held) this.power = powerAt(this.now() - this.chargeAt);
   }
 
   dispose(): void {
@@ -119,31 +129,45 @@ export class BattleControls implements InputSink {
   chargeStart(): void {
     if (this.charging || this.active() === null) return;
     this.charging = true;
+    this.held = false;
     this.chargeAt = this.now();
     this.power = 0;
   }
 
   chargeRelease(): void {
-    if (!this.charging) return;
+    if (!this.charging || this.held) return;
     this.charging = false;
-    const turn = this.active();
-    if (turn === null) return;
-    this.power = Math.round(powerAt(this.now() - this.chargeAt));
-    // The server fires at the angle it has: send the latest first (the socket keeps order).
-    this.flushAngle(true);
-    // The fire ends the turn (the server drops the walk with it); stop the local prediction.
-    this.firedTurn = turn;
-    if (this.moveDir !== 0) this.move(0);
-    void request(this.sock, 'match.fire', { power: this.power }).then((res) => {
-      if (res.ok || this.firedTurn !== turn) return;
-      // Refused (or lost): this turn may try again.
-      this.firedTurn = null;
-      toast(errorText(res.error), 'error');
-    });
+    this.fire(Math.round(powerAt(this.now() - this.chargeAt)));
+  }
+
+  myTurn(): boolean {
+    return this.active() !== null;
+  }
+
+  powerHold(power: number): void {
+    if (this.active() === null) return;
+    this.charging = true;
+    this.held = true;
+    this.power = clamp(Math.round(power), 0, 100);
+  }
+
+  fireAt(power: number): void {
+    this.charging = false;
+    this.held = false;
+    this.fire(clamp(Math.round(power), 0, 100));
+  }
+
+  holdCancel(): void {
+    // Only a held power: a FIRE or Space charge running meanwhile is not this drag's to drop.
+    if (!this.held) return;
+    this.charging = false;
+    this.held = false;
+    this.power = 0;
   }
 
   chargeCancel(): void {
     this.charging = false;
+    this.held = false;
     this.power = 0;
   }
 
@@ -151,7 +175,7 @@ export class BattleControls implements InputSink {
     const aim = this.host.aim();
     if (this.active() === null || !aim || aim.facing === dir || this.moveDir !== 0) return;
     this.host.face(dir);
-    // A tap: the server turns the cat at once and the stop broadcasts it.
+    // A tap: the server turns the unit at once and the stop broadcasts it.
     this.send('match.move', { dir });
     this.send('match.move', { dir: 0 });
   }
@@ -172,12 +196,31 @@ export class BattleControls implements InputSink {
     return this.host.items();
   }
 
+  /** Sends the shot at `power` (the turn's one fire; retried only if the server refuses it). */
+  private fire(power: number): void {
+    const turn = this.active();
+    if (turn === null) return;
+    this.power = power;
+    // The server fires at the angle it has: send the latest first (the socket keeps order).
+    this.flushAngle(true);
+    // The fire ends the turn (the server drops the walk with it); stop the local prediction.
+    this.firedTurn = turn;
+    if (this.moveDir !== 0) this.move(0);
+    void request(this.sock, 'match.fire', { power }).then((res) => {
+      if (res.ok || this.firedTurn !== turn) return;
+      // Refused (or lost): this turn may try again.
+      this.firedTurn = null;
+      toast(errorText(res.error), 'error');
+    });
+  }
+
   /** The turn I may act in (my turn, not yet fired), noticing turn changes on the way. */
   private active(): number | null {
     const turn = this.host.myTurn();
     if (turn !== this.turn) {
       this.turn = turn;
       this.charging = false;
+      this.held = false;
       this.power = 0;
       this.wantAngle = this.sentAngle = null;
       if (this.angleTimer) clearTimeout(this.angleTimer);

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { E2E_MAP, type AccountSummary, type PlayerProfile, type WelcomeMessage } from '@paw/shared';
+import { E2E_MAP, type AccountSummary, type PlayerProfile, type WelcomeMessage } from '@game/shared';
 import { createApp } from '../src/app';
 import { enabledProviders, fetchMe, startSignIn } from '../src/account';
 import { mapChoices } from '../src/screens/room-form';
@@ -7,7 +7,7 @@ import { loadToken, saveProfile, saveToken } from '../src/net';
 import { account, flush, pending, signedIn, signedOut, stubAuthFetch } from './auth-fetch';
 import { FakeSocket } from './fake-socket';
 
-const look = { coat: 'grey', scarf: 'blue' } as const;
+const look = { character: 'avocado' } as const;
 const guest: PlayerProfile = { id: 'p1', nickname: 'Mochi', look };
 const member = (a: AccountSummary): PlayerProfile => ({ id: 'p1', nickname: a.nickname, look: a.look, accountId: a.id, rank: a.rank });
 const welcome = (you: PlayerProfile, resume: WelcomeMessage['resume'] = 'lobby'): WelcomeMessage => ({ token: 'tok-1', you, resume });
@@ -174,9 +174,9 @@ describe('boot', () => {
 
   test('saved=1 says who you are signed in as, and the query goes', async () => {
     history.replaceState(null, '', '/?saved=1');
-    stubAuthFetch([signedIn(account({ nickname: 'Bobcat' }))]);
+    stubAuthFetch([signedIn(account({ nickname: 'Radish' }))]);
     await setup();
-    expect(toastText()).toBe("Progress saved! You're signed in as Bobcat.");
+    expect(toastText()).toBe("Progress saved! You're signed in as Radish.");
     expect(location.search).toBe('');
   });
 });
@@ -272,22 +272,22 @@ describe('lobby header', () => {
 
     // Signed in.
     document.body.textContent = '';
-    const a = account({ gold: 120, rank: { tier: 'tomcat', unranked: false } });
+    const a = account({ gold: 120, rank: { tier: 'sapling', unranked: false } });
     stubAuthFetch([signedIn(a)]);
     ({ sock } = await setup());
     sock.fire('welcome', welcome(member(a)));
     expect(button('Save progress ⭐', '.lobby-screen header')).toBeUndefined();
     expect(header().querySelector('.gold')!.textContent).toBe('🪙 120');
     const badge = header().querySelector('.rank-badge')!;
-    expect(badge.querySelector('canvas')!.title).toBe('Tomcat');
-    expect(badge.querySelector('canvas')!.getAttribute('aria-label')).toBe('Tomcat');
+    expect(badge.querySelector('canvas')!.title).toBe('Sapling');
+    expect(badge.querySelector('canvas')!.getAttribute('aria-label')).toBe('Sapling');
     expect(header().textContent).toContain('Mochi');
     expect(button('Sign out', '.lobby-screen header')).toBeDefined();
     // createApp provides the profile hook before the lobby renders.
     expect(button('Profile', '.lobby-screen header')).toBeDefined();
 
     // account.state re-renders the header.
-    sock.fire('account.state', { ...a, gold: 165, rank: { tier: 'kitten', unranked: true } });
+    sock.fire('account.state', { ...a, gold: 165, rank: { tier: 'seed', unranked: true } });
     expect(header().querySelector('.gold')!.textContent).toBe('🪙 165');
     expect(header().querySelector('.rank-badge canvas')!.getAttribute('aria-label')).toBe('Unranked');
   });
@@ -337,20 +337,22 @@ describe('lobby header', () => {
     expect(button('Save progress ⭐')).toBeUndefined();
   });
 
-  test('Change cat for an account picks a new look with account.setLook, keeping the session', async () => {
+  test('Change character for an account picks a new character with account.setLook, keeping the session', async () => {
     const a = account();
     stubAuthFetch([signedIn(a)]);
     const { sock, ctx } = await setup();
     sock.fire('welcome', welcome(member(a)));
     sock.sent.length = 0;
-    button('Change cat', '.lobby-screen header')!.click();
+    button('Change character', '.lobby-screen header')!.click();
     const modal = document.querySelector<HTMLElement>('.modal')!;
-    modal.querySelector<HTMLButtonElement>('[aria-label="Coat"] [title="Tuxedo"]')!.click();
-    modal.querySelector<HTMLButtonElement>('[aria-label="Scarf"] [title="Green scarf"]')!.click();
+    expect(modal.querySelector('.modal-title, h2')?.textContent).toBe('Change your character');
+    // The account's character is pre-selected.
+    expect([...modal.querySelectorAll('button[aria-pressed="true"]')].map((b) => b.getAttribute('data-character'))).toEqual(['avocado']);
+    modal.querySelector<HTMLButtonElement>('button[data-character="corn"]')!.click();
     button('Save', '.modal')!.click();
     expect(sock.sent).toHaveLength(1);
-    expect(sock.sent[0]).toMatchObject({ event: 'account.setLook', payload: { look: { coat: 'tuxedo', scarf: 'green' } } });
-    const next = { ...a, look: { coat: 'tuxedo', scarf: 'green' } } as AccountSummary;
+    expect(sock.sent[0]).toMatchObject({ event: 'account.setLook', payload: { look: { character: 'corn' } } });
+    const next: AccountSummary = { ...a, look: { character: 'corn' } };
     sock.fire('account.state', next);
     sock.sent[0]!.ack(null, { ok: true, value: next });
     await flush();
@@ -366,7 +368,7 @@ describe('lobby header', () => {
     const { sock } = await setup();
     sock.fire('welcome', welcome(member(a)));
     sock.sent.length = 0;
-    button('Change cat', '.lobby-screen header')!.click();
+    button('Change character', '.lobby-screen header')!.click();
     button('Save', '.modal')!.click();
     sock.sent[0]!.ack(null, { ok: false, error: 'rate-limited' });
     await flush();
@@ -387,7 +389,7 @@ describe('sign out', () => {
     await flush();
     const logout = calls.find((c) => c.url === '/auth/logout')!;
     expect(logout.init).toMatchObject({ method: 'POST', credentials: 'same-origin' });
-    // Then the socket session ends the Change cat way.
+    // Then the socket session ends the Change character way.
     expect(sock.sent).toHaveLength(1);
     expect(sock.sent[0]).toMatchObject({ event: 'session.end' });
     sock.sent[0]!.ack(null, { ok: true });
@@ -403,8 +405,8 @@ describe('sign out', () => {
     expect(sock.connectCalls).toBe(1);
   });
 
-  test('sign out leaves an empty nickname field and keeps coat and scarf', async () => {
-    const a = account({ nickname: 'Bobcat', look: { coat: 'tuxedo', scarf: 'green' } });
+  test('sign out leaves an empty nickname field and keeps the character', async () => {
+    const a = account({ nickname: 'Radish', look: { character: 'corn' } });
     stubAuthFetch([signedIn(a)]);
     const { sock } = await setup();
     sock.fire('welcome', welcome(member(a))); // saves the account's nickname and look
@@ -417,24 +419,22 @@ describe('sign out', () => {
     const field = document.querySelector<HTMLInputElement>('#nickname')!;
     expect(field.value).toBe('');
     expect(field.placeholder).toBe('e.g. Mochi');
-    const checked = (group: string) =>
-      document.querySelector(`[aria-label="${group}"] [aria-checked="true"]`)!.getAttribute('title');
-    expect(checked('Coat')).toBe('Tuxedo');
-    expect(checked('Scarf')).toBe('Green scarf');
+    expect([...document.querySelectorAll('button[aria-pressed="true"]')].map((b) => b.getAttribute('data-character'))).toEqual(['corn']);
   });
 
   test('a guest hello refused as nickname-reserved keeps the form, with the error and the field focused', async () => {
     stubAuthFetch([signedOut(['google'])]);
     const { sock } = await setup();
     const field = document.querySelector<HTMLInputElement>('#nickname')!;
-    field.value = 'Bobcat';
+    field.value = 'Radish';
+    document.querySelector<HTMLButtonElement>('.nickname-screen button[data-character="corn"]')!.click();
     document.querySelector<HTMLButtonElement>('.nickname-form button[type="submit"]')!.focus();
     document.querySelector('form.nickname-card')!.dispatchEvent(new Event('submit', { cancelable: true }));
     sock.sent[0]!.ack(null, { ok: false, error: 'nickname-reserved' });
     await flush();
     expect(document.querySelector('.nickname-screen')).not.toBeNull();
-    expect(field.value).toBe('Bobcat');
-    expect(document.querySelector('#nickname-error')!.textContent).toBe('That name belongs to a saved cat — try another!');
+    expect(field.value).toBe('Radish');
+    expect(document.querySelector('#nickname-error')!.textContent).toBe('That name belongs to a saved player — try another!');
     expect(document.activeElement).toBe(field);
   });
 

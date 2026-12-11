@@ -1,51 +1,50 @@
-import { COATS, SCARVES, type CatLook } from '@paw/shared';
-import { COAT_LABELS, SCARF_COLORS, catPortrait } from './cat-portrait';
-import { h, replaceChildren } from './dom';
+import { CHARACTER_NAMES, CHARACTERS, type CharacterId } from '@game/shared';
+import { h } from './dom';
+import { characterPortrait } from './portrait';
 
-/** The look a new player starts from, when nothing is saved. */
-export const DEFAULT_LOOK: CatLook = { coat: 'orange', scarf: 'red' };
-
-export interface LookPicker {
-  /** The big portrait of the current look. */
-  preview: HTMLElement;
-  coatRow: HTMLElement;
-  scarfRow: HTMLElement;
+export interface LookPickerOptions {
+  /** The character shown as chosen, or null for none (a first-time player picks one). */
+  selected: CharacterId | null;
+  onPick(id: CharacterId): void;
 }
 
 /**
- * Coat and scarf swatches (radio groups of buttons) and a preview, editing `look` in place.
- * Used by the nickname form, the signup step and an account's "Change cat".
+ * The four characters as large portrait buttons with their names; the chosen one is
+ * `aria-pressed`. Plain buttons, so Tab/Enter/Space and taps all work. Used by the nickname form,
+ * the signup step and an account's "Change character".
  */
-export function lookPicker(look: CatLook, previewClass = 'portrait-frame big'): LookPicker {
-  const preview = h('div', { class: previewClass });
-  const coatRow = h('div', { class: 'swatches coats', role: 'radiogroup', 'aria-label': 'Coat' });
-  const scarfRow = h('div', { class: 'swatches scarves', role: 'radiogroup', 'aria-label': 'Scarf' });
+export function lookPicker(opts: LookPickerOptions): HTMLElement {
+  const buttons = CHARACTERS.map((id) => {
+    const portrait = characterPortrait(id);
+    // The button's text names it; the picture is decoration.
+    portrait.setAttribute('aria-hidden', 'true');
+    return h('button', {
+      type: 'button',
+      class: 'character-card',
+      dataset: { character: id },
+      'aria-pressed': String(id === opts.selected),
+      on: { click: () => pick(id) },
+    }, portrait, h('span', { class: 'character-name' }, CHARACTER_NAMES[id]));
+  });
 
-  const renderPreview = () => replaceChildren(preview, catPortrait(look));
-  const renderPickers = () => {
-    replaceChildren(coatRow, COATS.map((coat) =>
-      h('button', {
-        type: 'button',
-        class: `swatch coat${look.coat === coat ? ' on' : ''}`,
-        role: 'radio',
-        'aria-checked': String(look.coat === coat),
-        title: COAT_LABELS[coat],
-        on: { click: () => { look.coat = coat; renderPickers(); renderPreview(); } },
-      }, catPortrait({ coat, scarf: look.scarf }, COAT_LABELS[coat]))));
-    replaceChildren(scarfRow, SCARVES.map((scarf) =>
-      h('button', {
-        type: 'button',
-        class: `swatch scarf${look.scarf === scarf ? ' on' : ''}`,
-        role: 'radio',
-        'aria-checked': String(look.scarf === scarf),
-        'aria-label': `${scarf} scarf`,
-        title: `${scarf[0]!.toUpperCase()}${scarf.slice(1)} scarf`,
-        style: { '--swatch': SCARF_COLORS[scarf] },
-        on: { click: () => { look.scarf = scarf; renderPickers(); renderPreview(); } },
-      })));
+  const pick = (id: CharacterId) => {
+    buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(CHARACTERS[i] === id)));
+    opts.onPick(id);
   };
 
-  renderPreview();
-  renderPickers();
-  return { preview, coatRow, scarfRow };
+  return h('div', { class: 'character-picker', role: 'group', 'aria-label': 'Character' }, buttons);
+}
+
+/**
+ * Points each of `els` at the "Pick your character" `hint` through `aria-describedby` while the
+ * hint shows, and drops it once hidden (a hidden element named there would still be read out).
+ * Other ids already in the attribute stay.
+ */
+export function describeByHint(els: HTMLElement[], hint: HTMLElement): void {
+  for (const el of els) {
+    const ids = (el.getAttribute('aria-describedby') ?? '').split(' ').filter((id) => id && id !== hint.id);
+    if (!hint.hidden) ids.push(hint.id);
+    if (ids.length) el.setAttribute('aria-describedby', ids.join(' '));
+    else el.removeAttribute('aria-describedby');
+  }
 }

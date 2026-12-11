@@ -1,5 +1,5 @@
 {
-  "name": "pawtillery",
+  "name": "game",
   "private": true,
   "type": "module",
   "workspaces": [

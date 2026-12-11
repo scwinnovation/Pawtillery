@@ -3,10 +3,10 @@
  * sign-in redirects leave in the query string. The session itself is an httpOnly cookie the
  * server sets; this module never sees it.
  */
-import type { AccountSummary } from '@paw/shared';
+import type { AccountSummary } from '@game/shared';
 
 export interface MeResult {
-  /** Enabled sign-in providers (`dev` only with PAW_DEV_AUTH). */
+  /** Enabled sign-in providers (`dev` only with GAME_DEV_AUTH). */
   providers: string[];
   /** Signed in. */
   account?: AccountSummary;

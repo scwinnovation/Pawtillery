@@ -4,9 +4,10 @@
  * The barrel pivot and length come from `barrelTip` in shared physics so the drawn barrel tip is
  * exactly where shots leave.
  */
-import { barrelTip } from '@paw/shared';
+import { barrelTip } from '@game/shared';
+import type { Expression } from '../characters/face';
 
-/** World units per rig unit. A box tank is ~96 rig units wide, ~77 world units. */
+/** World units per rig unit. A crate tank is ~96 rig units wide, ~77 world units. */
 export const RIG_SCALE = 0.8;
 
 const flat = barrelTip({ x: 0, y: 0, facing: 1 }, 0);
@@ -16,9 +17,6 @@ const up = barrelTip({ x: 0, y: 0, facing: 1 }, 90);
 export const PIVOT = { x: up.x / RIG_SCALE, y: flat.y / RIG_SCALE } as const;
 /** Pivot-to-tip distance in rig units; barrels are drawn along +x with the muzzle ending here. */
 export const BARREL_LEN = (flat.x - up.x) / RIG_SCALE;
-/** Recoil travel at recoil = 1, in rig units (8 world units). */
-export const RECOIL = 8 / RIG_SCALE;
-
 export interface UnitPose {
   /** Feet (bottom-centre of the hitbox), world units, camera already applied by the caller. */
   x: number;
@@ -26,28 +24,35 @@ export interface UnitPose {
   facing: 1 | -1;
   /** Degrees above horizontal, in the facing direction. */
   angle: number;
-  /** 0..1, pushes the barrel back along its axis. */
+  /** World units the barrel is pushed back along its axis (0–14; a little below 0 as the elastic return overshoots). */
   recoil: number;
   /** Seconds, drives idle animation. */
   t: number;
   blink: boolean;
-  hurt: boolean;
+  expression: Expression;
+  /** Unit scale about the feet, 1 = none (e.g. 1.08 / 0.92 on firing). */
+  squashX: number;
+  squashY: number;
+  /** 0..1: the barrel vibrates (1.5 rig units × charge at 27 Hz) and the muzzle glows (radius 10 × charge). */
+  charge: number;
+  /** 0..1: white overlay on the whole unit (blast flash). */
+  tint: number;
 }
 
 type Ctx = CanvasRenderingContext2D;
 
-/** One vehicle's drawing, split into layers around the cat. All in rig units. */
+/** One vehicle's drawing, split into layers around the rider. All in rig units. */
 export interface VehicleArt {
-  /** Where the cat rig's origin (its seat floor) sits. */
+  /** Where the rider's origin (its seat floor) sits. */
   seat: { x: number; y: number };
-  /** Behind the cat entirely (antennas, back flaps). */
+  /** Behind the rider entirely (antennas, tendrils, leaves at the back). */
   back?(ctx: Ctx, pose: UnitPose): void;
-  /** The hull, drawn over the cat's tail and torso. */
+  /** The hull, drawn over the rider's lower body. */
   body(ctx: Ctx, pose: UnitPose): void;
   /** Barrel space: origin at the pivot, barrel along +x, muzzle ending at BARREL_LEN. Recoil applied. */
   barrel(ctx: Ctx, pose: UnitPose): void;
   /** Barrel space without recoil: hubs and mounts drawn over the barrel's root. */
   mount?(ctx: Ctx, pose: UnitPose): void;
-  /** Draw the barrel over the cat instead of under it (arms that swing up past the head). */
-  barrelOverCat?: boolean;
+  /** Draw the barrel over the rider instead of under it (barrels that swing up past the head). */
+  barrelOverUnit?: boolean;
 }

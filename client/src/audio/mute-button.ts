@@ -1,7 +1,7 @@
 import { h } from '../dom';
 import type { SoundBoard } from './sfx';
 
-/** A 🔊 / 🔇 toggle for the sound effects; the choice is remembered (`pawtillery.muted`). */
+/** A 🔊 / 🔇 toggle for the sound effects; the choice is remembered (`game.muted`). */
 export function muteButton(sound: SoundBoard, className = 'btn btn-small btn-plain'): HTMLButtonElement {
   const render = () => {
     btn.textContent = sound.muted ? '🔇' : '🔊';

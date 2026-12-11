@@ -1,14 +1,16 @@
 import type { Database } from 'better-sqlite3';
 
-/** Append-only: an entry's index + 1 is its version. Never edit or reorder applied entries. */
+/**
+ * Append-only: an entry's index + 1 is its version. Never edit or reorder applied entries.
+ * Migration 1 is the fresh baseline of the vegetable build (`game.db`): no older schema is carried over.
+ */
 export const MIGRATIONS: string[] = [
   `
   CREATE TABLE accounts (
     id TEXT PRIMARY KEY,
     nickname TEXT NOT NULL,
     nickname_key TEXT NOT NULL UNIQUE,
-    coat TEXT NOT NULL,
-    scarf TEXT NOT NULL,
+    character TEXT NOT NULL,
     rating INTEGER NOT NULL DEFAULT 1000,
     ranked_played INTEGER NOT NULL DEFAULT 0,
     gold INTEGER NOT NULL DEFAULT 0,
@@ -56,9 +58,7 @@ export const MIGRATIONS: string[] = [
     at INTEGER NOT NULL,
     PRIMARY KEY (a, b)
   );
-  `,
-  // The ladder: leaderboard() walks it in order and stops at its limit; positionOf() counts a range of it.
-  `
+  -- The ladder: leaderboard() walks it in order and stops at its limit; positionOf() counts a range of it.
   CREATE INDEX accounts_ladder ON accounts(rating DESC, ranked_played DESC, created_at, id);
   `,
 ];

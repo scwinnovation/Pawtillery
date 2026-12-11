@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, test } from 'vitest';
-import type { PlayerProfile, RoomState, WelcomeMessage } from '@paw/shared';
+import type { PlayerProfile, RoomState, WelcomeMessage } from '@game/shared';
 import { createApp } from '../src/app';
 import { loadProfile, loadToken, saveToken } from '../src/net';
 import type { Screen, ScreenName } from '../src/router';
 import { signedOut, stubAuthFetch } from './auth-fetch';
 import { FakeSocket } from './fake-socket';
 
-const you: PlayerProfile = { id: 'p1', nickname: 'Mochi', look: { coat: 'grey', scarf: 'blue' } };
+const you: PlayerProfile = { id: 'p1', nickname: 'Mochi', look: { character: 'avocado' } };
 const welcome = (resume: WelcomeMessage['resume'], token = 'tok-1'): WelcomeMessage => ({ token, you, resume });
 const room = (status: RoomState['status'] = 'waiting'): RoomState => ({
   id: 'r1', name: 'Den', teamSize: 1, mapId: 'random', hostId: 'p1', status, members: [], mode: 'teamDeathmatch', ranked: false,

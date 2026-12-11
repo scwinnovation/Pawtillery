@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { AccountSummary, CatLook, MatchResult, MatchRewardsMessage, PlayerProfile, RoomState } from '@paw/shared';
+import type { AccountSummary, Look, MatchResult, MatchRewardsMessage, PlayerProfile, RoomState } from '@game/shared';
 import type { AppContext, Router, ScreenName } from '../src/router';
 import { RESULTS_MIN_MS, REWARDS_WAIT_MS, resultsScreen, type ResultsData } from '../src/screens/results';
 import { account } from './auth-fetch';
 import { FakeSocket } from './fake-socket';
 
-const me: PlayerProfile = { id: 'p1', nickname: 'Mochi', look: { coat: 'orange', scarf: 'red' } };
+const me: PlayerProfile = { id: 'p1', nickname: 'Mochi', look: { character: 'tomato' } };
 const result: MatchResult = {
   winner: 'A',
   turns: 12,
@@ -16,8 +16,8 @@ const result: MatchResult = {
     { playerId: 'p4', nickname: '<b>Noodle</b>', team: 'B', damageDealt: 120, kills: 0, shotsFired: 5 },
   ],
 };
-const looks: Record<string, CatLook> = {
-  p1: me.look, p2: { coat: 'grey', scarf: 'blue' }, p3: { coat: 'cream', scarf: 'green' }, p4: { coat: 'tuxedo', scarf: 'yellow' },
+const looks: Record<string, Look> = {
+  p1: me.look, p2: { character: 'avocado' }, p3: { character: 'mushroom' }, p4: { character: 'corn' },
 };
 const room = (status: RoomState['status']): RoomState => ({
   id: 'r1', name: 'Den', teamSize: 2, mapId: 'sunny-isles', hostId: 'p1', status, members: [], mode: 'teamDeathmatch', ranked: false,
@@ -74,7 +74,7 @@ describe('results screen', () => {
     expect(q('.confetti')).toBeNull();
   });
 
-  test('the table lists every cat with team, damage, kills and shots; my row is highlighted', () => {
+  test('the table lists every unit with team, damage, kills and shots; my row is highlighted', () => {
     const { root } = mount({ result, looks });
     const rows = [...root.querySelectorAll<HTMLTableRowElement>('.results-table tbody tr')];
     expect(rows).toHaveLength(4);
@@ -89,12 +89,12 @@ describe('results screen', () => {
     expect(root.querySelector('.results-table b')).toBeNull();
   });
 
-  test('the top damage dealer gets the cat portrait', () => {
+  test('the top damage dealer gets the unit portrait', () => {
     const { q } = mount({ result, looks });
     const mvp = q('.results-mvp')!;
     expect(mvp.textContent).toMatch(/Tofu/);
     expect(mvp.textContent).toMatch(/910/);
-    expect(mvp.querySelector('canvas.cat-portrait')!.getAttribute('aria-label')).toMatch(/Grey tabby/);
+    expect(mvp.querySelector('canvas.portrait')!.getAttribute('aria-label')).toBe('Avocado');
   });
 
   test('a waiting room returns to the room, but not before the results have been up a while', () => {
@@ -143,13 +143,13 @@ describe('results rewards', () => {
   const signedIn = { account: account({ id: 'acc-1' }) };
   /** Mochi (p1, me) and Tofu (p2) are signed in; Pudding and Noodle are guests. */
   const accounts: ResultsData['accounts'] = {
-    p1: { accountId: 'acc-1', rank: { tier: 'alley-cat', unranked: false } },
-    p2: { accountId: 'acc-2', rank: { tier: 'house-cat', unranked: false } },
+    p1: { accountId: 'acc-1', rank: { tier: 'sprout', unranked: false } },
+    p2: { accountId: 'acc-2', rank: { tier: 'seedling', unranked: false } },
   };
   const rewards: MatchRewardsMessage = {
     perPlayer: [
-      { playerId: 'p1', gold: 68, rankBefore: { tier: 'alley-cat', unranked: false }, rankAfter: { tier: 'house-cat', unranked: false } },
-      { playerId: 'p2', gold: 25, rankBefore: { tier: 'house-cat', unranked: false }, rankAfter: { tier: 'alley-cat', unranked: false } },
+      { playerId: 'p1', gold: 68, rankBefore: { tier: 'sprout', unranked: false }, rankAfter: { tier: 'seedling', unranked: false } },
+      { playerId: 'p2', gold: 25, rankBefore: { tier: 'seedling', unranked: false }, rankAfter: { tier: 'sprout', unranked: false } },
     ],
     mine: { ratingBefore: 1040, ratingAfter: 1060 },
   };
@@ -167,7 +167,7 @@ describe('results rewards', () => {
     expect(mine.querySelector('.reward-gold')!.textContent).toBe('🪙 +68');
     expect(mine.querySelector('.reward-delta')!.textContent).toBe('+20');
     expect(mine.querySelector('.reward-rank.up')).not.toBeNull();
-    expect(mine.querySelector('.reward-rank .rank-badge canvas')!.getAttribute('aria-label')).toBe('House Cat');
+    expect(mine.querySelector('.reward-rank .rank-badge canvas')!.getAttribute('aria-label')).toBe('Seedling');
     const tofu = rowOf(root, 'Tofu');
     expect(tofu.querySelector('.reward-gold')!.textContent).toBe('🪙 +25');
     expect(tofu.querySelector('.reward-delta')).toBeNull(); // only my own rating change
@@ -220,7 +220,7 @@ describe('results rewards', () => {
     const openProfile = vi.fn(() => () => {});
     const { root } = mount({ result, looks, accounts }, me, 'playing', { openProfile });
     const tofu = rowOf(root, 'Tofu');
-    expect(tofu.querySelector('.rank-badge canvas')!.getAttribute('aria-label')).toBe('House Cat');
+    expect(tofu.querySelector('.rank-badge canvas')!.getAttribute('aria-label')).toBe('Seedling');
     tofu.querySelector<HTMLButtonElement>('button.name-link')!.click();
     expect(openProfile).toHaveBeenCalledWith('acc-2', expect.any(Function));
     const pudding = rowOf(root, 'Pudding');

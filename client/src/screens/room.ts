@@ -12,10 +12,10 @@ import {
   type TeamId,
   type TeamSize,
   type VehicleId,
-} from '@paw/shared';
+} from '@game/shared';
 import { enabledProviders } from '../account';
 import { muteButton } from '../audio/mute-button';
-import { catPortrait } from '../cat-portrait';
+import { characterPortrait } from '../portrait';
 import { h, openModal, replaceChildren, toast } from '../dom';
 import { ITEM_ICON } from '../items-ui';
 import { errorText, listen, request, type RequestResult } from '../net';
@@ -31,12 +31,12 @@ import {
 
 /** One-line pitch per vehicle (spec 5.6). */
 export const VEHICLE_BLURB: Record<VehicleId, string> = {
-  'box-tank': 'Balanced — the beginner pick',
-  'yarn-launcher': 'Shots bounce and roll',
-  'fishbone-catapult': 'High arcs, big hits, heavy delay',
-  'laser-pointer': 'Straight shots that ignore wind',
-  'hairball-mortar': 'Splits into a cluster',
-  'scratch-drill': 'Tunnels through ground',
+  'crate-tank': 'Balanced — the beginner pick',
+  'pod-launcher': 'Shots bounce and roll',
+  'salad-slinger': 'High arcs, big hits, heavy delay',
+  'chili-blaster': 'Straight shots that ignore wind',
+  'popcorn-mortar': 'Splits into a cluster',
+  'root-drill': 'Tunnels through ground',
 };
 
 const TEAMS: TeamId[] = ['A', 'B'];
@@ -110,9 +110,9 @@ export function roomScreen(): Screen {
         const canKick = room.hostId === meId && !isMe;
         const armed = kickArmed === m.playerId;
         return h('li', { class: `member team-${m.team}${isMe ? ' me' : ''}${m.connected ? '' : ' offline'}` },
-          // A signed-in cat's rank badge sits on its portrait's corner.
+          // A signed-in unit's rank badge sits on its portrait's corner.
           h('span', { class: 'member-portrait' },
-            h('span', { class: 'portrait-frame small' }, catPortrait(m.look)),
+            h('span', { class: 'portrait-frame small' }, characterPortrait(m.look.character)),
             m.rank ? rankBadgeEl(m.rank) : null),
           h('div', { class: 'member-info' },
             h('span', { class: 'member-name' },
@@ -263,13 +263,13 @@ export function roomScreen(): Screen {
           mainBtn.disabled = !teamsOk || !signedInOk || !evenOk || waiting > 0;
           mainBtn.onclick = () => void act(request(ctx.socket, 'room.start', {}));
           hint.textContent = !teamsOk
-            ? 'Each team needs at least one cat.'
+            ? 'Each team needs at least one player.'
             : !signedInOk
-              ? 'Ranked matches need every cat signed in.'
+              ? 'Ranked matches need every player signed in.'
               : !evenOk
               ? 'Ranked matches need even teams.'
               : waiting > 0
-              ? `Waiting for ${waiting} cat${waiting > 1 ? 's' : ''} to get ready…`
+              ? `Waiting for ${waiting} player${waiting > 1 ? 's' : ''} to get ready…`
               : 'Everyone is ready. Start the battle!';
         } else {
           mainBtn.textContent = me.ready ? 'Ready ✓' : 'Ready?';
@@ -292,7 +292,7 @@ export function roomScreen(): Screen {
         title.textContent = room.name;
         replaceChildren(meta,
           room.ranked ? h('span', { class: 'ranked-tag' }, '🏆 Ranked') : null,
-          `${sizeLabel(room.teamSize)} · ${mapName(room.mapId)} · ${room.members.length}/${room.teamSize * 2} cats`);
+          `${sizeLabel(room.teamSize)} · ${mapName(room.mapId)} · ${room.members.length}/${room.teamSize * 2} players`);
         settingsBtn.hidden = room.hostId !== meId;
         saveBtn.hidden = ctx.account !== null || enabledProviders().length === 0 || room.status !== 'waiting';
 

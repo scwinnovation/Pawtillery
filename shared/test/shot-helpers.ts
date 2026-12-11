@@ -1,6 +1,6 @@
 // Shared fixtures for the shot simulation tests (not a test file itself).
 import { Terrain, MAT } from '../src/terrain';
-import { type CatState, type TeamId, settleCat } from '../src/cat';
+import { type UnitState, type TeamId, settleUnit } from '../src/unit';
 import { type ShotContext, type ShotEvent, type ShotInput, simulateShot } from '../src/shot';
 
 export const W = 2400;
@@ -14,10 +14,10 @@ export const SLAB = (() => {
   return t;
 })();
 
-export function makeCat(id: string, team: TeamId, x: number, over: Partial<CatState> = {}): CatState {
+export function makeUnit(id: string, team: TeamId, x: number, over: Partial<UnitState> = {}): UnitState {
   return {
-    id, playerId: `p-${id}`, nickname: `cat_${id}`, team, vehicle: 'box-tank',
-    look: { coat: 'orange', scarf: 'red' },
+    id, playerId: `p-${id}`, nickname: `veg_${id}`, team, vehicle: 'crate-tank',
+    look: { character: 'tomato' },
     x, y: 0, facing: team === 'A' ? 1 : -1, angle: 45,
     hp: 1000, maxHp: 1000, alive: true, delay: 0, ss: 0, items: [], lastTurnIndex: 0,
     stats: { damageDealt: 0, kills: 0, shotsFired: 0 }, connected: true, forfeited: false,
@@ -25,16 +25,16 @@ export function makeCat(id: string, team: TeamId, x: number, over: Partial<CatSt
   };
 }
 
-/** Settles the cats onto the terrain (the slab by default). */
-export function makeCtx(cats: CatState[], terrain: Terrain = SLAB.clone()): ShotContext {
-  for (const c of cats) settleCat(c, terrain);
-  return { terrain, cats, wind: { angleDeg: 0, strength: 0 }, suddenDeath: false };
+/** Settles the units onto the terrain (the slab by default). */
+export function makeCtx(units: UnitState[], terrain: Terrain = SLAB.clone()): ShotContext {
+  for (const c of units) settleUnit(c, terrain);
+  return { terrain, units, wind: { angleDeg: 0, strength: 0 }, suddenDeath: false };
 }
 
 export function input(over: Partial<ShotInput> = {}, mods: Partial<ShotInput['mods']> = {}): ShotInput {
   return {
     shooterId: 'a', slot: 's1', angle: 45, power: 50,
-    mods: { double: false, teleport: false, powerClaw: false, ...mods },
+    mods: { double: false, teleport: false, powerSpice: false, ...mods },
     ...over,
   };
 }

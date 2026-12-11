@@ -17,7 +17,7 @@ export function saveProgress(button: HTMLButtonElement, s: Scope): void {
     return startSignIn('google', loadToken());
   }
   const close = openModal('Save your progress', h('div', { class: 'save-progress' },
-    h('p', { class: 'save-progress-note' }, 'Sign in to keep your cat, its name, gold and rank.'),
+    h('p', { class: 'save-progress-note' }, 'Sign in to keep your character, its name, gold and rank.'),
     signInButtons(providers, loadToken),
     h('div', { class: 'form-actions' },
       h('button', { type: 'button', class: 'btn btn-plain', on: { click: () => close() } }, 'Cancel'))));

@@ -1,4 +1,4 @@
-import type { AccountSummary, ErrorCode } from '@paw/shared';
+import { GAME_NAME, type AccountSummary, type ErrorCode } from '@game/shared';
 import { AUTH_PARAMS, authErrorNotice, fetchMe, savedNotice, signOut } from './account';
 import type { SoundBoard } from './audio/sfx';
 import { h, toast } from './dom';
@@ -54,7 +54,7 @@ export async function createApp(
   /** The account changed: keep our own profile (nickname, look, rank) in step with it. */
   const setAccount = (a: AccountSummary) => {
     ctx.account = a;
-    if (ctx.me) ctx.me = { ...ctx.me, nickname: a.nickname, look: { coat: a.look.coat, scarf: a.look.scarf }, accountId: a.id, rank: a.rank };
+    if (ctx.me) ctx.me = { ...ctx.me, nickname: a.nickname, look: { character: a.look.character }, accountId: a.id, rank: a.rank };
   };
 
   /** Drops the socket and opens a fresh one, whose handshake carries the browser's cookie as it is now. */
@@ -157,7 +157,7 @@ export async function createApp(
       if (res.error === 'timeout') clearProfile();
       return res;
     }
-    // Nothing of the cat stays behind: no token, no saved name or look, no cookie.
+    // Nothing of the unit stays behind: no token, no saved name or look, no cookie.
     saveToken(null);
     clearProfile();
     void signOut();
@@ -285,8 +285,8 @@ export async function createApp(
   }, 'Play here');
   const takeover = h('div', { class: 'takeover', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'takeover-title', hidden: true },
     h('div', { class: 'panel takeover-card' },
-      h('h2', { id: 'takeover-title', class: 'modal-title' }, 'Pawtillery is open in another tab'),
-      h('p', { class: 'muted' }, 'Your cat can only play in one place at a time.'),
+      h('h2', { id: 'takeover-title', class: 'modal-title' }, `${GAME_NAME} is open in another tab`),
+      h('p', { class: 'muted' }, 'You can only play in one place at a time.'),
       playHere));
   document.body.append(banner, takeover);
   /** While shown, the UI underneath is inert (no clicks, no focus) so stale intents can't queue. */
@@ -335,7 +335,7 @@ export async function createApp(
   /** Signed in: no nickname form. The server takes the account's nickname and look, whatever we send. */
   const signedInHello = async (a: AccountSummary) => {
     const token = loadToken();
-    const look = { coat: a.look.coat, scarf: a.look.scarf };
+    const look = { character: a.look.character };
     const res = await request(socket, 'hello', token ? { nickname: a.nickname, look, token } : { nickname: a.nickname, look });
     if (!res.ok) helloFailed(res.error, true); // on success `welcome` routes
   };

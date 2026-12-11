@@ -21,7 +21,7 @@ import {
   type TurnEnd,
   type TurnInfo,
   type VehicleId,
-} from '@paw/shared';
+} from '@game/shared';
 import type { GameIo, GameSocket, Timing } from './app';
 import type { Room } from './room';
 
@@ -147,10 +147,10 @@ export class MatchRunner {
         if (!g.ok) return g;
         if (p.dir === 0) this.stopWalk();
         else if (p.dir !== this.walk.dir) {
-          // Turn at once (free): a tap that stops before the next tick still turns the cat, and
+          // Turn at once (free): a tap that stops before the next tick still turns the unit, and
           // the stop broadcasts it (spec 5.7).
           const r = this.match.walk(playerId, p.dir, 0, t);
-          if (r.ok) this.walk = { dir: p.dir, acc: 0, ticks: 0, last: { catId: playerId, ...r.value } };
+          if (r.ok) this.walk = { dir: p.dir, acc: 0, ticks: 0, last: { unitId: playerId, ...r.value } };
         }
         return ok();
       }
@@ -158,14 +158,14 @@ export class MatchRunner {
         if (typeof p.deg !== 'number' || !Number.isFinite(p.deg)) return bad;
         const r = this.match.setAngle(playerId, p.deg, t);
         if (!r.ok) return r;
-        this.toRoom().emit('match.angle', { catId: playerId, deg: r.value });
+        this.toRoom().emit('match.angle', { unitId: playerId, deg: r.value });
         return ok(r.value);
       }
       case 'match.selectShot': {
         if (!SHOT_SLOTS.includes(p.slot)) return bad;
         const r = this.match.selectShot(playerId, p.slot as ShotSlot, t);
         if (!r.ok) return r;
-        this.toRoom().emit('match.selectShot', { catId: playerId, slot: r.value });
+        this.toRoom().emit('match.selectShot', { unitId: playerId, slot: r.value });
         return ok(r.value);
       }
       case 'match.useItem': {
@@ -173,7 +173,7 @@ export class MatchRunner {
         const item = p.item as ItemId;
         const r = this.match.useItem(playerId, item, t);
         if (!r.ok) return r;
-        this.toRoom().emit('match.item', { catId: playerId, item, events: r.value });
+        this.toRoom().emit('match.item', { unitId: playerId, item, events: r.value });
         return ok();
       }
       case 'match.fire': {
@@ -182,10 +182,10 @@ export class MatchRunner {
         const r = this.match.fire(playerId, p.power, t);
         if (!r.ok) return r;
         this.flushWalk();
-        const cat = before.cats.find((c) => c.id === playerId)!;
+        const unit = before.units.find((c) => c.id === playerId)!;
         const end = r.value;
         this.toRoom().emit('match.shot', {
-          catId: playerId, slot: before.selectedSlot, angle: cat.angle, power: p.power,
+          unitId: playerId, slot: before.selectedSlot, angle: unit.angle, power: p.power,
           events: end.events, durationMs: end.durationMs, next: end.next, serverNow: t,
         });
         this.afterTurnEnd(end);
@@ -199,7 +199,7 @@ export class MatchRunner {
   onDisconnect(playerId: string): void {
     if (!this.has(playerId) || this.over) return;
     this.match.setConnected(playerId, false);
-    if (this.turn?.catId === playerId) this.stopWalk();
+    if (this.turn?.unitId === playerId) this.stopWalk();
   }
 
   /** A resumed or taken-over socket: rejoin the channels, send the snapshot, then mark connected. */
@@ -211,7 +211,7 @@ export class MatchRunner {
     socket.emit('match.snapshot', { snapshot: this.match.snapshot(), serverNow: this.now() });
     this.match.setConnected(playerId, true);
     // A skip may be pending at startsAt for this player's turn: give them the full turn again.
-    if (this.turn?.catId === playerId && this.turnTimer) {
+    if (this.turn?.unitId === playerId && this.turnTimer) {
       clearTimeout(this.turnTimer);
       this.turnTimer = null;
       this.scheduleTurn();
@@ -228,11 +228,11 @@ export class MatchRunner {
     void sock?.leave(teamChannel(this.room.id, seat.team));
     void sock?.leave(roomChannel(this.room.id));
     if (this.over) return;
-    const wasAlive = this.match.snapshot().cats.find((c) => c.id === playerId)?.alive ?? false;
-    if (this.turn?.catId === playerId) this.flushWalk();
+    const wasAlive = this.match.snapshot().units.find((c) => c.id === playerId)?.alive ?? false;
+    if (this.turn?.unitId === playerId) this.flushWalk();
     const end = this.match.forfeit(playerId, this.now());
     // An off-turn forfeit that doesn't end the match returns null: the death event is ours to send.
-    const events: ShotEvent[] = end ? end.events : wasAlive ? [{ t: 0, type: 'death', catId: playerId, cause: 'forfeit' }] : [];
+    const events: ShotEvent[] = end ? end.events : wasAlive ? [{ t: 0, type: 'death', unitId: playerId, cause: 'forfeit' }] : [];
     if (events.length) this.toRoom().emit('match.events', { events });
     if (end) this.afterTurnEnd(end, true);
   }
@@ -258,7 +258,7 @@ export class MatchRunner {
   /** The player owns the current turn and it has started. */
   private guard(playerId: string, now: number): AckResult {
     if (this.over) return { ok: false, error: 'match-over' };
-    if (!this.turn || this.turn.catId !== playerId || now < this.turn.startsAt) return { ok: false, error: 'not-your-turn' };
+    if (!this.turn || this.turn.unitId !== playerId || now < this.turn.startsAt) return { ok: false, error: 'not-your-turn' };
     return ok();
   }
 
@@ -296,9 +296,9 @@ export class MatchRunner {
   private scheduleTurn(): void {
     const turn = this.turn;
     if (!turn || this.disposed) return;
-    const cats = this.match.snapshot().cats;
-    const current = cats.find((c) => c.id === turn.catId);
-    const someonePlaying = cats.some((c) => c.alive && !c.forfeited && c.connected);
+    const units = this.match.snapshot().units;
+    const current = units.find((c) => c.id === turn.unitId);
+    const someonePlaying = units.some((c) => c.alive && !c.forfeited && c.connected);
     this.armTurnTimer(current?.connected || !someonePlaying ? turn.deadline : turn.startsAt);
   }
 
@@ -358,11 +358,11 @@ export class MatchRunner {
     }, this.timing.resultsMs);
   }
 
-  /** Seats that forfeited (left, were kicked or expired) and cats the engine counts as forfeited. */
+  /** Seats that forfeited (left, were kicked or expired) and units the engine counts as forfeited. */
   private forfeited(): Set<string> {
     const out = new Set<string>();
     for (const [pid, seat] of this.seats) if (seat.forfeited) out.add(pid);
-    for (const c of this.match.snapshot().cats) if (c.forfeited) out.add(c.playerId);
+    for (const c of this.match.snapshot().units) if (c.forfeited) out.add(c.playerId);
     return out;
   }
 
@@ -372,7 +372,7 @@ export class MatchRunner {
     const w = this.walk;
     const turn = this.turn;
     if (w.dir === 0 || !turn) return;
-    const pid = turn.catId;
+    const pid = turn.unitId;
     w.acc += (VEHICLES[this.vehicles.get(pid)!].walkSpeed * this.timing.walkTickMs) / 1000;
     const units = Math.floor(w.acc);
     if (units === 0) return;
@@ -382,7 +382,7 @@ export class MatchRunner {
     if (!r.ok && r.error === 'no-move-left') r = this.match.walk(pid, w.dir, 0, this.now()); // turn in place
     if (!r.ok) return this.stopWalk();
     const { turnEnd, ...pos } = r.value;
-    w.last = { catId: pid, ...pos };
+    w.last = { unitId: pid, ...pos };
     w.ticks++;
     if (turnEnd) {
       // Walked into the void.

@@ -1,13 +1,13 @@
 import { describe, expect, test } from 'vitest';
-import { SIM_DT, type ShotEvent } from '@paw/shared';
+import { SIM_DT, type ShotEvent } from '@game/shared';
 import { PATH_STEP_MS, Playback } from '../src/battle/playback';
 
 /** One path point lasts two sim steps. */
 const STEP = 2 * SIM_DT * 1000;
 
 const proj = (t: number, id: number, path: [number, number][]): ShotEvent =>
-  ({ t, type: 'projectile', id, weapon: 'cannonball', path });
-const boom = (t: number, x: number, y: number): ShotEvent => ({ t, type: 'explosion', x, y, radius: 40 });
+  ({ t, type: 'projectile', id, weapon: 'cabbage', path });
+const boom = (t: number, x: number, y: number): ShotEvent => ({ t, type: 'explosion', x, y, radius: 40, weapon: 'cabbage' });
 
 describe('Playback', () => {
   test('a path point lasts two sim steps', () => {
@@ -20,7 +20,7 @@ describe('Playback', () => {
 
     const start = pb.at(100).projectiles;
     expect(start).toHaveLength(1);
-    expect(start[0]).toMatchObject({ id: 0, weapon: 'cannonball', x: 0, y: 0 });
+    expect(start[0]).toMatchObject({ id: 0, weapon: 'cabbage', x: 0, y: 0 });
 
     const mid = pb.at(100 + STEP / 2).projectiles[0]!;
     expect(mid.x).toBeCloseTo(5, 6);
@@ -41,9 +41,9 @@ describe('Playback', () => {
     const events: ShotEvent[] = [
       proj(0, 0, [[0, 0], [5, 5]]),
       boom(50, 1, 1),
-      { t: 50, type: 'damage', catId: 'a', amount: 10, hpAfter: 90, direct: false },
+      { t: 50, type: 'damage', unitId: 'a', amount: 10, hpAfter: 90, direct: false },
       { t: 200, type: 'bounce', x: 3, y: 4 },
-      { t: 700, type: 'heal', catId: 'a', amount: 5, hpAfter: 95 },
+      { t: 700, type: 'heal', unitId: 'a', amount: 5, hpAfter: 95 },
     ];
     const pb = new Playback(events, 1000);
     const fired: ShotEvent[] = [];
@@ -56,7 +56,7 @@ describe('Playback', () => {
   });
 
   test('events at t = 0 fire on the first frame', () => {
-    const pb = new Playback([{ t: 0, type: 'death', catId: 'a', cause: 'void' }], 800);
+    const pb = new Playback([{ t: 0, type: 'death', unitId: 'a', cause: 'void' }], 800);
     expect(pb.at(0).newlyFired).toHaveLength(1);
   });
 
@@ -80,6 +80,32 @@ describe('Playback', () => {
   test('focus is null before anything happens', () => {
     const pb = new Playback([proj(300, 0, [[0, 0], [1, 1]])], 1000);
     expect(pb.at(100).focus).toBeNull();
+  });
+
+  test('child flag', () => {
+    // A Seed Rain packet: up, a straight-down sample just past its apex (dx 0, dy ≥ 0), then the burst.
+    const packet: ShotEvent = { t: 0, type: 'projectile', id: 0, weapon: 'seed-rain', path: [[0, 0], [10, -10], [20, -14], [20, -14], [20, -13]] };
+    const seeds: ShotEvent[] = [0, 1, 2, 3, 4].map((i) => ({
+      t: 4 * STEP, type: 'projectile', id: i + 1, weapon: 'seed-rain', parent: 0,
+      path: [[-30 + 25 * i, -13], [-30 + 25 * i, -5], [-30 + 25 * i, 10]],
+    }));
+    const pb = new Playback([packet, ...seeds], 10 * STEP);
+    let sawDown = false;
+    for (let ms = 0; ms <= 4 * STEP; ms += 0.5) {
+      const ps = pb.at(ms).projectiles;
+      const p = ps.find((q) => q.id === 0)!;
+      expect(p.child, `${ms}`).toBe(false);
+      if (p.vx === 0 && p.vy >= 0) sawDown = true;
+      for (const q of ps) if (q.id !== 0) expect(q.child).toBe(true);
+    }
+    expect(sawDown).toBe(true);
+    const rain = pb.at(5 * STEP).projectiles;
+    expect(rain).toHaveLength(5);
+    expect(rain.every((q) => q.child)).toBe(true);
+    // Back to the packet alone: the reused pool entry takes the packet's flag, not a seed's.
+    const back = pb.at(STEP).projectiles;
+    expect(back).toHaveLength(1);
+    expect(back[0]).toMatchObject({ id: 0, child: false });
   });
 
   test('done once the duration has passed', () => {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { barrelTip, launchVelocity } from '@paw/shared';
+import { barrelTip, launchVelocity } from '@game/shared';
 import { GUIDE_LENGTH, angleFromDrag, guideSegment } from '../src/battle/aim';
 
 const pivot = { x: 100, y: 100 };
@@ -36,11 +36,11 @@ describe('angleFromDrag', () => {
   });
 
   test('angle clamps to vehicle range', () => {
-    // Box Tank: 10–80.
+    // Crate Tank: 10–80.
     expect(angleFromDrag(pivot, { x: 150, y: 100 }, 1, 10, 80)).toEqual({ angle: 10, facing: 1 });
     expect(angleFromDrag(pivot, { x: 150, y: 140 }, 1, 10, 80)).toEqual({ angle: 10, facing: 1 }); // below the horizon
     expect(angleFromDrag(pivot, { x: 101, y: 0 }, 1, 10, 80)).toEqual({ angle: 80, facing: 1 });
-    // Laser Pointer: 0–60, dragged down-left flips and clamps to 0.
+    // Chili Blaster: 0–60, dragged down-left flips and clamps to 0.
     expect(angleFromDrag(pivot, { x: 40, y: 130 }, 1, 0, 60)).toEqual({ angle: 0, facing: -1 });
   });
 });
@@ -48,10 +48,10 @@ describe('angleFromDrag', () => {
 describe('guideSegment', () => {
   test('guideSegment is 80 units long and ignores wind', () => {
     expect(GUIDE_LENGTH).toBe(80);
-    const cat = { x: 500, y: 700, facing: 1 as const };
+    const unit = { x: 500, y: 700, facing: 1 as const };
     for (const angle of [0, 30, 45, 80]) {
       for (const facing of [1, -1] as const) {
-        const tip = barrelTip({ ...cat, facing }, angle);
+        const tip = barrelTip({ ...unit, facing }, angle);
         const [a, b] = guideSegment(tip, angle, facing);
         expect(a).toEqual(tip);
         expect(len(a, b)).toBeCloseTo(80);

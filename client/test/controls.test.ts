@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { ItemId } from '@paw/shared';
+import type { ItemId } from '@game/shared';
 import { ANGLE_SEND_MS, BattleControls, type AimState, type ControlsHost } from '../src/battle/controls';
 import { powerAt } from '../src/battle/charge';
 import { FakeSocket } from './fake-socket';
 
 function setup() {
   const sock = new FakeSocket();
-  const state = { turn: 3 as number | null, aim: { angle: 45, facing: 1, min: 10, max: 80 } as AimState, items: ['teleport', 'catnip-heal'] as ItemId[] };
+  const state = { turn: 3 as number | null, aim: { angle: 45, facing: 1, min: 10, max: 80 } as AimState, items: ['teleport', 'herb-heal'] as ItemId[] };
   const host = {
     myTurn: vi.fn(() => state.turn),
     aim: vi.fn(() => state.aim),
@@ -175,7 +175,7 @@ describe('BattleControls', () => {
     expect(fires()).toHaveLength(0);
   });
 
-  test('face turns my cat with a tap (move then stop), only when it changes', () => {
+  test('face turns my unit with a tap (move then stop), only when it changes', () => {
     const { c, sent, host } = setup();
     c.face(1);
     expect(sent()).toEqual([]);
@@ -188,9 +188,9 @@ describe('BattleControls', () => {
   test('shot and item intents go straight out', () => {
     const { c, sent } = setup();
     c.selectShot('ss');
-    c.useItem('catnip-heal');
-    expect(sent()).toEqual([['match.selectShot', { slot: 'ss' }], ['match.useItem', { item: 'catnip-heal' }]]);
-    expect(c.items()).toEqual(['teleport', 'catnip-heal']);
+    c.useItem('herb-heal');
+    expect(sent()).toEqual([['match.selectShot', { slot: 'ss' }], ['match.useItem', { item: 'herb-heal' }]]);
+    expect(c.items()).toEqual(['teleport', 'herb-heal']);
   });
 
   test('dispose drops a pending angle send', () => {
@@ -200,5 +200,123 @@ describe('BattleControls', () => {
     c.dispose();
     vi.advanceTimersByTime(500);
     expect(sent()).toEqual([['match.angle', { deg: 50 }]]);
+  });
+
+  describe('direct power', () => {
+    test('powerHold sets charging and power (rounded, clamped)', () => {
+      const { c } = setup();
+      c.powerHold(42.6);
+      expect(c.charging).toBe(true);
+      expect(c.power).toBe(43);
+      c.powerHold(250);
+      expect(c.power).toBe(100);
+      c.powerHold(-5);
+      expect(c.power).toBe(0);
+    });
+
+    test('powerHold survives tick', () => {
+      const { c } = setup();
+      c.powerHold(37);
+      vi.advanceTimersByTime(1000);
+      c.tick();
+      expect(c.power).toBe(37);
+      expect(c.charging).toBe(true);
+    });
+
+    test('a timer charge after holdCancel uses the timer again', () => {
+      const { c } = setup();
+      c.powerHold(37);
+      c.holdCancel();
+      c.chargeStart();
+      vi.advanceTimersByTime(500);
+      c.tick();
+      expect(c.power).toBeCloseTo(powerAt(500));
+      expect(c.charging).toBe(true);
+    });
+
+    test('fireAt sends match.fire with that power once per turn', () => {
+      const { c, fires } = setup();
+      c.powerHold(30);
+      c.fireAt(61.4);
+      c.fireAt(90);
+      expect(fires().map((f) => f.payload)).toEqual([{ power: 61 }]);
+      expect(c.charging).toBe(false);
+      expect(c.power).toBe(61);
+      expect(c.myTurn()).toBe(false);
+    });
+
+    test('fireAt sends the pending angle first', () => {
+      const { c, sent } = setup();
+      c.setAngle(50);
+      c.setAngle(60); // throttled: still pending
+      c.fireAt(70);
+      expect(sent()).toEqual([['match.angle', { deg: 50 }], ['match.angle', { deg: 60 }], ['match.fire', { power: 70 }]]);
+    });
+
+    test('fireAt stops a walk', () => {
+      const { c, sent, host } = setup();
+      c.move(1);
+      c.fireAt(10);
+      // The server drops the walk with the fire: the stop is local only.
+      expect(host.walk).toHaveBeenLastCalledWith(0);
+      expect(sent()).toEqual([['match.move', { dir: 1 }], ['match.fire', { power: 10 }]]);
+    });
+
+    test('holdCancel clears without sending', () => {
+      const { c, sent } = setup();
+      c.powerHold(55);
+      c.holdCancel();
+      expect(c.charging).toBe(false);
+      expect(c.power).toBe(0);
+      expect(sent()).toEqual([]);
+    });
+
+    test('holdCancel leaves a FIRE (or Space) timer charge alone: its release still fires', () => {
+      const { c, fires } = setup();
+      c.chargeStart();
+      vi.advanceTimersByTime(800);
+      c.holdCancel(); // a tap on my unit while FIRE is held
+      c.tick();
+      expect(c.charging).toBe(true);
+      expect(c.power).toBeCloseTo(powerAt(800));
+      c.chargeRelease();
+      expect(fires().map((f) => f.payload)).toEqual([{ power: Math.round(powerAt(800)) }]);
+    });
+
+    test('chargeRelease is ignored while a direct power is held', () => {
+      const { c, fires } = setup();
+      c.chargeStart();
+      c.powerHold(40);
+      c.chargeRelease();
+      expect(fires()).toEqual([]);
+      expect(c.charging).toBe(true);
+      expect(c.power).toBe(40);
+    });
+
+    test('fireAt clears the hold: after a refused fire, the next charge uses the timer', async () => {
+      const { c, sock, fires } = setup();
+      c.powerHold(30);
+      c.fireAt(30);
+      fires()[0]!.ack(null, { ok: false, error: 'not-your-turn' });
+      await Promise.resolve();
+      await Promise.resolve();
+      c.chargeStart();
+      vi.advanceTimersByTime(500);
+      c.tick();
+      expect(c.power).toBeCloseTo(powerAt(500));
+      c.chargeRelease();
+      expect(sock.sent.filter((s) => s.event === 'match.fire').map((f) => f.payload)).toEqual([{ power: 30 }, { power: Math.round(powerAt(500)) }]);
+    });
+
+    test('powerHold and fireAt are ignored when it is not my turn', () => {
+      const { c, state, sent } = setup();
+      state.turn = null;
+      c.powerHold(50);
+      c.fireAt(50);
+      expect(c.charging).toBe(false);
+      expect(c.power).toBe(0);
+      expect(c.myTurn()).toBe(false);
+      expect(sent()).toEqual([]);
+    });
   });
 });

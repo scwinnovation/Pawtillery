@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { isValidLook, validateNickname, type CatLook, type ErrorCode, type PlayerProfile, type RankBadge } from '@paw/shared';
+import { isValidLook, validateNickname, type Look, type ErrorCode, type PlayerProfile, type RankBadge } from '@game/shared';
 
 /** What a signed-in session's profile takes from its account. */
-export interface AccountProfile { accountId: string; nickname: string; look: CatLook; rank: RankBadge }
+export interface AccountProfile { accountId: string; nickname: string; look: Look; rank: RankBadge }
 
 /** A new session's profile: a guest's, or (with `account`) a signed-in player's. */
-export function createPlayerProfile(nickname: string, look: CatLook, account?: Pick<AccountProfile, 'accountId' | 'rank'>): PlayerProfile {
-  const profile: PlayerProfile = { id: randomUUID(), nickname, look: { coat: look.coat, scarf: look.scarf } };
+export function createPlayerProfile(nickname: string, look: Look, account?: Pick<AccountProfile, 'accountId' | 'rank'>): PlayerProfile {
+  const profile: PlayerProfile = { id: randomUUID(), nickname, look: { character: look.character } };
   if (account) {
     profile.accountId = account.accountId;
     profile.rank = { tier: account.rank.tier, unranked: account.rank.unranked };
@@ -19,7 +19,7 @@ const signedInProfile = (id: string, a: AccountProfile): PlayerProfile => ({
   id,
   accountId: a.accountId,
   nickname: a.nickname,
-  look: { coat: a.look.coat, scarf: a.look.scarf },
+  look: { character: a.look.character },
   rank: { tier: a.rank.tier, unranked: a.rank.unranked },
 });
 

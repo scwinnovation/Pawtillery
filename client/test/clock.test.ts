@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'vitest';
-import type { TurnInfo } from '@paw/shared';
+import type { TurnInfo } from '@game/shared';
 import { ServerClock, secondsLeft } from '../src/battle/clock';
 
 const turn = (startsAt: number, deadline: number): TurnInfo => ({
-  catId: 'p1', wind: { angleDeg: 0, strength: 0 }, turnNumber: 2, startsAt, deadline, suddenDeath: false,
+  unitId: 'p1', wind: { angleDeg: 0, strength: 0 }, turnNumber: 2, startsAt, deadline, suddenDeath: false,
 });
 
 describe('ServerClock', () => {

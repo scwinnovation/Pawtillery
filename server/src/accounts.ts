@@ -7,7 +7,7 @@ import {
   type LeaderboardEntry,
   type PlayerProfile,
   type ProfileView,
-} from '@paw/shared';
+} from '@game/shared';
 import type { Ctx, GameSocket } from './app';
 import { IdentityTakenError, NicknameTakenError, type AccountRow, type LeaderboardRow } from './db/store';
 import { toAccountSummary } from './auth/router';
@@ -59,7 +59,7 @@ export function createAccounts(ctx: Ctx): Accounts {
     const member = room?.member(playerId);
     if (room && member) {
       member.nickname = profile.nickname;
-      member.look = { coat: profile.look.coat, scarf: profile.look.scarf };
+      member.look = { character: profile.look.character };
       member.accountId = profile.accountId;
       member.rank = { tier: profile.rank.tier, unranked: profile.rank.unranked };
       lobby.broadcastRoom(room);
@@ -130,7 +130,7 @@ export function createAccounts(ctx: Ctx): Accounts {
         let account: AccountRow;
         try {
           account = store.transaction(() => {
-            const a = store.createAccount({ nickname, look: { coat: look.coat, scarf: look.scarf } }, now);
+            const a = store.createAccount({ nickname, look: { character: look.character } }, now);
             store.linkIdentity(pending.provider, pending.userId, a.id);
             if (!store.attachSession(idHash, a.id, now)) throw new SignupAborted();
             return a;
@@ -175,7 +175,7 @@ export function createAccounts(ctx: Ctx): Accounts {
         withAccount(player, sock, ack, (account) => {
           const look = fields(payload).look;
           if (!isValidLook(look) || inMatch(player.id)) return ack({ ok: false, error: 'bad-request' });
-          store.setLook(account.id, { coat: look.coat, scarf: look.scarf });
+          store.setLook(account.id, { character: look.character });
           changed(player, account.id, ack);
         });
       }, { intent: true });
@@ -202,7 +202,7 @@ export function createAccounts(ctx: Ctx): Accounts {
         const view: ProfileView = {
           accountId: a.id,
           nickname: a.nickname,
-          look: { coat: a.look.coat, scarf: a.look.scarf },
+          look: { character: a.look.character },
           rank: rankBadge(a.rating, a.rankedPlayed),
           stats: a.stats,
           // Every account starts at 1000, so others' rating deltas would add up to the exact rating.
@@ -222,7 +222,7 @@ export function createAccounts(ctx: Ctx): Accounts {
           const entry: LeaderboardEntry = {
             accountId: r.id,
             nickname: r.nickname,
-            look: { coat: r.look.coat, scarf: r.look.scarf },
+            look: { character: r.look.character },
             rank: rankBadge(r.rating, r.rankedPlayed),
           };
           // Your own row shows your current rating and rank (the cached row may be older), as `me` does.

@@ -1,25 +1,30 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { E2E_MAP } from '@paw/shared';
-import { playToTheEnd, type Player } from './helpers';
+import { E2E_MAP, type CharacterId } from '@game/shared';
+import { pickCharacter, playToTheEnd, type Player } from './helpers';
 
 /**
  * Two real browsers play a whole 1v1 through the UI: nickname, lobby, room, battle, results.
- * The server runs in e2e mode (PAW_E2E=1), which allows the flat `e2e-flat` map (see helpers.ts).
+ * The server runs in e2e mode (GAME_E2E=1), which allows the flat `e2e-flat` map (see helpers.ts).
+ * The host plays on a desktop with the mouse; the guest on a phone in landscape, with touch.
  */
 
-async function enterLobby(browser: Browser, nickname: string): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
+/** A phone in landscape: at its default zoom the aim handle sits on the unit. */
+const PHONE = { viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true };
+
+async function enterLobby(browser: Browser, nickname: string, character: CharacterId, phone = false): Promise<Page> {
+  const page = await (await browser.newContext(phone ? PHONE : {})).newPage();
   // The query flag lets the room form offer the e2e map (the server only accepts it in e2e mode).
   await page.goto('/?e2e');
   await page.locator('#nickname').fill(nickname);
+  await pickCharacter(page, character, 'Play!');
   await page.getByRole('button', { name: 'Play!' }).click();
   await expect(page.locator('.lobby-screen')).toBeVisible();
   return page;
 }
 
 test('two browsers play a 1v1 to the end', async ({ browser }) => {
-  const host = await enterLobby(browser, 'Mochi');
-  const guest = await enterLobby(browser, 'Tofu');
+  const host = await enterLobby(browser, 'Mochi', 'tomato');
+  const guest = await enterLobby(browser, 'Tofu', 'mushroom', true);
 
   // Mochi creates a 1v1 room on the flat e2e map.
   await host.getByRole('button', { name: /Create Room/ }).click();
@@ -41,9 +46,11 @@ test('two browsers play a 1v1 to the end', async ({ browser }) => {
 
   const players: Player[] = [
     { page: host, nickname: 'Mochi', team: 'A' },
-    { page: guest, nickname: 'Tofu', team: 'B' },
+    { page: guest, nickname: 'Tofu', team: 'B', touch: true },
   ];
-  await playToTheEnd(players);
+  // Each unit's first shot is a slingshot pull and its second a power-bar drag (Mochi's with the
+  // mouse, Tofu's with a finger, pressing the middle of the unit); the rest use the keys.
+  await playToTheEnd(players, ['pull', 'bar']);
 
   // Both browsers end on the results screen with the same winner, one won and one lost.
   const winner = (page: Page) => page.locator('.results-screen .results-winner');

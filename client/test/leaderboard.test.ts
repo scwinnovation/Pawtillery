@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { LeaderboardEntry, LeaderboardView } from '@paw/shared';
+import type { LeaderboardEntry, LeaderboardView } from '@game/shared';
 import type { AppContext, Router } from '../src/router';
 import { openLeaderboard } from '../src/screens/leaderboard';
 import { account, flush } from './auth-fetch';
 import { FakeSocket } from './fake-socket';
 
 const entry = (i: number, over: Partial<LeaderboardEntry> = {}): LeaderboardEntry => ({
-  accountId: `acc-top-${i}`, nickname: `Cat${i}`, look: { coat: 'orange', scarf: 'red' },
-  rank: { tier: 'prowler', unranked: false }, ...over,
+  accountId: `acc-top-${i}`, nickname: `Veg${i}`, look: { character: 'tomato' },
+  rank: { tier: 'bloom', unranked: false }, ...over,
 });
 const top100 = Array.from({ length: 100 }, (_, i) => entry(i + 1));
 
@@ -44,9 +44,9 @@ describe('leaderboard modal', () => {
     expect(rows).toHaveLength(100);
     expect(rows[0]!.querySelector('.lb-pos')!.textContent).toBe('1');
     expect(rows[99]!.querySelector('.lb-pos')!.textContent).toBe('100');
-    expect(rows[0]!.querySelector('.rank-badge canvas')!.getAttribute('aria-label')).toBe('Prowler');
-    expect(rows[0]!.querySelector('.cat-portrait')).not.toBeNull();
-    expect(rows[0]!.querySelector('.lb-name')!.textContent).toBe('Cat1');
+    expect(rows[0]!.querySelector('.rank-badge canvas')!.getAttribute('aria-label')).toBe('Bloom');
+    expect(rows[0]!.querySelector('.portrait')).not.toBeNull();
+    expect(rows[0]!.querySelector('.lb-name')!.textContent).toBe('Veg1');
     expect(document.querySelectorAll('.lb-rating')).toHaveLength(0);
     expect(document.querySelector('.lb-row.me')).toBeNull();
   });
@@ -60,7 +60,7 @@ describe('leaderboard modal', () => {
     expect(mine.querySelector('.lb-pos')!.textContent).toBe('150');
     expect(mine.querySelector('.lb-name')!.textContent).toBe('Mochi');
     expect(mine.querySelector('.lb-rating')!.textContent).toMatch(/1061/);
-    expect(mine.querySelector('.rank-badge canvas')!.getAttribute('aria-label')).toBe('Alley Cat');
+    expect(mine.querySelector('.rank-badge canvas')!.getAttribute('aria-label')).toBe('Sprout');
     expect(document.querySelectorAll('.lb-rating')).toHaveLength(1);
   });
 
@@ -84,7 +84,7 @@ describe('leaderboard modal', () => {
 
   test('an empty ladder has a friendly note', async () => {
     await open({ top: [], me: null }, { account: null });
-    expect(document.querySelector('.leaderboard-modal')!.textContent).toMatch(/No ranked cats yet/);
+    expect(document.querySelector('.leaderboard-modal')!.textContent).toMatch(/No ranked players yet/);
   });
 
   test('a name opens that profile; names are text only', async () => {

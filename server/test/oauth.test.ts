@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AccountSummary } from '@paw/shared';
+import type { AccountSummary } from '@game/shared';
 import { createGameServer, type GameServerOptions } from '../src/app';
 import type { AccountRow } from '../src/db/store';
 import { sign } from '../src/auth/cookies';
@@ -14,7 +14,7 @@ import { optionsFromEnv } from '../src/index';
 import { closeAllClients, connectClient, cookieJar, devSignIn, startTestServer, TEST_LOOK, type TestServer } from './helpers';
 
 const SECRET = 'test-secret';
-const PUBLIC_URL = 'https://paw.example';
+const PUBLIC_URL = 'https://game.example';
 const REDIRECT_URI = `${PUBLIC_URL}/auth/google/callback`;
 const IDP = 'https://idp.test';
 const CLIENT_ID = 'client-123';
@@ -137,19 +137,19 @@ async function googleSignIn(idp: ReturnType<typeof fakeIdp>, jar: Jar, sub: stri
 const setCookie = (lines: string[], name: string) => lines.find((l) => l.startsWith(`${name}=`));
 const me = async (jar: Jar) => (await jar.fetch('/auth/me')).json() as Promise<{ account?: AccountSummary; pendingSignup?: unknown; providers: string[] }>;
 const stateOf = (jar: Jar) =>
-  JSON.parse(Buffer.from(jar.get('paw_oauth')!.split('.')[0]!, 'base64url').toString()) as {
+  JSON.parse(Buffer.from(jar.get('game_oauth')!.split('.')[0]!, 'base64url').toString()) as {
     state: string; verifier: string; provider: string; guest: string | null; exp: number;
   };
 
 /** Expects a callback to fail with `error`, set no session and clear the state cookie. */
 async function expectAuthError(jar: Jar, path: string, error: string) {
-  const sidBefore = jar.get('paw_sid');
+  const sidBefore = jar.get('game_sid');
   const res = await jar.fetch(path);
   expect(res.status).toBe(302);
   expect(res.headers.get('location')).toBe(`/?auth_error=${error}`);
-  expect(setCookie(jar.lastSetCookies, 'paw_oauth')).toMatch(/^paw_oauth=; Max-Age=0/);
-  expect(setCookie(jar.lastSetCookies, 'paw_sid')).toBeUndefined();
-  expect(jar.get('paw_sid')).toBe(sidBefore);
+  expect(setCookie(jar.lastSetCookies, 'game_oauth')).toMatch(/^game_oauth=; Max-Age=0/);
+  expect(setCookie(jar.lastSetCookies, 'game_sid')).toBeUndefined();
+  expect(jar.get('game_sid')).toBe(sidBefore);
 }
 
 describe('google oauth', () => {
@@ -175,7 +175,7 @@ describe('google oauth', () => {
       code_challenge_method: 'S256',
       prompt: 'select_account',
     });
-    expect(setCookie(jar.lastSetCookies, 'paw_oauth')).toMatch(/; Max-Age=600; Path=\/; HttpOnly; Secure; SameSite=Lax$/);
+    expect(setCookie(jar.lastSetCookies, 'game_oauth')).toMatch(/; Max-Age=600; Path=\/; HttpOnly; Secure; SameSite=Lax$/);
     // Start talks to nobody; only the callback does.
     expect(idp.fetch).not.toHaveBeenCalled();
   });
@@ -210,7 +210,7 @@ describe('google oauth', () => {
     expect(idp.userRequests).toHaveLength(1);
     expect(idp.userRequests[0]!.method).toBe('GET');
     expect(idp.userRequests[0]!.headers.get('authorization')).toMatch(/^Bearer [A-Za-z0-9_-]+$/);
-    expect(s.game.ctx.store.getSession(sha256hex(jar.get('paw_sid')!), Date.now())).toMatchObject({
+    expect(s.game.ctx.store.getSession(sha256hex(jar.get('game_sid')!), Date.now())).toMatchObject({
       accountId: null, pending: { provider: 'google', userId: 'sub-1' },
     });
   });
@@ -252,15 +252,15 @@ describe('google oauth', () => {
     // Wrong provider, forged with the secret the other way round: a google cookie for the dev callback.
     const forged = await begin();
     const st = stateOf(forged.jar);
-    forged.jar.set('paw_oauth', sign(Buffer.from(JSON.stringify({ ...st, provider: 'dev' })).toString('base64url'), SECRET));
+    forged.jar.set('game_oauth', sign(Buffer.from(JSON.stringify({ ...st, provider: 'dev' })).toString('base64url'), SECRET));
     await expectAuthError(forged.jar, forged.back, 'state');
 
     // Single use: a replay after a good callback fails too.
     const ok = await begin();
     expect((await ok.jar.fetch(ok.back)).headers.get('location')).toBe('/?signup=1');
-    const sid = ok.jar.get('paw_sid');
+    const sid = ok.jar.get('game_sid');
     await expectAuthError(ok.jar, ok.back, 'state');
-    expect(ok.jar.get('paw_sid')).toBe(sid);
+    expect(ok.jar.get('game_sid')).toBe(sid);
 
     // Only the good callback ever reached the IdP.
     expect(idp.tokenRequests).toHaveLength(1);
@@ -271,7 +271,7 @@ describe('google oauth', () => {
     const s = await start(idp, { devAuth: true });
     const jar = cookieJar(s.url);
     const back = idp.consent(await startGoogle(jar), 'sub-1');
-    const stolen = jar.get('paw_oauth')!;
+    const stolen = jar.get('game_oauth')!;
     expect((await jar.fetch(back)).headers.get('location')).toBe('/?signup=1');
     expect(idp.tokenRequests).toHaveLength(1);
 
@@ -283,7 +283,7 @@ describe('google oauth', () => {
       [jar, back.replace(/code=[^&]+/, 'code=fresh-code-1')],
       [attacker, back.replace(/code=[^&]+/, 'code=fresh-code-2')],
     ] as const) {
-      j.set('paw_oauth', stolen);
+      j.set('game_oauth', stolen);
       await expectAuthError(j, path, 'state');
     }
     expect(idp.tokenRequests).toHaveLength(1);
@@ -292,9 +292,9 @@ describe('google oauth', () => {
     // The dev callback is single-use the same way.
     const dev = cookieJar(s.url);
     const devBack = (await dev.startSignIn('/auth/dev/start', { user: 'alice' })).headers.get('location')!;
-    const devCookie = dev.get('paw_oauth')!;
+    const devCookie = dev.get('game_oauth')!;
     expect((await dev.fetch(devBack)).headers.get('location')).toBe('/?signup=1');
-    dev.set('paw_oauth', devCookie);
+    dev.set('game_oauth', devCookie);
     await expectAuthError(dev, devBack, 'state');
   });
 
@@ -336,17 +336,17 @@ describe('google oauth', () => {
     store.linkIdentity('google', 'sub-1', account.id);
     const bound = vi.fn();
     s.game.ctx.onAccountBound.push(bound);
-    const guest = await connectClient(s.url, 'Tabby');
+    const guest = await connectClient(s.url, 'Basil');
     const jar = cookieJar(s.url);
 
     // Even with a guest token, a linked identity just signs in.
     expect(await googleSignIn(idp, jar, 'sub-1', guest.welcome.token)).toBe('/');
-    expect(setCookie(jar.lastSetCookies, 'paw_sid')).toMatch(/; Max-Age=2592000; Path=\/; HttpOnly; Secure; SameSite=Lax$/);
+    expect(setCookie(jar.lastSetCookies, 'game_sid')).toMatch(/; Max-Age=2592000; Path=\/; HttpOnly; Secure; SameSite=Lax$/);
     const body = await me(jar);
     expect(body.account).toMatchObject({ id: account.id, nickname: 'Mochi', providers: ['google'] });
     expect(body.providers).toEqual(['google']);
     expect(bound).not.toHaveBeenCalled();
-    expect(store.isNicknameTaken('Tabby')).toBe(false);
+    expect(store.isNicknameTaken('Basil')).toBe(false);
   });
 
   it("callback while signed in as another account switches to the Google identity's account", async () => {
@@ -355,17 +355,17 @@ describe('google oauth', () => {
     const store = s.game.ctx.store;
     const a = store.createAccount({ nickname: 'Mochi', look: TEST_LOOK }, Date.now());
     store.linkIdentity('google', 'sub-a', a.id);
-    const b = store.createAccount({ nickname: 'Bobcat', look: TEST_LOOK }, Date.now());
+    const b = store.createAccount({ nickname: 'Radish', look: TEST_LOOK }, Date.now());
     store.linkIdentity('google', 'sub-b', b.id);
     const jar = cookieJar(s.url);
 
     expect(await googleSignIn(idp, jar, 'sub-a')).toBe('/');
-    const sidA = jar.get('paw_sid')!;
+    const sidA = jar.get('game_sid')!;
     expect((await me(jar)).account!.id).toBe(a.id);
 
     expect(await googleSignIn(idp, jar, 'sub-b')).toBe('/');
     expect((await me(jar)).account!.id).toBe(b.id);
-    expect(jar.get('paw_sid')).not.toBe(sidA);
+    expect(jar.get('game_sid')).not.toBe(sidA);
     expect(store.getSession(sha256hex(sidA), Date.now())).toBeNull();
     // No linking: each account keeps only its own identity.
     expect(store.identitiesOf(a.id)).toEqual(['google']);
@@ -373,7 +373,7 @@ describe('google oauth', () => {
     expect(store.findIdentity('google', 'sub-b')).toBe(b.id);
 
     // A new identity while signed in starts its own signup and also replaces the session.
-    const sidB = jar.get('paw_sid')!;
+    const sidB = jar.get('game_sid')!;
     expect(await googleSignIn(idp, jar, 'sub-new')).toBe('/?signup=1');
     expect(store.getSession(sha256hex(sidB), Date.now())).toBeNull();
     expect(await me(jar)).toEqual({ pendingSignup: { provider: 'google' }, providers: ['google'] });
@@ -420,14 +420,14 @@ describe('google oauth', () => {
 
     expect(PENDING_TTL_MS).toBe(3_600_000);
     expect(await googleSignIn(idp, jar, 'sub-1')).toBe('/?signup=1');
-    expect(setCookie(jar.lastSetCookies, 'paw_sid')).toMatch(/; Max-Age=3600; /);
-    const hash = sha256hex(jar.get('paw_sid')!);
+    expect(setCookie(jar.lastSetCookies, 'game_sid')).toMatch(/; Max-Age=3600; /);
+    const hash = sha256hex(jar.get('game_sid')!);
     expect(s.game.ctx.store.getSession(hash, clock + PENDING_TTL_MS - 1)).not.toBeNull();
 
     // /auth/me reports it but doesn't extend it.
     clock += 30 * 60_000;
     expect((await me(jar)).pendingSignup).toEqual({ provider: 'google' });
-    expect(setCookie(jar.lastSetCookies, 'paw_sid')).toBeUndefined();
+    expect(setCookie(jar.lastSetCookies, 'game_sid')).toBeUndefined();
     clock += 30 * 60_000;
     const res = await jar.fetch('/auth/me');
     expect(res.status).toBe(401);
@@ -590,7 +590,7 @@ describe('google oauth', () => {
     idp.user = () => json({ sub: 'x'.repeat(255) });
     const jar = cookieJar(s.url);
     expect(await googleSignIn(idp, jar, 'sub-1')).toBe('/?signup=1');
-    expect(s.game.ctx.store.getSession(sha256hex(jar.get('paw_sid')!), Date.now())?.pending?.userId).toBe('x'.repeat(255));
+    expect(s.game.ctx.store.getSession(sha256hex(jar.get('game_sid')!), Date.now())?.pending?.userId).toBe('x'.repeat(255));
   });
 
   it('a provider that hangs times out after 10 s → auth_error=provider', async () => {
@@ -626,7 +626,7 @@ describe('google oauth', () => {
     expect((await pending2).headers.get('location')).toBe('/?auth_error=provider');
     expect(timeout).toHaveBeenCalledTimes(3);
     expect(timeout.mock.calls.every(([ms]) => ms === 10_000)).toBe(true);
-    expect(jar2.get('paw_sid')).toBeUndefined();
+    expect(jar2.get('game_sid')).toBeUndefined();
   });
 
   it('an unexpected error after the provider answered never leaves the request hanging', async () => {
@@ -642,7 +642,7 @@ describe('google oauth', () => {
       const jar = cookieJar(s.url);
       const res = await jar.fetch(idp.consent(await startGoogle(jar), 'sub-1'));
       expect(res.status).toBe(500);
-      expect(jar.get('paw_sid')).toBeUndefined();
+      expect(jar.get('game_sid')).toBeUndefined();
       expect(error).toHaveBeenCalledWith('auth route failed', expect.any(Error));
       await new Promise((r) => setTimeout(r, 10));
       expect(unhandled).not.toHaveBeenCalled();
@@ -682,7 +682,7 @@ describe('google oauth', () => {
 describe('createGameServer auth options', () => {
   it('requires publicUrl for google and an http(s) origin as publicUrl', async () => {
     await expect(createGameServer({ port: 0, providers: [fakeGoogle] })).rejects.toThrow(/publicUrl/);
-    for (const publicUrl of ['ftp://paw.example', 'javascript:alert(1)', 'paw.example', 'https://paw.example/app', 'https://paw.example/?x=1']) {
+    for (const publicUrl of ['ftp://game.example', 'javascript:alert(1)', 'game.example', 'https://game.example/app', 'https://game.example/?x=1']) {
       await expect(createGameServer({ port: 0, publicUrl }), publicUrl).rejects.toThrow(/publicUrl/);
     }
     await expect(createGameServer({ port: 0, providers: [{ ...fakeGoogle, id: 'dev' }], publicUrl: PUBLIC_URL })).rejects.toThrow(/dev/);
@@ -704,7 +704,7 @@ describe('providersFromEnv', () => {
     expect(providersFromEnv({ GOOGLE_CLIENT_ID: 'id' })).toEqual([]);
     expect(providersFromEnv({ GOOGLE_CLIENT_SECRET: 'secret' })).toEqual([]);
     expect(providersFromEnv({ GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: 'secret' })).toEqual([]);
-    expect(providersFromEnv({ PAW_DEV_AUTH: '1' })).toEqual([]);
+    expect(providersFromEnv({ GAME_DEV_AUTH: '1' })).toEqual([]);
 
     const [google, ...rest] = providersFromEnv({ GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'secret' });
     expect(rest).toEqual([]);
@@ -724,7 +724,7 @@ describe('providersFromEnv', () => {
   });
 
   it('optionsFromEnv passes the configured providers through', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'paw-oauth-env-'));
+    const dir = mkdtempSync(join(tmpdir(), 'game-oauth-env-'));
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
     const opts = optionsFromEnv({ DATA_DIR: dir, PUBLIC_URL: PUBLIC_URL, GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'secret' });
     expect(opts.providers?.map((p) => p.id)).toEqual(['google']);
@@ -732,7 +732,7 @@ describe('providersFromEnv', () => {
   });
 
   it('optionsFromEnv warns when only half of the Google credentials are set', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'paw-oauth-env-'));
+    const dir = mkdtempSync(join(tmpdir(), 'game-oauth-env-'));
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     optionsFromEnv({ DATA_DIR: dir, GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'secret' });

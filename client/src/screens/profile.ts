@@ -7,9 +7,9 @@ import {
   type HistoryRow,
   type ProfileView,
   type VehicleId,
-} from '@paw/shared';
+} from '@game/shared';
 import { rankBadgeLabel } from '../art';
-import { catPortrait } from '../cat-portrait';
+import { characterPortrait } from '../portrait';
 import { h, openModal, replaceChildren } from '../dom';
 import { errorText, request } from '../net';
 import { rankBadgeEl } from '../rank-badge';
@@ -130,7 +130,7 @@ export function openProfile(ctx: AppContext, accountId: string, onClose?: () => 
   const s = scope();
   const body = h('div', { class: 'profile' }, h('p', { class: 'modal-loading', role: 'status' }, 'Loading…'));
   const closeBtn = h('button', { type: 'button', class: 'btn btn-plain', on: { click: () => close() } }, 'Close');
-  const close = openModal('Cat profile', [body, h('div', { class: 'form-actions modal-foot' }, closeBtn)], () => {
+  const close = openModal('Player profile', [body, h('div', { class: 'form-actions modal-foot' }, closeBtn)], () => {
     s.dispose();
     onClose?.();
   }, { panelClass: 'profile-modal' });
@@ -148,7 +148,7 @@ export function openProfile(ctx: AppContext, accountId: string, onClose?: () => 
     const name = h('h3', { class: 'profile-name' }, v.nickname);
     replaceChildren(body,
       h('header', { class: 'profile-head' },
-        h('span', { class: 'portrait-frame profile-portrait' }, catPortrait(v.look)),
+        h('span', { class: 'portrait-frame profile-portrait' }, characterPortrait(v.look.character)),
         h('div', { class: 'profile-id' },
           name,
           h('div', { class: 'profile-rank' },
@@ -199,7 +199,7 @@ export function openProfile(ctx: AppContext, accountId: string, onClose?: () => 
 
     return h('section', { class: 'profile-own' },
       rename,
-      h('p', { class: 'muted rename-hint' }, 'You can rename your cat once every 30 days.'),
+      h('p', { class: 'muted rename-hint' }, 'You can change your name once every 30 days.'),
       h('div', { class: 'profile-actions' },
         h('button', { type: 'button', class: 'btn btn-plain', on: { click: () => { close(); void ctx.signOut?.(); } } }, 'Sign out'),
         h('button', { type: 'button', class: 'btn btn-red', on: { click: () => confirmDelete() } }, 'Delete account…')));
@@ -244,7 +244,7 @@ export function openProfile(ctx: AppContext, accountId: string, onClose?: () => 
       },
     },
     h('p', { id: 'delete-note', class: 'delete-note' },
-      'This deletes your cat for good: its name, gold, rank and match history. It can’t be undone.'),
+      'This deletes your account for good: its name, gold, rank and match history. It can’t be undone.'),
     h('label', { class: 'field-label', for: 'delete-confirm' }, 'Type DELETE to confirm'),
     input,
     error,

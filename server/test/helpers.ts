@@ -1,5 +1,5 @@
 import { io, type Socket } from 'socket.io-client';
-import type { AckResult, ClientToServer, ServerToClient, WelcomeMessage, CatLook } from '@paw/shared';
+import type { AckResult, ClientToServer, ServerToClient, WelcomeMessage, Look } from '@game/shared';
 import { createGameServer, type GameServer, type GameServerOptions } from '../src/app';
 import type { Timing } from '../src/app';
 
@@ -20,7 +20,7 @@ export async function startTestServer(
   return { url: `http://localhost:${game.port}`, port: game.port, game, close: () => game.close() };
 }
 
-export const TEST_LOOK = { coat: 'orange', scarf: 'red' } as unknown as CatLook;
+export const TEST_LOOK: Look = { character: 'tomato' };
 
 export interface TestClient {
   socket: Socket<ServerToClient, ClientToServer>;

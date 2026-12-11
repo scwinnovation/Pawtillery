@@ -1,4 +1,4 @@
-import type { TeamId } from '@paw/shared';
+import type { TeamId } from '@game/shared';
 
 /**
  * Team colours live in styles.css (`--team-a`, `--team-b` on :root): the room screen and the

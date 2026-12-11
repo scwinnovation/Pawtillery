@@ -2,7 +2,7 @@
  * The battle camera. `x, y` is the world point at the centre of the screen and `zoom` the
  * screen px (CSS px) per world unit. All functions are pure and return a new camera.
  */
-import type { Vec2 } from '@paw/shared';
+import type { Vec2 } from '@game/shared';
 
 export interface Camera { x: number; y: number; zoom: number }
 

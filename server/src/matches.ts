@@ -1,4 +1,4 @@
-import type { MatchResult, MatchRewardsEntry, MatchRewardsMessage } from '@paw/shared';
+import type { MatchResult, MatchRewardsEntry, MatchRewardsMessage } from '@game/shared';
 import type { Ctx, GameSocket } from './app';
 import { MATCH_EVENTS, MatchRunner, roomChannel } from './match-runner';
 import type { Room } from './room';

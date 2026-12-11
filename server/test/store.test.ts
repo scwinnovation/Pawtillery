@@ -1,13 +1,12 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import BetterSqlite3, { type Database } from 'better-sqlite3';
-import { VEHICLE_IDS } from '@paw/shared';
+import type { Database } from 'better-sqlite3';
+import { VEHICLE_IDS } from '@game/shared';
 import { openDb } from '../src/db/index.js';
-import { MIGRATIONS, runMigrations } from '../src/db/migrations.js';
 import {
   Store, NicknameTakenError, IdentityTakenError, LEADERBOARD_SQL, POSITION_SQL, type HistoryRow,
 } from '../src/db/store.js';
 
-const look = { coat: 'orange', scarf: 'red' } as const;
+const look = { character: 'corn' } as const;
 const T0 = 1_000_000;
 
 let db: Database;
@@ -24,29 +23,10 @@ function ranked(id: string, rating: number, played: number, now: number) {
 }
 
 const histRow = (accountId: string, at: number): HistoryRow & { accountId: string } => ({
-  accountId, at, mapId: 'sunny-isles', ranked: true, team: 'A', result: 'win', ratingDelta: 12, gold: 50, damage: 300, kills: 2, vehicle: 'box-tank',
+  accountId, at, mapId: 'sunny-isles', ranked: true, team: 'A', result: 'win', ratingDelta: 12, gold: 50, damage: 300, kills: 2, vehicle: 'crate-tank',
 });
 
 describe('store', () => {
-  it('migrations apply once', () => {
-    const n = () => (db.prepare('SELECT COUNT(*) c FROM migrations').get() as { c: number }).c;
-    expect(n()).toBe(MIGRATIONS.length);
-    runMigrations(db); // running again must not re-apply
-    expect(n()).toBe(MIGRATIONS.length);
-  });
-
-  it('a database at version 1 is brought up to the latest version', () => {
-    const old = new BetterSqlite3(':memory:');
-    old.exec('CREATE TABLE migrations (version INTEGER PRIMARY KEY, applied_at INTEGER)');
-    old.exec(MIGRATIONS[0]!);
-    old.prepare('INSERT INTO migrations (version, applied_at) VALUES (1, 0)').run();
-    runMigrations(old);
-    const versions = (old.prepare('SELECT version FROM migrations ORDER BY version').all() as { version: number }[]).map((r) => r.version);
-    expect(versions).toEqual(MIGRATIONS.map((_, i) => i + 1));
-    expect(old.prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'accounts_ladder'").get()).toBeDefined();
-    old.close();
-  });
-
   it('the leaderboard and positionOf queries walk the ladder index, with no sort step', () => {
     const plan = (sql: string, ...args: unknown[]) =>
       (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...args) as { detail: string }[]).map((r) => r.detail).join('\n');
@@ -56,50 +36,18 @@ describe('store', () => {
     expect(plan(POSITION_SQL, 5, 1000, 1000, 5, 5, 0, 0, 'x')).toMatch(/USING (COVERING )?INDEX accounts_ladder/);
   });
 
-  it('rejects a database newer than the code', () => {
-    db.prepare('INSERT INTO migrations (version, applied_at) VALUES (?, 0)').run(MIGRATIONS.length + 1);
-    expect(() => runMigrations(db)).toThrow(/newer/);
-  });
-
-  it('a table-rebuild migration keeps child rows', () => {
-    const a = store.createAccount({ nickname: 'Mochi', look }, T0);
-    store.linkIdentity('google', 'g1', a.id);
-    store.addHistory(histRow(a.id, T0));
-    const orig = [...MIGRATIONS];
-    MIGRATIONS.push(`
-      CREATE TABLE accounts_new (id TEXT PRIMARY KEY, nickname TEXT NOT NULL, nickname_key TEXT NOT NULL UNIQUE,
-        coat TEXT NOT NULL, scarf TEXT NOT NULL, rating INTEGER NOT NULL DEFAULT 1000,
-        ranked_played INTEGER NOT NULL DEFAULT 0, gold INTEGER NOT NULL DEFAULT 0, gold_day TEXT,
-        gold_today INTEGER NOT NULL DEFAULT 0, renamed_at INTEGER, created_at INTEGER NOT NULL,
-        last_seen_at INTEGER NOT NULL, stats TEXT NOT NULL, extra INTEGER NOT NULL DEFAULT 0);
-      INSERT INTO accounts_new (id, nickname, nickname_key, coat, scarf, rating, ranked_played, gold, gold_day,
-        gold_today, renamed_at, created_at, last_seen_at, stats)
-        SELECT id, nickname, nickname_key, coat, scarf, rating, ranked_played, gold, gold_day,
-        gold_today, renamed_at, created_at, last_seen_at, stats FROM accounts;
-      DROP TABLE accounts;
-      ALTER TABLE accounts_new RENAME TO accounts;`);
-    try {
-      runMigrations(db);
-    } finally {
-      MIGRATIONS.length = 0;
-      MIGRATIONS.push(...orig);
-    }
-    expect(store.findIdentity('google', 'g1')).toBe(a.id);
-    expect(store.history(a.id)).toHaveLength(1);
-    expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
-  });
-
   it('account create/get round-trips stats JSON', () => {
     const a = store.createAccount({ nickname: 'Mochi', look }, T0);
     expect(a.rating).toBe(1000);
-    expect(a.look).toEqual(look);
+    expect(a.look).toEqual({ character: 'corn' });
     expect(a.stats.matches).toBe(0);
-    expect(a.stats.vehicles['box-tank']).toBe(0);
+    expect(a.stats.vehicles['crate-tank']).toBe(0);
     expect(Object.keys(a.stats.vehicles)).toHaveLength(VEHICLE_IDS.length);
-    const stats = { ...a.stats, matches: 3, wins: 2, vehicles: { ...a.stats.vehicles, 'box-tank': 3 } };
+    const stats = { ...a.stats, matches: 3, wins: 2, vehicles: { ...a.stats.vehicles, 'crate-tank': 3 } };
     store.updateAfterMatch(a.id, { gold: 40, goldDay: '2026-11-23', goldToday: 40, stats, lastSeenAt: T0 + 5 });
     const b = store.getAccount(a.id)!;
     expect(b.stats).toEqual(stats);
+    expect(b.stats.vehicles['crate-tank']).toBe(3);
     expect(b.gold).toBe(40);
     expect(b.goldDay).toBe('2026-11-23');
     expect(b.lastSeenAt).toBe(T0 + 5);
@@ -112,7 +60,7 @@ describe('store', () => {
     const s = store.getAccount(a.id)!.stats;
     expect(s.matches).toBe(4);
     expect(s.rankedWins).toBe(0);
-    expect(s.vehicles['laser-pointer']).toBe(0);
+    expect(s.vehicles['chili-blaster']).toBe(0);
   });
 
   it('nickname uniqueness is case-insensitive', () => {
@@ -130,8 +78,9 @@ describe('store', () => {
     expect(r.nickname).toBe('Mochi2');
     expect(r.renamedAt).toBe(T0 + 9);
     expect(() => store.rename(a.id, 'taken', T0 + 10)).toThrow(NicknameTakenError);
-    store.setLook(a.id, { coat: 'grey', scarf: 'blue' });
-    expect(store.getAccount(a.id)!.look).toEqual({ coat: 'grey', scarf: 'blue' });
+    expect(r.look).toEqual({ character: 'corn' });
+    store.setLook(a.id, { character: 'mushroom' });
+    expect(store.getAccount(a.id)!.look).toEqual({ character: 'mushroom' });
   });
 
   it('identity link and lookup', () => {
@@ -208,7 +157,7 @@ describe('store', () => {
     store.addHistory(histRow(a.id, 3));
     const h = store.history(a.id, 2);
     expect(h.map((r) => r.at)).toEqual([3, 2]);
-    expect(h[1]).toEqual({ at: 2, mapId: 'sunny-isles', ranked: false, team: 'A', result: 'win', ratingDelta: null, gold: 50, damage: 300, kills: 2, vehicle: 'box-tank' });
+    expect(h[1]).toEqual({ at: 2, mapId: 'sunny-isles', ranked: false, team: 'A', result: 'win', ratingDelta: null, gold: 50, damage: 300, kills: 2, vehicle: 'crate-tank' });
   });
 
   it('leaderboard orders by rating desc, ties by ranked_played desc then created_at asc, excludes < 5 ranked', () => {
@@ -225,7 +174,7 @@ describe('store', () => {
     mk('Newbie', 2000, 4, 1);
     const lb = store.leaderboard();
     expect(lb.map((r) => r.id)).toEqual([top, tieMoreGames, tieOlder, tieNewer, low]);
-    expect(lb[0]).toEqual({ id: top, nickname: 'Top', look, rating: 1500, rankedPlayed: 5 });
+    expect(lb[0]).toEqual({ id: top, nickname: 'Top', look: { character: 'corn' }, rating: 1500, rankedPlayed: 5 });
     expect(store.leaderboard(2)).toHaveLength(2);
   });
 

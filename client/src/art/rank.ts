@@ -1,11 +1,12 @@
 /**
- * Rank insignia: eight cat-themed badges that climb from a cardboard kitten tag to a gold-and-ruby
- * lion crest, plus the grey "?" luggage tag for unranked players. Each tier has its own silhouette
- * so they tell apart without colour. Badge units: a 100×100 box centred on the origin; the draw
- * call scales it to `size`. Below `DETAIL_MIN` CSS px the fine detail (glints, stitches, rivets,
- * secondary whiskers) is dropped and outlines get relatively heavier so the shape still reads.
+ * Rank insignia: eight garden badges that climb in size, richness and metal, from a seed on a
+ * kraft-paper tag to a gold cornucopia crest, plus the grey "?" luggage tag for unranked players.
+ * Each tier has its own silhouette so they tell apart without colour. Badge units: a 100×100 box
+ * centred on the origin; the draw call scales it to `size`. Below `DETAIL_MIN` CSS px the fine
+ * detail (glints, stitches, veins, rivets, awns, extra fruit) is dropped and outlines get relatively
+ * heavier so the shape still reads.
  */
-import { RANK_TIERS, RANKED_MIN_GAMES, type RankBadge, type RankTier } from '@paw/shared';
+import { RANK_TIERS, RANKED_MIN_GAMES, type RankBadge, type RankTier } from '@game/shared';
 import { OUTLINE } from './palette';
 import { path } from './draw';
 
@@ -36,37 +37,43 @@ function star(cx: number, cy: number, outer: number, inner: number, points: numb
   for (let i = 0; i < points * 2; i++) pts.push(polar(cx, cy, i % 2 ? inner : outer, -90 + turn + (i * 180) / points));
   return poly(pts);
 }
-/** A cat pawprint (pad + four toes) centred near (cx, cy), about 30·s units across. */
-function paw(cx: number, cy: number, s: number): string {
-  const X = (v: number): string => f(cx + v * s);
-  const Y = (v: number): string => f(cy + v * s);
-  const pad =
-    `M${X(0)} ${Y(0)}C${X(6)} ${Y(0)} ${X(12)} ${Y(6)} ${X(11.5)} ${Y(11)}` +
-    `C${X(11)} ${Y(15.5)} ${X(5)} ${Y(14.5)} ${X(0)} ${Y(13)}` +
-    `C${X(-5)} ${Y(14.5)} ${X(-11)} ${Y(15.5)} ${X(-11.5)} ${Y(11)}` +
-    `C${X(-12)} ${Y(6)} ${X(-6)} ${Y(0)} ${X(0)} ${Y(0)}Z`;
-  const toes = [[-13, -1, 4.2, 5.2], [-5, -8, 4.4, 5.6], [5, -8, 4.4, 5.6], [13, -1, 4.2, 5.2]]
-    .map(([x, y, rx, ry]) => ellipse(cx + x! * s, cy + y! * s, rx! * s, ry! * s))
-    .join('');
-  return pad + toes;
+/**
+ * A leaf from its base (bx, by) to its tip (tx, ty), bulging about `w` to each side. `round` 0 gives
+ * a pointed tip, 1 a blunt, rounded one (a petal).
+ */
+function leaf(bx: number, by: number, tx: number, ty: number, w: number, round = 0): string {
+  const dx = tx - bx;
+  const dy = ty - by;
+  const len = Math.hypot(dx, dy);
+  const nx = (-dy / len) * w;
+  const ny = (dx / len) * w;
+  const reach = 0.78 + 0.4 * round;
+  const spread = 0.8 + 0.35 * round;
+  const ctrl = (side: number): [string, string] => [
+    `${f(bx + dx * 0.25 + nx * side)} ${f(by + dy * 0.25 + ny * side)}`,
+    `${f(bx + dx * reach + nx * side * spread)} ${f(by + dy * reach + ny * side * spread)}`,
+  ];
+  const [a1, a2] = ctrl(1);
+  const [b1, b2] = ctrl(-1);
+  return `M${f(bx)} ${f(by)}C${a1} ${a2} ${f(tx)} ${f(ty)}C${b2} ${b1} ${f(bx)} ${f(by)}Z`;
 }
-/** The part of circle A outside circle B, where B sits above A: a crescent with its horns up. */
-function crescentUp(ay: number, ar: number, by: number, br: number): string {
-  // Intersection height of x² + (y-ay)² = ar² and x² + (y-by)² = br².
-  const y = (ar * ar - br * br - ay * ay + by * by) / (2 * (by - ay));
-  const x = Math.sqrt(ar * ar - (y - ay) ** 2);
-  return `M${f(-x)} ${f(y)}A${f(ar)} ${f(ar)} 0 1 0 ${f(x)} ${f(y)}A${f(br)} ${f(br)} 0 0 1 ${f(-x)} ${f(y)}Z`;
+/** A seed: a teardrop about `2w` wide and `2h` tall centred on (cx, cy), its point up. */
+function seedShape(cx: number, cy: number, w: number, h: number): string {
+  return (
+    `M${f(cx)} ${f(cy - h)}C${f(cx + w)} ${f(cy - h * 0.35)} ${f(cx + w * 1.05)} ${f(cy + h)} ${f(cx)} ${f(cy + h)}` +
+    `C${f(cx - w * 1.05)} ${f(cy + h)} ${f(cx - w)} ${f(cy - h * 0.35)} ${f(cx)} ${f(cy - h)}Z`
+  );
 }
-/** A ring of `n` rounded tufts between radius `inner` and `outer`. */
-function tufts(n: number, inner: number, outer: number, turn = 0): string {
+/** A ring of `n` rounded tufts between radius `inner` and `outer` around (cx, cy). */
+function tufts(n: number, inner: number, outer: number, turn = 0, cx = 0, cy = 0): string {
   let d = '';
   for (let i = 0; i < n; i++) {
     const a0 = turn + (i * 360) / n;
     const a1 = turn + ((i + 1) * 360) / n;
-    const [x0, y0] = polar(0, 0, inner, a0);
-    const [c1x, c1y] = polar(0, 0, outer * 1.04, a0 + (a1 - a0) * 0.2);
-    const [c2x, c2y] = polar(0, 0, outer * 1.04, a0 + (a1 - a0) * 0.8);
-    const [x1, y1] = polar(0, 0, inner, a1);
+    const [x0, y0] = polar(cx, cy, inner, a0);
+    const [c1x, c1y] = polar(cx, cy, outer * 1.04, a0 + (a1 - a0) * 0.2);
+    const [c2x, c2y] = polar(cx, cy, outer * 1.04, a0 + (a1 - a0) * 0.8);
+    const [x1, y1] = polar(cx, cy, inner, a1);
     d += `${i ? 'L' : 'M'}${f(x0)} ${f(y0)}C${f(c1x)} ${f(c1y)} ${f(c2x)} ${f(c2y)} ${f(x1)} ${f(y1)}`;
   }
   return `${d}Z`;
@@ -101,298 +108,355 @@ function inkedLine(ctx: Ctx, p: Path2D, color: string, width: number, lw: number
 const GLINT = 'rgba(255,255,255,.75)';
 const HOLE = '#3a2a20';
 
-// ---- 1. Kitten: a little round cardboard tag with a pink pawprint ----
+// ---- 1. Seed: a brown seed on a little kraft-paper garden tag ----
 
-const KITTEN_TONE: Tone = { base: '#f6c48c', shade: '#dc9c5c', light: '#ffe4c2' };
-const KITTEN_RING = path(circ(0, -30, 9.5) + circ(0, -30, 4.5));
-const KITTEN_TAG = path(circ(0, 6, 33));
-const KITTEN_STITCH = path(circ(0, 6, 27));
-const KITTEN_PAW = path(paw(0, 3, 1.3));
-const KITTEN_PAW_SMALL = path(paw(0, 1, 1.5));
-const KITTEN_BEANS = path(ellipse(-3, 9, 4, 2.2) + circ(-7.5, -8, 1.6) + circ(4.5, -8, 1.6));
-const KITTEN_GLINT = path(ellipse(-16, -12, 6, 3.5));
+const KRAFT: Tone = { base: '#efcb92', shade: '#cf9f5f', light: '#fff1d6' };
+const HUSK: Tone = { base: '#a0642f', shade: '#6e3f19', light: '#dba46a' };
+const SEED_STRING = path('M0 -20 C-6 -36 8 -46 18 -38');
+const SEED_TAG = path('M-11 -31 L11 -31 L24 -18 L24 31 Q24 37 18 37 L-18 37 Q-24 37 -24 31 L-24 -18Z');
+const SEED_STITCH = path('M-8.5 -25 L8.5 -25 L18 -15.5 L18 29 Q18 31 16 31 L-16 31 Q-18 31 -18 29 L-18 -15.5Z');
+const SEED_EYELET = path(circ(0, -20, 5.5) + circ(0, -20, 2.6));
+const SEED_EYELET_SMALL = path(circ(0, -20, 4.5));
+const SEED_KERNEL = path(seedShape(0, 12, 13, 17));
+const SEED_KERNEL_SMALL = path(seedShape(0, 11, 16, 20));
+const SEED_SEAM = path('M3 -1 Q8 12 3 25');
+const SEED_GLINT = path(ellipse(-5, 9, 3, 5.5));
 
-function kitten(ctx: Ctx, d: Detail): void {
-  ctx.translate(0, 2);
-  fillWith(ctx, KITTEN_RING(), '#c9a25e', 'evenodd');
-  stroke(ctx, KITTEN_RING(), OUTLINE, d.lw * 0.8);
-  const tag = KITTEN_TAG();
-  cel(ctx, tag, KITTEN_TONE);
+function seed(ctx: Ctx, d: Detail): void {
+  ctx.translate(0, 4);
+  ctx.rotate(0.1);
+  const tag = SEED_TAG();
+  cel(ctx, tag, KRAFT);
   if (d.fine) {
     ctx.setLineDash([4, 4]);
-    stroke(ctx, KITTEN_STITCH(), KITTEN_TONE.shade, 1.8);
+    stroke(ctx, SEED_STITCH(), KRAFT.shade, 1.8);
     ctx.setLineDash([]);
-    fillWith(ctx, KITTEN_PAW(), '#ff7ab0');
-    stroke(ctx, KITTEN_PAW(), OUTLINE, d.lw * 0.55);
-    fillWith(ctx, KITTEN_BEANS(), '#ffc2da');
-    fillWith(ctx, KITTEN_GLINT(), GLINT);
+    fillWith(ctx, SEED_EYELET(), '#c9a25e', 'evenodd');
+    stroke(ctx, SEED_EYELET(), OUTLINE, d.lw * 0.5);
   } else {
-    fillWith(ctx, KITTEN_PAW_SMALL(), '#e2477f');
+    fillWith(ctx, SEED_EYELET_SMALL(), HOLE);
   }
+  inkedLine(ctx, SEED_STRING(), '#b98a52', d.fine ? 3 : 5, d.lw * 0.9);
+  const kernel = d.fine ? SEED_KERNEL() : SEED_KERNEL_SMALL();
+  cel(ctx, kernel, HUSK, -2, -3);
+  if (d.fine) {
+    stroke(ctx, SEED_SEAM(), HUSK.shade, 2.2);
+    fillWith(ctx, SEED_GLINT(), GLINT);
+  }
+  stroke(ctx, kernel, OUTLINE, d.lw * 0.8);
   stroke(ctx, tag, OUTLINE, d.lw);
 }
 
-// ---- 2. Alley Cat: a dented, rusty tin tag on a bit of twine, with a stamped pawprint ----
+// ---- 2. Sprout: two fresh leaves on a short stem, out of a mound of soil ----
 
-const TIN: Tone = { base: '#b7c6d6', shade: '#8494a8', light: '#eef4fa' };
-const ALLEY_TWINE = path('M-19 -21 C-26 -36 -12 -46 -4 -38');
-const ALLEY_TIN = path(
-  'M-23 -31 L7 -32 L13 -24 L19 -27 Q30 -29 30 -19 L31 24 Q31 33 22 33 L-22 34 Q-31 34 -31 25 L-30 -22 Q-30 -31 -23 -31Z',
-);
-const ALLEY_RIM = path(
-  'M-19 -24 L4 -25 L11 -17 L22 -20 Q24 -20 24 -16 L24.5 21 Q24.5 26 20 26 L-19 26.5 Q-24 26.5 -24 22 L-23.5 -19 Q-23.5 -24 -19 -24Z',
-);
-const ALLEY_HOLE = path(circ(-19, -21, 4.5));
-const ALLEY_PAW = path(paw(2, -1, 1.1));
-const ALLEY_PAW_SMALL = path(paw(2, -3, 1.35));
-const ALLEY_RUST = path(ellipse(18, 23, 5, 3) + ellipse(-23, 9, 2.5, 4) + ellipse(24, -10, 2, 3));
-const ALLEY_CREASE = path('M12 -20 L7 -13 M18 -21 L20 -15');
+const LEAF: Tone = { base: '#7fd957', shade: '#4ea83a', light: '#c8f5a2' };
+const SOIL: Tone = { base: '#9c6638', shade: '#6a4022', light: '#c58c5a' };
+const SPROUT_SOIL = path('M-30 34 C-29 20 -16 13 0 13 C16 13 29 20 30 34Z');
+const SPROUT_STEM = path('M0 20 C-3 8 3 -2 0 -10');
+const SPROUT_LEAVES = path(leaf(0, -8, -37, -24, 18, 0.45) + leaf(0, -8, 37, -30, 18, 0.45));
+const SPROUT_VEINS = path('M-3 -10 Q-16 -18 -28 -21 M3 -10 Q16 -20 28 -26');
+const SPROUT_GLINT = path(leaf(-12, -18, -26, -24, 3));
+const SPROUT_PEBBLES = path(circ(-14, 26, 2.2) + circ(9, 21, 1.8) + circ(18, 29, 2));
 
-function alleyCat(ctx: Ctx, d: Detail): void {
+function sprout(ctx: Ctx, d: Detail): void {
   ctx.translate(0, 4);
-  ctx.rotate(-0.12);
-  inkedLine(ctx, ALLEY_TWINE(), '#c48543', d.fine ? 3.5 : 5, d.lw * 0.9);
-  const tin = ALLEY_TIN();
-  cel(ctx, tin, TIN);
+  inkedLine(ctx, SPROUT_STEM(), LEAF.shade, d.fine ? 6 : 9, d.lw);
+  const leaves = SPROUT_LEAVES();
+  cel(ctx, leaves, LEAF);
   if (d.fine) {
-    stroke(ctx, ALLEY_RIM(), TIN.shade, 2);
-    fillWith(ctx, ALLEY_RUST(), '#d9772e');
-    stroke(ctx, ALLEY_CREASE(), TIN.shade, 2);
-    // Stamped: a light lip below-right, the dent itself in shade.
-    ctx.save();
-    ctx.translate(1.2, 1.5);
-    fillWith(ctx, ALLEY_PAW(), TIN.light);
-    ctx.restore();
-    fillWith(ctx, ALLEY_PAW(), '#6f7f94');
-  } else {
-    fillWith(ctx, ALLEY_PAW_SMALL(), '#5d6b80');
+    stroke(ctx, SPROUT_VEINS(), LEAF.shade, 2.2);
+    fillWith(ctx, SPROUT_GLINT(), LEAF.light);
   }
-  fillWith(ctx, ALLEY_HOLE(), HOLE);
-  stroke(ctx, ALLEY_HOLE(), OUTLINE, d.lw * 0.5);
-  stroke(ctx, tin, OUTLINE, d.lw);
+  stroke(ctx, leaves, OUTLINE, d.lw);
+  const soil = SPROUT_SOIL();
+  cel(ctx, soil, SOIL);
+  if (d.fine) fillWith(ctx, SPROUT_PEBBLES(), SOIL.shade);
+  stroke(ctx, soil, OUTLINE, d.lw);
 }
 
-// ---- 3. House Cat: a bronze jingle bell on a red collar ----
+// ---- 3. Seedling: a leafy seedling in a terracotta pot with a copper rim ----
 
-const BRONZE: Tone = { base: '#e39a52', shade: '#b0662a', light: '#ffd39c' };
-const COLLAR: Tone = { base: '#ff4d5e', shade: '#c8283a', light: '#ff9aa5' };
-const HOUSE_COLLAR = path('M-47 -34 Q0 -13 47 -34 L47 -19 Q0 2 -47 -19Z');
-const HOUSE_STITCH = path('M-44 -27 Q0 -6 44 -27');
-const HOUSE_LOOP = path(circ(0, -11, 7) + circ(0, -11, 3));
-const HOUSE_BELL = path(circ(0, 15, 25));
-const HOUSE_RIDGE = path('M-24.5 9 Q0 19 24.5 9 L24.9 14 Q0 24 -24.9 14Z');
-const HOUSE_SLOT_HOLE = path(circ(0, 26, 4.5));
-const HOUSE_SLOT = path('M0 28 L0 38');
-const HOUSE_GLINT = path(ellipse(-11, 0, 6.5, 4));
+const TERRACOTTA: Tone = { base: '#e57846', shade: '#b44c26', light: '#ffb08a' };
+const COPPER: Tone = { base: '#f2a65a', shade: '#c0742e', light: '#ffd6a6' };
+const POT_BODY = path('M-23 14 L23 14 L18 44 Q17.5 47 14.5 47 L-14.5 47 Q-17.5 47 -18 44Z');
+const POT_RIM = path('M-29 6 Q-29 2 -25 2 L25 2 Q29 2 29 6 L29 13 Q29 17 25 17 L-25 17 Q-29 17 -29 13Z');
+const POT_GLINT = path('M-15 21 L-12 40');
+const POT_RIM_GLINT = path('M-23 7 L-8 7');
+const SEEDLING_STEM = path('M0 3 C-3 -8 3 -20 0 -30');
+const SEEDLING_LEAVES = path(
+  leaf(0, -12, -30, -20, 14, 0.4) + leaf(0, -12, 30, -24, 14, 0.4) +
+  leaf(0, -28, -15, -42, 9, 0.3) + leaf(0, -28, 14, -45, 9, 0.3),
+);
+const SEEDLING_LEAVES_SMALL = path(
+  leaf(0, -12, -31, -21, 16, 0.4) + leaf(0, -12, 31, -25, 16, 0.4) + leaf(0, -22, 2, -44, 11, 0.3),
+);
+const SEEDLING_VEINS = path('M-3 -13 L-21 -18 M3 -13 L21 -21');
 
-function houseCat(ctx: Ctx, d: Detail): void {
-  const collar = HOUSE_COLLAR();
-  cel(ctx, collar, COLLAR, -2, -3);
-  if (d.fine) {
-    ctx.setLineDash([4, 4]);
-    stroke(ctx, HOUSE_STITCH(), COLLAR.light, 1.8);
-    ctx.setLineDash([]);
-  }
-  stroke(ctx, collar, OUTLINE, d.lw);
-  fillWith(ctx, HOUSE_LOOP(), '#c9a25e', 'evenodd');
-  stroke(ctx, HOUSE_LOOP(), OUTLINE, d.lw * 0.7);
-  const bell = HOUSE_BELL();
-  cel(ctx, bell, BRONZE, -4, -5);
-  if (d.fine) {
-    fillWith(ctx, HOUSE_RIDGE(), BRONZE.shade);
-    stroke(ctx, HOUSE_RIDGE(), OUTLINE, d.lw * 0.5);
-    fillWith(ctx, HOUSE_GLINT(), GLINT);
-  }
-  stroke(ctx, HOUSE_SLOT(), HOLE, d.fine ? 4 : 7);
-  fillWith(ctx, HOUSE_SLOT_HOLE(), HOLE);
-  stroke(ctx, bell, OUTLINE, d.lw);
+function seedling(ctx: Ctx, d: Detail): void {
+  ctx.translate(0, -1);
+  inkedLine(ctx, SEEDLING_STEM(), LEAF.shade, d.fine ? 5 : 8, d.lw);
+  const leaves = d.fine ? SEEDLING_LEAVES() : SEEDLING_LEAVES_SMALL();
+  cel(ctx, leaves, LEAF);
+  if (d.fine) stroke(ctx, SEEDLING_VEINS(), LEAF.shade, 2);
+  stroke(ctx, leaves, OUTLINE, d.lw);
+  const body = POT_BODY();
+  cel(ctx, body, TERRACOTTA);
+  if (d.fine) stroke(ctx, POT_GLINT(), TERRACOTTA.light, 3);
+  stroke(ctx, body, OUTLINE, d.lw);
+  const rim = POT_RIM();
+  cel(ctx, rim, COPPER, -2, -2);
+  if (d.fine) stroke(ctx, POT_RIM_GLINT(), COPPER.light, 2.5);
+  stroke(ctx, rim, OUTLINE, d.lw);
 }
 
-// ---- 4. Tomcat: a silver shield with crossed whiskers over a pink nose ----
+// ---- 4. Sapling: a young tree on a riveted silver medallion ----
 
 const SILVER: Tone = { base: '#e2e8f0', shade: '#a7b2c2', light: '#ffffff' };
-const MEADOW: Tone = { base: '#4fbf3c', shade: '#2f8f2a', light: '#9be08a' };
-const TOM_SHIELD = path('M-36 -40 Q-18 -33 0 -42 Q18 -33 36 -40 L36 -6 C36 18 18 34 0 45 C-18 34 -36 18 -36 -6Z');
-const TOM_FIELD = path('M-27 -30 Q-13 -25 0 -32 Q13 -25 27 -30 L27 -6 C27 13 13 26 0 35 C-13 26 -27 13 -27 -6Z');
-const TOM_WHISKERS = path('M-20 -16 Q2 -6 19 21 M20 -16 Q-2 -6 -19 21');
-const TOM_NOSE = path('M-7 -1 L7 -1 L0 7Z');
-const TOM_NOSE_SMALL = path('M-10 -3 L10 -3 L0 9Z');
-const TOM_RIVETS = path(circ(-30, -32, 2.5) + circ(30, -32, 2.5) + circ(0, 39, 2.5));
-const TOM_GLINT = path('M-31 -30 L-31 -8 C-31 4 -28 12 -24 18');
+const CANOPY: Tone = { base: '#5ccf4a', shade: '#2f9a34', light: '#a9ec8e' };
+const SKY = '#bfe9ff';
+const GRASS = '#86d95e';
+const BARK = '#8a5530';
+const SAP_DISC = path(circ(0, 0, 44));
+const SAP_FIELD = path(circ(0, 0, 35));
+const SAP_HILL = path('M-40 44 L-40 24 Q0 10 40 24 L40 44Z');
+const SAP_TRUNK = path('M0 26 L0 -4 M0 9 L-9 -1 M0 3 L8 -7');
+const SAP_TRUNK_SMALL = path('M0 26 L0 -4');
+const SAP_CROWN = path(tufts(7, 15, 21, 0, 0, -12));
+const SAP_CROWN_SMALL = path(tufts(6, 17, 24, 0, 0, -11));
+const SAP_CROWN_GLINT = path(ellipse(-8, -21, 5, 3.5));
+const SAP_RIVETS = path(circ(0, -39.5, 2.4) + circ(39.5, 0, 2.4) + circ(0, 39.5, 2.4) + circ(-39.5, 0, 2.4));
+const SAP_GLINT = path('M-37 -15 A40 40 0 0 1 -15 -37');
 
-function tomcat(ctx: Ctx, d: Detail): void {
-  const shield = TOM_SHIELD();
-  cel(ctx, shield, SILVER);
-  if (d.fine) stroke(ctx, TOM_GLINT(), SILVER.light, 2.5);
-  const field = TOM_FIELD();
-  cel(ctx, field, MEADOW, 3, 4);
-  stroke(ctx, field, OUTLINE, d.lw * 0.6);
+function sapling(ctx: Ctx, d: Detail): void {
+  const disc = SAP_DISC();
+  cel(ctx, disc, SILVER);
   if (d.fine) {
-    inkedLine(ctx, TOM_WHISKERS(), '#ffffff', 5, d.lw * 0.9);
-    fillWith(ctx, TOM_NOSE(), '#ff6f8e');
-    stroke(ctx, TOM_NOSE(), OUTLINE, d.lw * 0.6);
-    fillWith(ctx, TOM_RIVETS(), SILVER.shade);
-    stroke(ctx, TOM_RIVETS(), OUTLINE, 1.2);
-  } else {
-    inkedLine(ctx, TOM_WHISKERS(), '#ffffff', 6, d.lw * 0.7);
-    fillWith(ctx, TOM_NOSE_SMALL(), '#ff6f8e');
-    stroke(ctx, TOM_NOSE_SMALL(), OUTLINE, d.lw * 0.5);
+    stroke(ctx, SAP_GLINT(), SILVER.light, 3);
+    fillWith(ctx, SAP_RIVETS(), SILVER.shade);
+    stroke(ctx, SAP_RIVETS(), OUTLINE, 1.2);
+  }
+  const field = SAP_FIELD();
+  fillWith(ctx, field, SKY);
+  ctx.save();
+  ctx.clip(field);
+  fillWith(ctx, SAP_HILL(), GRASS);
+  stroke(ctx, SAP_HILL(), OUTLINE, d.lw * 0.6);
+  ctx.restore();
+  stroke(ctx, field, OUTLINE, d.lw * 0.7);
+  inkedLine(ctx, d.fine ? SAP_TRUNK() : SAP_TRUNK_SMALL(), BARK, d.fine ? 5 : 8, d.lw * 0.9);
+  const crown = d.fine ? SAP_CROWN() : SAP_CROWN_SMALL();
+  cel(ctx, crown, CANOPY);
+  if (d.fine) fillWith(ctx, SAP_CROWN_GLINT(), CANOPY.light);
+  stroke(ctx, crown, OUTLINE, d.lw * 0.9);
+  stroke(ctx, disc, OUTLINE, d.lw);
+}
+
+// ---- 5. Bloom: a pink flower crest with a gold heart, on two leaves ----
+
+const PETAL: Tone = { base: '#ff86bd', shade: '#df4b92', light: '#ffd3e7' };
+const GOLD: Tone = { base: '#ffcf3a', shade: '#d99a12', light: '#fff2a8' };
+const petals = (n: number, w: number): string =>
+  Array.from({ length: n }, (_, i) => {
+    const a = -90 + (i * 360) / n;
+    return leaf(...polar(0, 0, 8, a), ...polar(0, 0, 46, a), w, 1);
+  }).join('');
+const BLOOM_LEAVES = path(leaf(0, 10, ...polar(0, 0, 50, 67.5), 13) + leaf(0, 10, ...polar(0, 0, 50, 112.5), 13));
+const BLOOM_PETALS = path(petals(8, 15));
+const BLOOM_PETALS_SMALL = path(petals(6, 20));
+const BLOOM_CREASES = path(
+  Array.from({ length: 8 }, (_, i) => {
+    const [x0, y0] = polar(0, 0, 20, -90 + i * 45);
+    const [x1, y1] = polar(0, 0, 32, -90 + i * 45);
+    return `M${f(x0)} ${f(y0)}L${f(x1)} ${f(y1)}`;
+  }).join(''),
+);
+const BLOOM_HEART = path(circ(0, 0, 14));
+const BLOOM_HEART_SMALL = path(circ(0, 0, 16));
+const BLOOM_SEEDS = path(
+  Array.from({ length: 6 }, (_, i) => circ(...polar(0, 1, 7, i * 60), 1.6)).join('') + circ(0, 1, 1.6),
+);
+const BLOOM_GLINT = path(ellipse(-5, -6, 4, 2.6));
+
+function bloom(ctx: Ctx, d: Detail): void {
+  const leaves = BLOOM_LEAVES();
+  cel(ctx, leaves, LEAF);
+  stroke(ctx, leaves, OUTLINE, d.lw);
+  const flower = d.fine ? BLOOM_PETALS() : BLOOM_PETALS_SMALL();
+  cel(ctx, flower, PETAL);
+  if (d.fine) stroke(ctx, BLOOM_CREASES(), PETAL.shade, 2.2);
+  stroke(ctx, flower, OUTLINE, d.lw);
+  const heart = d.fine ? BLOOM_HEART() : BLOOM_HEART_SMALL();
+  cel(ctx, heart, GOLD, -2, -3);
+  if (d.fine) {
+    fillWith(ctx, BLOOM_SEEDS(), GOLD.shade);
+    fillWith(ctx, BLOOM_GLINT(), GLINT);
+  }
+  stroke(ctx, heart, OUTLINE, d.lw * 0.8);
+}
+
+// ---- 6. Harvest: a gold-rimmed sapphire shield with a tied wheat sheaf ----
+
+const SAPPHIRE: Tone = { base: '#3f5fd6', shade: '#26399e', light: '#9fb2ff' };
+const WHEAT: Tone = { base: '#ffd862', shade: '#dba22c', light: '#fff2b8' };
+const TIE = '#e0483a';
+/** The sheaf ties at (0, 8); each ear is [angle, length]. */
+const SHEAF_TIE_Y = 8;
+const EARS: [number, number][] = [[-90, 50], [-66, 47], [-114, 47], [-42, 41], [-138, 41]];
+const EARS_SMALL: [number, number][] = [[-90, 48], [-50, 42], [-130, 42]];
+const ears = (list: [number, number][], w: number): string =>
+  list.map(([a, r]) => leaf(...polar(0, SHEAF_TIE_Y, 16, a), ...polar(0, SHEAF_TIE_Y, r, a), w)).join('');
+const stalks = (list: [number, number][], spread: number[]): string =>
+  list.map(([a]) => {
+    const [x, y] = polar(0, SHEAF_TIE_Y, 17, a);
+    return `M0 ${SHEAF_TIE_Y}L${f(x)} ${f(y)}`;
+  }).join('') + spread.map((x) => `M0 ${SHEAF_TIE_Y}L${f(x)} 33`).join('');
+const HARV_SHIELD = path('M-38 -30 Q-19 -24 0 -31 Q19 -24 38 -30 L38 -2 C38 21 20 37 0 47 C-20 37 -38 21 -38 -2Z');
+const HARV_FIELD = path('M-29 -21 Q-14 -16 0 -22 Q14 -16 29 -21 L29 -2 C29 15 15 28 0 36 C-15 28 -29 15 -29 -2Z');
+const HARV_GLINT = path('M-33 -24 L-33 -2 C-33 10 -29 18 -24 24');
+const HARV_STALKS = path(stalks(EARS, [-12, -6, 0, 6, 12]));
+const HARV_STALKS_SMALL = path(stalks(EARS_SMALL, [-9, 0, 9]));
+const HARV_EARS = path(ears(EARS, 8));
+const HARV_EARS_SMALL = path(ears(EARS_SMALL, 10));
+const HARV_GRAIN = path(
+  EARS.map(([a, r]) => {
+    const [x0, y0] = polar(0, SHEAF_TIE_Y, 21, a);
+    const [x1, y1] = polar(0, SHEAF_TIE_Y, r - 6, a);
+    return `M${f(x0)} ${f(y0)}L${f(x1)} ${f(y1)}`;
+  }).join(''),
+);
+const HARV_AWNS = path(
+  EARS.map(([a, r]) => [-14, 0, 14].map((t) => {
+    const [x0, y0] = polar(0, SHEAF_TIE_Y, r - 3, a);
+    const [x1, y1] = polar(x0, y0, 9, a + t);
+    return `M${f(x0)} ${f(y0)}L${f(x1)} ${f(y1)}`;
+  }).join('')).join(''),
+);
+const HARV_TIE = path('M-8 3 Q0 5 8 3 L8 12 Q0 14 -8 12Z');
+
+function harvest(ctx: Ctx, d: Detail): void {
+  ctx.translate(0, -1);
+  const shield = HARV_SHIELD();
+  cel(ctx, shield, GOLD);
+  if (d.fine) stroke(ctx, HARV_GLINT(), GOLD.light, 2.5);
+  const field = HARV_FIELD();
+  cel(ctx, field, SAPPHIRE, 3, 4);
+  stroke(ctx, field, OUTLINE, d.lw * 0.6);
+  if (d.fine) stroke(ctx, HARV_AWNS(), OUTLINE, 1.4);
+  inkedLine(ctx, d.fine ? HARV_STALKS() : HARV_STALKS_SMALL(), WHEAT.shade, d.fine ? 3 : 5, d.lw * 0.8);
+  const earPath = d.fine ? HARV_EARS() : HARV_EARS_SMALL();
+  cel(ctx, earPath, WHEAT, -1.5, -2);
+  if (d.fine) stroke(ctx, HARV_GRAIN(), WHEAT.shade, 1.6);
+  stroke(ctx, earPath, OUTLINE, d.lw * 0.8);
+  // At small sizes the red tie only muddies the sheaf.
+  if (d.fine) {
+    fillWith(ctx, HARV_TIE(), TIE);
+    stroke(ctx, HARV_TIE(), OUTLINE, d.lw * 0.6);
   }
   stroke(ctx, shield, OUTLINE, d.lw);
 }
 
-// ---- 5. Prowler: a pale crescent moon crowning an amethyst cat-eye crest, eyes glowing inside ----
+// ---- 7. Prize Pumpkin: a fat pumpkin wearing a blue first-prize rosette ----
 
-const AMETHYST: Tone = { base: '#a66bff', shade: '#7438d0', light: '#dcc0ff' };
-const MOON: Tone = { base: '#fff0a0', shade: '#e8c24e', light: '#ffffff' };
-const PROWL_ALMOND = path('M-47 18 C-28 -12 28 -12 47 18 C28 48 -28 48 -47 18Z');
-const PROWL_FIELD = path('M-36 18 C-21 -2 21 -2 36 18 C21 38 -21 38 -36 18Z');
-const PROWL_EYES = path('M-23 18 Q-13 6 -4 18 Q-13 30 -23 18Z M23 18 Q13 6 4 18 Q13 30 23 18Z');
-const PROWL_PUPILS = path('M-13.5 10 Q-10.5 18 -13.5 26 Q-16.5 18 -13.5 10Z M13.5 10 Q16.5 18 13.5 26 Q10.5 18 13.5 10Z');
-const PROWL_EYE_GLINT = path(circ(-16.5, 15, 1.8) + circ(10.5, 15, 1.8));
-const PROWL_MOON = path(crescentUp(-21, 25, -31, 23));
-const PROWL_MOON_SMALL = path(crescentUp(-19, 25, -31, 21));
-const PROWL_TWINKLE = path(star(37, -24, 6, 1.8, 4) + star(-38, -16, 4.5, 1.4, 4));
+const PUMPKIN: Tone = { base: '#ff9329', shade: '#d6600e', light: '#ffc785' };
+const RIBBON: Tone = { base: '#3f7dff', shade: '#2350c4', light: '#a8c4ff' };
+const STALK: Tone = { base: '#8aa83c', shade: '#5c7a22', light: '#c4dc7a' };
+const PUMP_BACK = path(ellipse(-18, 6, 24, 26) + ellipse(18, 6, 24, 26));
+const PUMP_FRONT = path(ellipse(0, 7, 20, 28.5));
+const PUMP_RIDGES = path('M-29 -14 Q-36 6 -29 27 M29 -14 Q36 6 29 27');
+const PUMP_STEM = path('M-4 -19 C-5 -28 -1 -35 8 -38 L11 -32 C5 -29 4 -25 5 -19Z');
+const PUMP_LEAF = path(leaf(-2, -21, -26, -31, 11));
+const PUMP_TENDRIL = path('M8 -27 C17 -33 25 -26 20 -22 C17 -19 13 -23 16 -25');
+const PUMP_GLINT = path(ellipse(-8, -8, 3, 6));
+const ROSETTE_TAILS = path(poly([[17, 26], [10, 48], [16, 44], [20, 49], [25, 28]]) + poly([[27, 28], [29, 49], [34, 44], [40, 47], [33, 25]]));
+const ROSETTE = path(tufts(12, 10, 14, 0, 24, 20));
+const ROSETTE_SMALL = path(circ(24, 20, 14));
+const ROSETTE_HEART = path(circ(24, 20, 6.5));
+const ROSETTE_GLINT = path(circ(22, 18, 2));
 
-function prowler(ctx: Ctx, d: Detail): void {
-  ctx.translate(0, 2);
-  const almond = PROWL_ALMOND();
-  cel(ctx, almond, AMETHYST);
-  fillWith(ctx, PROWL_FIELD(), '#2e1f5c');
-  stroke(ctx, PROWL_FIELD(), OUTLINE, d.lw * 0.5);
-  fillWith(ctx, PROWL_EYES(), '#d8ff5a');
-  fillWith(ctx, PROWL_PUPILS(), OUTLINE);
-  if (d.fine) fillWith(ctx, PROWL_EYE_GLINT(), '#ffffff');
-  stroke(ctx, almond, OUTLINE, d.lw);
-  const moon = d.fine ? PROWL_MOON() : PROWL_MOON_SMALL();
-  cel(ctx, moon, MOON, 2, -3);
-  stroke(ctx, moon, OUTLINE, d.lw);
+function prizePumpkin(ctx: Ctx, d: Detail): void {
+  ctx.translate(0, -5);
   if (d.fine) {
-    fillWith(ctx, PROWL_TWINKLE(), MOON.base);
-    stroke(ctx, PROWL_TWINKLE(), OUTLINE, d.lw * 0.5);
+    const leafPath = PUMP_LEAF();
+    cel(ctx, leafPath, LEAF);
+    stroke(ctx, leafPath, OUTLINE, d.lw * 0.7);
+    stroke(ctx, PUMP_TENDRIL(), STALK.shade, 2);
   }
+  const stem = PUMP_STEM();
+  cel(ctx, stem, STALK, -1, -1);
+  stroke(ctx, stem, OUTLINE, d.lw * 0.8);
+  const back = PUMP_BACK();
+  cel(ctx, back, PUMPKIN);
+  if (d.fine) stroke(ctx, PUMP_RIDGES(), PUMPKIN.shade, 2.5);
+  stroke(ctx, back, OUTLINE, d.lw);
+  const front = PUMP_FRONT();
+  cel(ctx, front, PUMPKIN, -2, -3);
+  if (d.fine) fillWith(ctx, PUMP_GLINT(), PUMPKIN.light);
+  stroke(ctx, front, OUTLINE, d.lw * 0.9);
+  const tails = ROSETTE_TAILS();
+  cel(ctx, tails, RIBBON, -1, -1);
+  stroke(ctx, tails, OUTLINE, d.lw * 0.7);
+  const rosette = d.fine ? ROSETTE() : ROSETTE_SMALL();
+  cel(ctx, rosette, RIBBON, -1.5, -2);
+  stroke(ctx, rosette, OUTLINE, d.lw * 0.8);
+  const heart = ROSETTE_HEART();
+  cel(ctx, heart, GOLD, -1, -1.5);
+  if (d.fine) fillWith(ctx, ROSETTE_GLINT(), GLINT);
+  stroke(ctx, heart, OUTLINE, d.lw * 0.6);
 }
 
-// ---- 6. Night Hunter: a sapphire star with cat ears and a gold star in its night-sky heart ----
-
-const SAPPHIRE: Tone = { base: '#4f6bff', shade: '#2c3fc4', light: '#a9b8ff' };
-function earStar(): string {
-  const at = (r: number, deg: number): [number, number] => polar(0, 3, r, deg);
-  return poly([
-    at(47, -122), [0, -17], at(47, -58), at(25, -32),
-    at(47, -8), at(23, 26), at(47, 58), at(23, 90),
-    at(47, 122), at(23, 154), at(47, 188), at(25, 212),
-  ]);
-}
-const NIGHT_STAR = path(earStar());
-const NIGHT_EARS_IN = path('M-20 -14 L-23 -33 L-8 -17Z M20 -14 L23 -33 L8 -17Z');
-const NIGHT_DISC = path(circ(0, 6, 16));
-const NIGHT_GOLD = path(star(0, 6.5, 11, 4.6, 5));
-const NIGHT_GOLD_SMALL = path(star(0, 7, 14, 6, 5));
-const NIGHT_GLINT = path('M-38 -3 L-24 0');
-
-function nightHunter(ctx: Ctx, d: Detail): void {
-  const body = NIGHT_STAR();
-  cel(ctx, body, SAPPHIRE);
-  fillWith(ctx, NIGHT_EARS_IN(), '#ffb3c6');
-  if (d.fine) {
-    stroke(ctx, NIGHT_GLINT(), SAPPHIRE.light, 2.5);
-    fillWith(ctx, NIGHT_DISC(), '#1d2452');
-    stroke(ctx, NIGHT_DISC(), OUTLINE, d.lw * 0.6);
-    cel(ctx, NIGHT_GOLD(), { base: '#ffcf3a', shade: '#d99a12', light: '#fff2a8' }, -1, -1.5);
-    stroke(ctx, NIGHT_GOLD(), OUTLINE, d.lw * 0.45);
-  } else {
-    fillWith(ctx, NIGHT_GOLD_SMALL(), '#ffcf3a');
-    stroke(ctx, NIGHT_GOLD_SMALL(), OUTLINE, d.lw * 0.45);
-  }
-  stroke(ctx, body, OUTLINE, d.lw);
-}
-
-// ---- 7. Big Cat: a crowned gold crest, tiger-striped, with two fangs bared below ----
-
-const GOLD: Tone = { base: '#ffcf3a', shade: '#d99a12', light: '#fff2a8' };
-const TIGER: Tone = { base: '#ff8a1f', shade: '#d9600f', light: '#ffc27a' };
-const BIG_CROWN = path('M-26 -22 L-31 -41 L-14 -31 L0 -45 L14 -31 L31 -41 L26 -22Z');
-const BIG_CROWN_BALLS = path(circ(-31, -41, 3.8) + circ(0, -45, 3.8) + circ(31, -41, 3.8));
-const BIG_CROWN_GEM = path(ellipse(0, -28, 4, 4.6));
-const BIG_FANGS = path('M-21 22 L-11 49 L-1 28Z M21 22 L11 49 L1 28Z');
-const BIG_CREST = path('M-41 -27 Q0 -35 41 -27 C43 6 31 29 0 40 C-31 29 -43 6 -41 -27Z');
-const BIG_FIELD = path('M-31 -18 Q0 -25 31 -18 C32 3 23 20 0 29 C-23 20 -32 3 -31 -18Z');
-const BIG_STRIPES = path('M-34 -10 L-15 -5 M-32 5 L-16 6 M-27 17 L-14 14 M34 -10 L15 -5 M32 5 L16 6 M27 17 L14 14 M-5 -22 L-3 -11 M5 -22 L3 -11');
-const BIG_STRIPES_SMALL = path('M-34 -8 L-13 -3 M-30 9 L-14 8 M34 -8 L13 -3 M30 9 L14 8');
-const BIG_GLINT = path('M-36 -22 C-36 -6 -32 8 -24 18');
-
-function bigCat(ctx: Ctx, d: Detail): void {
-  ctx.translate(0, 1);
-  const fangs = BIG_FANGS();
-  fillWith(ctx, fangs, '#ffffff');
-  stroke(ctx, fangs, OUTLINE, d.lw * 0.8);
-  const crown = BIG_CROWN();
-  cel(ctx, crown, GOLD, -2, -3);
-  stroke(ctx, crown, OUTLINE, d.lw * 0.9);
-  if (d.fine) {
-    fillWith(ctx, BIG_CROWN_BALLS(), GOLD.base);
-    stroke(ctx, BIG_CROWN_BALLS(), OUTLINE, d.lw * 0.6);
-  }
-  const crest = BIG_CREST();
-  cel(ctx, crest, GOLD);
-  if (d.fine) stroke(ctx, BIG_GLINT(), GOLD.light, 2.5);
-  const field = BIG_FIELD();
-  cel(ctx, field, TIGER, 3, 4);
-  ctx.save();
-  ctx.clip(field);
-  if (d.fine) stroke(ctx, BIG_STRIPES(), OUTLINE, 5);
-  else stroke(ctx, BIG_STRIPES_SMALL(), OUTLINE, 7);
-  ctx.restore();
-  stroke(ctx, field, OUTLINE, d.lw * 0.6);
-  stroke(ctx, crest, OUTLINE, d.lw);
-  if (d.fine) {
-    fillWith(ctx, BIG_CROWN_GEM(), '#38d39a');
-    stroke(ctx, BIG_CROWN_GEM(), OUTLINE, d.lw * 0.5);
-  }
-}
-
-// ---- 8. Lion Heart: a radiant mane of gold around a ruby heart ----
+// ---- 8. Golden Harvest: a gold cornucopia spilling fruit, on a radiant gold crest ----
 
 const RAYS: Tone = { base: '#fff2a8', shade: '#ffd75a', light: '#ffffff' };
-const MANE: Tone = { base: '#ff9a2a', shade: '#d9640f', light: '#ffc777' };
-const RUBY: Tone = { base: '#ff2d55', shade: '#b0102e', light: '#ff9bb0' };
-const LION_RAYS = path(star(0, 0, 48, 36, 12, 15));
-const LION_RAYS_SMALL = path(star(0, 0, 48, 38, 8, 22.5));
-const LION_MANE = path(tufts(14, 33, 42));
-const LION_MANE_SMALL = path(tufts(10, 34, 43));
-const LION_MANE_LINES = path(
-  Array.from({ length: 14 }, (_, i) => {
-    const [x0, y0] = polar(0, 0, 28, (i * 360) / 14 + 12.9);
-    const [x1, y1] = polar(0, 0, 35, (i * 360) / 14 + 12.9);
-    return `M${f(x0)} ${f(y0)}L${f(x1)} ${f(y1)}`;
-  }).join(''),
-);
-const LION_DISC = path(circ(0, 0, 26));
-const LION_HEART = path(
-  'M0 17 C-7 12 -19 4 -19 -5 C-19 -13 -13 -17 -7.5 -17 C-3.5 -17 -1 -14 0 -11 C1 -14 3.5 -17 7.5 -17 C13 -17 19 -13 19 -5 C19 4 7 12 0 17Z',
-);
-const LION_HEART_FACET = path('M-12 -9 C-12 -12 -9 -13 -7 -13');
-const LION_SPARKLE = path(star(9, -8, 6, 1.6, 4));
+const FOREST = '#1f6b45';
+const GH_RAYS = path(star(0, 0, 50, 39, 16, 11.25));
+const GH_RAYS_SMALL = path(star(0, 0, 50, 40, 10, 18));
+const GH_DISC = path(circ(0, 0, 37));
+const GH_FIELD = path(circ(0, 0, 29));
+/** The horn: its mouth open to the right, its body sweeping down-left and its thin tip curling up. */
+const GH_HORN = path('M7 -11 C-5 -9 -11 -3 -16 -9 C-19 -13 -19 -18 -15 -22 L-19 -24 C-26 -17 -25 -3 -16 6 C-9 12 0 14 7 14Z');
+const GH_MOUTH = path(ellipse(7, 1.5, 5, 12.5));
+const GH_BANDS = path('M-3 -9 Q-7 2 -3 13 M-11 -6 Q-15 1 -12 8');
+const GH_GRAPES = path(circ(11, -9, 4) + circ(17, -12, 4) + circ(14, -4, 4) + circ(20, -6, 4) + circ(23, -12, 3.6));
+const GH_FRUIT_LEAF = path(leaf(10, -11, 18, -24, 6));
+const GH_TOMATO = path(circ(16, 8, 9));
+const GH_TOMATO_SMALL = path(circ(15, 7, 10.5));
+const GH_TOMATO_GLINT = path(ellipse(13, 4.5, 2.8, 2));
+const GH_SPARKLES = path(star(36, -34, 6, 1.7, 4) + star(-38, 30, 5, 1.5, 4));
+const GH_DISC_GLINT = path('M-32 -12 A34 34 0 0 1 -12 -32');
+const TOMATO: Tone = { base: '#ff4a3a', shade: '#c8261c', light: '#ffa79e' };
 
-function lionHeart(ctx: Ctx, d: Detail): void {
-  const rays = d.fine ? LION_RAYS() : LION_RAYS_SMALL();
+function goldenHarvest(ctx: Ctx, d: Detail): void {
+  const rays = d.fine ? GH_RAYS() : GH_RAYS_SMALL();
   cel(ctx, rays, RAYS, -2, -3);
   stroke(ctx, rays, OUTLINE, d.lw * 0.8);
-  const mane = d.fine ? LION_MANE() : LION_MANE_SMALL();
-  cel(ctx, mane, MANE);
-  stroke(ctx, mane, OUTLINE, d.lw);
-  const disc = LION_DISC();
+  const disc = GH_DISC();
   cel(ctx, disc, GOLD);
-  if (d.fine) stroke(ctx, LION_MANE_LINES(), MANE.shade, 2.2);
-  stroke(ctx, disc, OUTLINE, d.lw * 0.8);
-  const heart = LION_HEART();
-  cel(ctx, heart, RUBY, -2.5, -3);
+  if (d.fine) stroke(ctx, GH_DISC_GLINT(), GOLD.light, 2.5);
+  stroke(ctx, disc, OUTLINE, d.lw);
+  const field = GH_FIELD();
+  fillWith(ctx, field, FOREST);
+  stroke(ctx, field, OUTLINE, d.lw * 0.6);
   if (d.fine) {
-    stroke(ctx, LION_HEART_FACET(), RUBY.light, 2.6);
-    fillWith(ctx, LION_SPARKLE(), '#ffffff');
+    const grapes = GH_GRAPES();
+    fillWith(ctx, grapes, '#9a4fd8');
+    stroke(ctx, grapes, OUTLINE, d.lw * 0.5);
+    fillWith(ctx, GH_FRUIT_LEAF(), LEAF.base);
+    stroke(ctx, GH_FRUIT_LEAF(), OUTLINE, d.lw * 0.5);
   }
-  stroke(ctx, heart, OUTLINE, d.lw * 0.9);
+  const horn = GH_HORN();
+  cel(ctx, horn, GOLD, -2, -3);
+  if (d.fine) stroke(ctx, GH_BANDS(), GOLD.shade, 2.2);
+  stroke(ctx, horn, OUTLINE, d.lw * 0.8);
+  fillWith(ctx, GH_MOUTH(), '#8a5a12');
+  stroke(ctx, GH_MOUTH(), OUTLINE, d.lw * 0.6);
+  const tomato = d.fine ? GH_TOMATO() : GH_TOMATO_SMALL();
+  cel(ctx, tomato, TOMATO, -1.5, -2);
+  if (d.fine) fillWith(ctx, GH_TOMATO_GLINT(), GLINT);
+  stroke(ctx, tomato, OUTLINE, d.lw * 0.7);
+  if (d.fine) {
+    fillWith(ctx, GH_SPARKLES(), '#ffffff');
+    stroke(ctx, GH_SPARKLES(), OUTLINE, d.lw * 0.4);
+  }
 }
 
 // ---- Unranked: a plain grey luggage tag with a "?" ----
@@ -428,14 +492,14 @@ function unranked(ctx: Ctx, d: Detail): void {
 }
 
 const TIER_ART: Record<RankTier, (ctx: Ctx, d: Detail) => void> = {
-  kitten,
-  'alley-cat': alleyCat,
-  'house-cat': houseCat,
-  tomcat,
-  prowler,
-  'night-hunter': nightHunter,
-  'big-cat': bigCat,
-  'lion-heart': lionHeart,
+  seed,
+  sprout,
+  seedling,
+  sapling,
+  bloom,
+  harvest,
+  'prize-pumpkin': prizePumpkin,
+  'golden-harvest': goldenHarvest,
 };
 
 /**

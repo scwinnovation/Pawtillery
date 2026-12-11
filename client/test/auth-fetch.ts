@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import type { AccountSummary } from '@paw/shared';
+import type { AccountSummary } from '@game/shared';
 
 /** What one `/auth/me` answers: a status and JSON body, or a network failure. */
 export type MeReply = { status: number; body: unknown } | 'network-error';
@@ -17,10 +17,10 @@ export const pending = (provider = 'google', providers: string[] = ['google']): 
 export const account = (over: Partial<AccountSummary> = {}): AccountSummary => ({
   id: 'acc-1',
   nickname: 'Mochi',
-  look: { coat: 'grey', scarf: 'blue' },
+  look: { character: 'avocado' },
   rating: 1000,
   rankedPlayed: 7,
-  rank: { tier: 'alley-cat', unranked: false },
+  rank: { tier: 'sprout', unranked: false },
   gold: 120,
   providers: ['google'],
   renameAvailableAt: null,

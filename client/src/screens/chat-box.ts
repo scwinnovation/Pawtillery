@@ -1,4 +1,4 @@
-import { CHAT_MAX_LENGTH, type ChatMessage } from '@paw/shared';
+import { CHAT_MAX_LENGTH, type ChatMessage } from '@game/shared';
 import { h } from '../dom';
 
 type Channel = ChatMessage['channel'];

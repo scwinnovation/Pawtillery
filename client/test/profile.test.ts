@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { AccountStats, HistoryRow, ProfileView } from '@paw/shared';
+import type { AccountStats, HistoryRow, ProfileView } from '@game/shared';
 import type { AppContext, Router } from '../src/router';
 import { openProfile } from '../src/screens/profile';
 import { account, flush } from './auth-fetch';
@@ -9,18 +9,18 @@ const stats = (over: Partial<AccountStats> = {}): AccountStats => ({
   matches: 8, wins: 5, losses: 2, draws: 1,
   rankedMatches: 6, rankedWins: 4, rankedLosses: 1, rankedDraws: 1,
   kills: 9, damage: 4321, shots: 77,
-  vehicles: { 'box-tank': 2, 'yarn-launcher': 5, 'fishbone-catapult': 1, 'laser-pointer': 0, 'hairball-mortar': 0, 'scratch-drill': 0 },
+  vehicles: { 'crate-tank': 2, 'pod-launcher': 5, 'salad-slinger': 1, 'chili-blaster': 0, 'popcorn-mortar': 0, 'root-drill': 0 },
   ...over,
 });
 
 const row = (over: Partial<HistoryRow> = {}): HistoryRow => ({
   at: Date.UTC(2026, 10, 20, 12), mapId: 'sunny-isles', ranked: true, team: 'A', result: 'win',
-  ratingDelta: null, gold: 68, damage: 640, kills: 1, vehicle: 'box-tank', ...over,
+  ratingDelta: null, gold: 68, damage: 640, kills: 1, vehicle: 'crate-tank', ...over,
 });
 
 const view = (over: Partial<ProfileView> = {}): ProfileView => ({
-  accountId: 'acc-2', nickname: 'Tofu', look: { coat: 'cream', scarf: 'green' },
-  rank: { tier: 'tomcat', unranked: false }, stats: stats(),
+  accountId: 'acc-2', nickname: 'Tofu', look: { character: 'mushroom' },
+  rank: { tier: 'sapling', unranked: false }, stats: stats(),
   history: [row(), row({ ranked: false, result: 'loss', gold: 25, damage: 120 })],
   position: 12, isSelf: false, ...over,
 });
@@ -62,8 +62,8 @@ describe('profile modal', () => {
     await flush();
     const m = modal();
     expect(m.querySelector('.profile-name')!.textContent).toBe('Tofu');
-    expect(m.querySelector('.rank-badge canvas')!.getAttribute('aria-label')).toBe('Tomcat');
-    expect(m.querySelector('.cat-portrait')).not.toBeNull();
+    expect(m.querySelector('.rank-badge canvas')!.getAttribute('aria-label')).toBe('Sapling');
+    expect(m.querySelector('.portrait')).not.toBeNull();
     expect(m.querySelector('.profile-rating')).toBeNull();
     expect(m.textContent).not.toMatch(/Rating/);
     // No own-profile actions.
@@ -100,7 +100,7 @@ describe('profile modal', () => {
     expect(stat('Kills')).toBe('9');
     expect(stat('Damage')).toBe('4,321');
     expect(stat('Shots')).toBe('77');
-    expect(stat('Favourite ride')).toBe('Yarn Launcher');
+    expect(stat('Favourite ride')).toBe('Pod Launcher');
   });
 
   test('matches per ride: display names, most played first, zeros left out', async () => {
@@ -111,16 +111,16 @@ describe('profile modal', () => {
     const rides = [...modal().querySelectorAll('.profile-ride')].map((li) => [
       li.querySelector('.ride-name')!.textContent, li.querySelector('.ride-count')!.textContent,
     ]);
-    expect(rides).toEqual([['Yarn Launcher', '5'], ['Box Tank', '2'], ['Fishbone Catapult', '1']]);
+    expect(rides).toEqual([['Pod Launcher', '5'], ['Crate Tank', '2'], ['Salad Slinger', '1']]);
     expect(modal().querySelector('.profile-rides')!.getAttribute('aria-label')).toBe('Matches per ride');
   });
 
-  test('a new cat: no win rate and no favourite yet, Unplaced, an empty history note', async () => {
+  test('a new player: no win rate and no favourite yet, Unplaced, an empty history note', async () => {
     const { sock, ctx } = setup();
     openProfile(ctx, 'acc-2');
     const zero = stats({
       matches: 0, wins: 0, losses: 0, draws: 0, kills: 0, damage: 0, shots: 0,
-      vehicles: { 'box-tank': 0, 'yarn-launcher': 0, 'fishbone-catapult': 0, 'laser-pointer': 0, 'hairball-mortar': 0, 'scratch-drill': 0 },
+      vehicles: { 'crate-tank': 0, 'pod-launcher': 0, 'salad-slinger': 0, 'chili-blaster': 0, 'popcorn-mortar': 0, 'root-drill': 0 },
     });
     sock.sent[0]!.ack(null, { ok: true, value: view({ stats: zero, history: [], position: null }) });
     await flush();

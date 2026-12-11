@@ -4,9 +4,9 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   PAIR_WINDOW_MS,
-  type AccountSummary, type CatLook, type MatchResult, type MatchRewardsMessage, type MatchTurnMessage,
+  type AccountSummary, type MatchResult, type MatchRewardsMessage, type MatchTurnMessage,
   type ProfileView, type RoomState, type TeamId, type VehicleId, type WelcomeMessage,
-} from '@paw/shared';
+} from '@game/shared';
 import type { GameServerOptions, Timing } from '../src/app';
 import { openDb } from '../src/db/index';
 import { Store, type AccountRow } from '../src/db/store';
@@ -127,13 +127,13 @@ async function finishWith(
   const result: MatchResult = {
     winner,
     turns,
-    players: snap.cats.map((c) => ({
+    players: snap.units.map((c) => ({
       playerId: c.playerId, nickname: c.nickname, team: c.team,
       damageDealt: 0, kills: 0, shotsFired: 0, ...lines[c.playerId],
     })),
   };
   vi.spyOn(runner.match, 'fire').mockReturnValueOnce({ ok: true, value: { events: [], durationMs: 0, next: null, result } });
-  const shooter = ps.find((p) => p.id === snap.turn!.catId)!;
+  const shooter = ps.find((p) => p.id === snap.turn!.unitId)!;
   expect(await shooter.c.emit('match.fire', { power: 50 })).toEqual({ ok: true });
   return result;
 }
@@ -142,30 +142,43 @@ const waitTurn = (p: P, n: number) => waitEvent<MatchTurnMessage>(p.rec, 'match.
 const waitRewards = (p: P) => waitEvent<MatchRewardsMessage>(p.rec, 'match.rewards');
 const waitWaiting = (p: P, since = 0) => waitEvent<RoomState>(p.rec, 'room.state', (st) => st?.status === 'waiting', since);
 
-const UNRANKED_ALLEY = { tier: 'alley-cat', unranked: true } as const;
+const UNRANKED_SPROUT = { tier: 'sprout', unranked: true } as const;
+
+/** Every field whose key mentions "rating", anywhere in `value`, as [dotted path, value] pairs. */
+function ratingFields(value: unknown, at = ''): [string, unknown][] {
+  if (value === null || typeof value !== 'object') return [];
+  return Object.entries(value).flatMap(([k, v]) => {
+    const path = at ? `${at}.${k}` : k;
+    return [...(/rating/i.test(k) ? [[path, v] as [string, unknown]] : []), ...ratingFields(v, path)];
+  });
+}
 
 describe('rewards through the server', () => {
   it('ranked win: winner +Δ, loser −Δ, both get history and gold', async () => {
     const s = await start();
     const store = s.game.ctx.store;
     const a = await signedIn(s, 'Mochi');
-    const b = await signedIn(s, 'Bobcat');
-    const { runner } = await startMatch(s, [a, b], { ranked: true, vehicles: ['box-tank', 'yarn-launcher'] });
+    const b = await signedIn(s, 'Radish');
+    const { runner } = await startMatch(s, [a, b], { ranked: true, vehicles: ['crate-tank', 'pod-launcher'] });
     await finishWith(runner, [a, b], 'A', 6, {
       [a.id]: { damageDealt: 450, kills: 1, shotsFired: 4 },
       [b.id]: { damageDealt: 120, kills: 0, shotsFired: 3 },
     });
 
     const perPlayer = [
-      { playerId: a.id, gold: 20 + 30 + 4 + 5, rankBefore: UNRANKED_ALLEY, rankAfter: UNRANKED_ALLEY },
-      { playerId: b.id, gold: 20 + 1, rankBefore: UNRANKED_ALLEY, rankAfter: UNRANKED_ALLEY },
+      { playerId: a.id, gold: 20 + 30 + 4 + 5, rankBefore: UNRANKED_SPROUT, rankAfter: UNRANKED_SPROUT },
+      { playerId: b.id, gold: 20 + 1, rankBefore: UNRANKED_SPROUT, rankAfter: UNRANKED_SPROUT },
     ];
     const ra = await waitRewards(a);
     const rb = await waitRewards(b);
     // Each socket sees everyone's gold and tiers, and only its own exact rating.
     expect(ra.payload).toEqual({ perPlayer, mine: { ratingBefore: 1000, ratingAfter: 1020 } });
     expect(rb.payload).toEqual({ perPlayer, mine: { ratingBefore: 1000, ratingAfter: 980 } });
-    expect(JSON.stringify(ra.payload)).not.toContain('980');
+    // Privacy: no rating field anywhere in A's payload carries B's exact rating, and the shared
+    // perPlayer rows carry no rating fields at all. (Checked by field, not by text: the payload's
+    // random player ids can contain "980".)
+    expect(ratingFields(ra.payload).map(([, v]) => v)).not.toContain(980);
+    expect(ratingFields(ra.payload).filter(([k]) => k.startsWith('perPlayer'))).toEqual([]);
 
     // match.end first, then the rewards, then the refreshed account.
     for (const [p, r, rating] of [[a, ra, 1020], [b, rb, 980]] as const) {
@@ -181,31 +194,31 @@ describe('rewards through the server', () => {
     expect(accB).toMatchObject({ rating: 980, rankedPlayed: 1, gold: 21 });
     expect(accA.stats).toMatchObject({
       matches: 1, wins: 1, losses: 0, draws: 0, rankedMatches: 1, rankedWins: 1, rankedLosses: 0, rankedDraws: 0,
-      kills: 1, damage: 450, shots: 4, vehicles: { 'box-tank': 1, 'yarn-launcher': 0 },
+      kills: 1, damage: 450, shots: 4, vehicles: { 'crate-tank': 1, 'pod-launcher': 0 },
     });
     expect(accB.stats).toMatchObject({
       matches: 1, wins: 0, losses: 1, rankedMatches: 1, rankedWins: 0, rankedLosses: 1,
-      kills: 0, damage: 120, shots: 3, vehicles: { 'box-tank': 0, 'yarn-launcher': 1 },
+      kills: 0, damage: 120, shots: 3, vehicles: { 'crate-tank': 0, 'pod-launcher': 1 },
     });
     expect(store.history(a.account!.id)).toEqual([{
       at: expect.any(Number), mapId: 'sunny-isles', ranked: true, team: 'A', result: 'win',
-      ratingDelta: 20, gold: 59, damage: 450, kills: 1, vehicle: 'box-tank',
+      ratingDelta: 20, gold: 59, damage: 450, kills: 1, vehicle: 'crate-tank',
     }]);
     expect(store.history(b.account!.id)).toEqual([{
       at: expect.any(Number), mapId: 'sunny-isles', ranked: true, team: 'B', result: 'loss',
-      ratingDelta: -20, gold: 21, damage: 120, kills: 0, vehicle: 'yarn-launcher',
+      ratingDelta: -20, gold: 21, damage: 120, kills: 0, vehicle: 'pod-launcher',
     }]);
     expect(store.pairCountedSince(a.account!.id, b.account!.id, Date.now() - 1000)).toBe(true);
     // Room badges follow (syncAccount): still unranked after one game.
     const room = s.game.ctx.lobby!.roomOf(a.id)!;
-    expect(room.member(a.id)!.rank).toEqual(UNRANKED_ALLEY);
+    expect(room.member(a.id)!.rank).toEqual(UNRANKED_SPROUT);
   });
 
   it('casual match: stats and gold only', async () => {
     const s = await start();
     const store = s.game.ctx.store;
     const a = await signedIn(s, 'Mochi');
-    const g = await guest(s, 'Tabby');
+    const g = await guest(s, 'Basil');
     const { runner } = await startMatch(s, [a, g]);
     await finishWith(runner, [a, g], 'B', 4, { [a.id]: { damageDealt: 230, kills: 0, shotsFired: 2 } });
 
@@ -217,14 +230,14 @@ describe('rewards through the server', () => {
     const acc = store.getAccount(a.account!.id)!;
     expect(acc).toMatchObject({ rating: 1000, rankedPlayed: 0, gold: 22 });
     expect(acc.stats).toMatchObject({
-      matches: 1, wins: 0, losses: 1, rankedMatches: 0, rankedLosses: 0, damage: 230, shots: 2, vehicles: { 'box-tank': 1 },
+      matches: 1, wins: 0, losses: 1, rankedMatches: 0, rankedLosses: 0, damage: 230, shots: 2, vehicles: { 'crate-tank': 1 },
     });
     expect(store.history(a.account!.id)).toEqual([expect.objectContaining({ ranked: false, result: 'loss', ratingDelta: null, gold: 22 })]);
   });
 
   it('a match of guests only writes and sends nothing', async () => {
     const s = await start();
-    const g = await guest(s, 'Tabby');
+    const g = await guest(s, 'Basil');
     const h = await guest(s, 'Henry');
     const { runner } = await startMatch(s, [g, h]);
     await finishWith(runner, [g, h], 'A', 5);
@@ -237,7 +250,7 @@ describe('rewards through the server', () => {
     const s = await start({ timing: FAST });
     const store = s.game.ctx.store;
     const a = await signedIn(s, 'Mochi');
-    const b = await signedIn(s, 'Bobcat');
+    const b = await signedIn(s, 'Radish');
     await startMatch(s, [a, b], { ranked: true });
     await waitTurn(a, 3);
     expect(await b.c.emit('room.leave', {})).toEqual({ ok: true });
@@ -247,8 +260,8 @@ describe('rewards through the server', () => {
     expect(end.payload.turns).toBeGreaterThanOrEqual(3);
     expect((await waitRewards(a)).payload).toEqual({
       perPlayer: [
-        { playerId: a.id, gold: 50, rankBefore: UNRANKED_ALLEY, rankAfter: UNRANKED_ALLEY },
-        { playerId: b.id, gold: 0, rankBefore: UNRANKED_ALLEY, rankAfter: UNRANKED_ALLEY },
+        { playerId: a.id, gold: 50, rankBefore: UNRANKED_SPROUT, rankAfter: UNRANKED_SPROUT },
+        { playerId: b.id, gold: 0, rankBefore: UNRANKED_SPROUT, rankAfter: UNRANKED_SPROUT },
       ],
       mine: { ratingBefore: 1000, ratingAfter: 1020 },
     });
@@ -266,16 +279,16 @@ describe('rewards through the server', () => {
     const s = await start({ timing: FAST });
     const store = s.game.ctx.store;
     const [a, b, c, d] = [
-      await signedIn(s, 'Mochi'), await signedIn(s, 'Bobcat'), await signedIn(s, 'Carol'), await signedIn(s, 'Dave'),
+      await signedIn(s, 'Mochi'), await signedIn(s, 'Radish'), await signedIn(s, 'Carol'), await signedIn(s, 'Dave'),
     ];
     await startMatch(s, [a, b, c, d], { ranked: true, teamSize: 2 });
     await waitTurn(a, 3);
-    // Bobcat (B) deletes the account: a forfeit, and the match goes on.
+    // Radish (B) deletes the account: a forfeit, and the match goes on.
     expect(await b.c.emit('account.delete', { confirm: 'DELETE' })).toEqual({ ok: true });
     expect(store.getAccount(b.account!.id)).toBeNull();
     await sleep(30);
     expect(all(a.rec, 'match.end')).toEqual([]);
-    // The last of team B leaves: team A wins. Bobcat's account is gone and is skipped.
+    // The last of team B leaves: team A wins. Radish's account is gone and is skipped.
     expect(await d.c.emit('room.leave', {})).toEqual({ ok: true });
 
     const rewards = (await waitRewards(a)).payload;
@@ -291,7 +304,7 @@ describe('rewards through the server', () => {
     const s = await start({ timing: FAST });
     const store = s.game.ctx.store;
     const a = await signedIn(s, 'Mochi');
-    const b = await signedIn(s, 'Bobcat');
+    const b = await signedIn(s, 'Radish');
     await startMatch(s, [a, b], { ranked: true });
     await waitTurn(a, 3);
     expect(await b.c.emit('account.delete', { confirm: 'DELETE' })).toEqual({ ok: true });
@@ -304,7 +317,7 @@ describe('rewards through the server', () => {
     const s = await start();
     const store = s.game.ctx.store;
     const a = await signedIn(s, 'Mochi');
-    const b = await signedIn(s, 'Bobcat');
+    const b = await signedIn(s, 'Radish');
     await startMatch(s, [a, b], { ranked: true });
     expect(await b.c.emit('room.leave', {})).toEqual({ ok: true });
 
@@ -320,7 +333,7 @@ describe('rewards through the server', () => {
     const s = await start();
     const store = s.game.ctx.store;
     const a = await signedIn(s, 'Mochi');
-    const b = await signedIn(s, 'Bobcat');
+    const b = await signedIn(s, 'Radish');
     const { runner } = await startMatch(s, [a, b], { ranked: true });
     runner.dispose();
     // Even a result reached after dispose (here: a forfeit) is never rewarded.
@@ -337,7 +350,7 @@ describe('rewards through the server', () => {
     const s = await start();
     const store = s.game.ctx.store;
     const a = await signedIn(s, 'Mochi');
-    const b = await signedIn(s, 'Bobcat');
+    const b = await signedIn(s, 'Radish');
     const { id, runner } = await startMatch(s, [a, b], { ranked: true });
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     // The first player's writes go through; the second history row fails.
@@ -363,14 +376,14 @@ describe('rewards through the server', () => {
   });
 
   it('persists across a restart', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'paw-rewards-'));
+    const dir = mkdtempSync(join(tmpdir(), 'game-rewards-'));
     tempDirs.push(dir);
-    const dataFile = join(dir, 'paw.db');
+    const dataFile = join(dir, 'game.db');
     let offset = 0;
     const now = () => Date.now() + offset;
     const s = await start({ extra: { dataFile, now } });
     const a = await signedIn(s, 'Mochi');
-    const b = await signedIn(s, 'Bobcat');
+    const b = await signedIn(s, 'Radish');
     const { id, runner } = await startMatch(s, [a, b], { ranked: true });
     await finishWith(runner, [a, b], 'A', 5);
     await waitRewards(a);
@@ -392,11 +405,11 @@ describe('rewards through the server', () => {
     const s2 = await start({ extra: { dataFile } });
     // The same browser, now talking to the new server.
     const jar = cookieJar(s2.url);
-    jar.set('paw_sid', a.jar!.get('paw_sid')!);
+    jar.set('game_sid', a.jar!.get('game_sid')!);
     const me = await jar.fetch('/auth/me');
     expect(me.status).toBe(200);
     expect(((await me.json()) as { account: AccountSummary }).account).toMatchObject({
-      id: a.account!.id, rating: 1038, rankedPlayed: 2, gold: 100, rank: UNRANKED_ALLEY,
+      id: a.account!.id, rating: 1038, rankedPlayed: 2, gold: 100, rank: UNRANKED_SPROUT,
     });
 
     const sock = await connectRaw(s2.url, { cookie: jar.header(), origin: s2.url });
@@ -413,7 +426,7 @@ describe('rewards through the server', () => {
 // --- RewardsService maths ---------------------------------------------------------------------------
 
 const T0 = 1_700_000_000_000;
-const LOOK = TEST_LOOK as CatLook;
+const LOOK = TEST_LOOK;
 
 function memStore(): Store {
   return new Store(openDb(':memory:'));
@@ -439,7 +452,7 @@ function input(seats: Seat[], o: { winner: TeamId | 'draw'; turns?: number; rank
     ranked: o.ranked ?? true,
     mapId: 'garden-fence',
     players: seats.map((p) => ({
-      playerId: p.playerId, team: p.team, vehicle: p.vehicle ?? 'box-tank', ...(p.accountId ? { accountId: p.accountId } : {}),
+      playerId: p.playerId, team: p.team, vehicle: p.vehicle ?? 'crate-tank', ...(p.accountId ? { accountId: p.accountId } : {}),
     })),
     forfeited: new Set(o.forfeited ?? []),
   };
@@ -456,26 +469,26 @@ describe('RewardsService', () => {
       { playerId: 'a1', accountId: ids.a1, team: 'A', line: { damageDealt: 350, kills: 1, shotsFired: 5 } },
       { playerId: 'b1', accountId: ids.b1, team: 'B', line: { damageDealt: 99 } },
       { playerId: 'a2', accountId: ids.a2, team: 'A', line: { damageDealt: 800, kills: 2 } },
-      { playerId: 'b2', accountId: ids.b2, team: 'B', vehicle: 'laser-pointer', line: { damageDealt: 1000, kills: 2 } },
+      { playerId: 'b2', accountId: ids.b2, team: 'B', vehicle: 'chili-blaster', line: { damageDealt: 1000, kills: 2 } },
     ], { winner: 'A', forfeited: ['a2'] }));
 
     // Team A 1100 vs team B 1000: A expects 0.6401.
     expect(out.perPlayer).toEqual([
       { playerId: 'a1', accountId: ids.a1, gold: 58, ratingBefore: 1200, ratingAfter: 1209,
-        rankBefore: { tier: 'tomcat', unranked: false }, rankAfter: { tier: 'tomcat', unranked: false } },
+        rankBefore: { tier: 'sapling', unranked: false }, rankAfter: { tier: 'sapling', unranked: false } },
       { playerId: 'b1', accountId: ids.b1, gold: 20, ratingBefore: 1100, ratingAfter: 1086,
-        rankBefore: { tier: 'house-cat', unranked: true }, rankAfter: { tier: 'house-cat', unranked: true } },
+        rankBefore: { tier: 'seedling', unranked: true }, rankAfter: { tier: 'seedling', unranked: true } },
       { playerId: 'a2', accountId: ids.a2, gold: 0, ratingBefore: 1000, ratingAfter: 974,
-        rankBefore: { tier: 'alley-cat', unranked: true }, rankAfter: { tier: 'alley-cat', unranked: true } },
+        rankBefore: { tier: 'sprout', unranked: true }, rankAfter: { tier: 'sprout', unranked: true } },
       { playerId: 'b2', accountId: ids.b2, gold: 40, ratingBefore: 900, ratingAfter: 891,
-        rankBefore: { tier: 'alley-cat', unranked: false }, rankAfter: { tier: 'kitten', unranked: false } },
+        rankBefore: { tier: 'sprout', unranked: false }, rankAfter: { tier: 'seed', unranked: false } },
     ]);
     expect(store.getAccount(ids.a2)).toMatchObject({ rating: 974, rankedPlayed: 1, gold: 0 });
     expect(store.getAccount(ids.a2)!.stats).toMatchObject({ matches: 1, wins: 0, losses: 1, rankedLosses: 1, damage: 800, kills: 2 });
     expect(store.getAccount(ids.b2)).toMatchObject({ rating: 891, rankedPlayed: 21, gold: 40 });
-    expect(store.getAccount(ids.b2)!.stats.vehicles['laser-pointer']).toBe(1);
+    expect(store.getAccount(ids.b2)!.stats.vehicles['chili-blaster']).toBe(1);
     expect(store.history(ids.a1)).toEqual([{
-      at: T0, mapId: 'garden-fence', ranked: true, team: 'A', result: 'win', ratingDelta: 9, gold: 58, damage: 350, kills: 1, vehicle: 'box-tank',
+      at: T0, mapId: 'garden-fence', ranked: true, team: 'A', result: 'win', ratingDelta: 9, gold: 58, damage: 350, kills: 1, vehicle: 'crate-tank',
     }]);
     expect(store.history(ids.a2)[0]).toMatchObject({ result: 'loss', ratingDelta: -26, gold: 0 });
   });
@@ -513,7 +526,7 @@ describe('RewardsService', () => {
     ], { winner: 'A' }));
     expect(out.perPlayer).toEqual([{
       playerId: 'a', accountId: a, gold: 50, ratingBefore: 1000, ratingAfter: 1000,
-      rankBefore: { tier: 'alley-cat', unranked: true }, rankAfter: { tier: 'alley-cat', unranked: true },
+      rankBefore: { tier: 'sprout', unranked: true }, rankAfter: { tier: 'sprout', unranked: true },
     }]);
     expect(store.getAccount(a)).toMatchObject({ rating: 1000, rankedPlayed: 0, gold: 50 });
     expect(store.getAccount(a)!.stats).toMatchObject({ matches: 1, wins: 1, rankedMatches: 1, rankedWins: 1 });

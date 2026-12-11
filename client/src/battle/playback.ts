@@ -4,7 +4,7 @@
  * every 2 sim steps. `at(ms)` says what is flying, which events just happened and where the
  * camera should look.
  */
-import { SIM_DT, type ShotEvent, type WeaponId } from '@paw/shared';
+import { SIM_DT, type ShotEvent, type WeaponId } from '@game/shared';
 
 /** How long one projectile path point lasts: 2 sim steps. */
 export const PATH_STEP_MS = 2 * SIM_DT * 1000;
@@ -17,6 +17,8 @@ export interface PlaybackProjectile {
   /** World units per second along the current path segment. */
   vx: number;
   vy: number;
+  /** Split from another projectile (a Seed Rain seed, a popcorn sub-shell): its event names a parent. */
+  child: boolean;
 }
 
 export interface PlaybackFrame {
@@ -74,9 +76,10 @@ export class Playback {
       const s = i - k;
       const [x0, y0] = e.path[k]!;
       const [x1, y1] = e.path[k + 1]!;
-      const p = this.pool[f.projectiles.length] ?? (this.pool[f.projectiles.length] = { id: 0, weapon: e.weapon, x: 0, y: 0, vx: 0, vy: 0 });
+      const p = this.pool[f.projectiles.length] ?? (this.pool[f.projectiles.length] = { id: 0, weapon: e.weapon, x: 0, y: 0, vx: 0, vy: 0, child: false });
       p.id = e.id;
       p.weapon = e.weapon;
+      p.child = e.parent !== undefined;
       p.x = x0 + (x1 - x0) * s;
       p.y = y0 + (y1 - y0) * s;
       p.vx = ((x1 - x0) * 1000) / PATH_STEP_MS;

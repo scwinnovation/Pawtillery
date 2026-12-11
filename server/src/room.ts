@@ -15,14 +15,14 @@ import {
   type TeamId,
   type TeamSize,
   type VehicleId,
-} from '@paw/shared';
+} from '@game/shared';
 
 export type RoomResult = { ok: true } | { ok: false; error: ErrorCode };
 const OK: RoomResult = { ok: true };
 const fail = (error: ErrorCode): RoomResult => ({ ok: false, error });
 
-export const DEFAULT_VEHICLE: VehicleId = 'box-tank';
-export const DEFAULT_ITEMS: ItemId[] = ['catnip-heal', 'power-claw', 'teleport', 'team-heal'];
+export const DEFAULT_VEHICLE: VehicleId = 'crate-tank';
+export const DEFAULT_ITEMS: ItemId[] = ['herb-heal', 'power-spice', 'teleport', 'team-heal'];
 
 export const isTeamSize = (n: unknown): n is TeamSize => n === 1 || n === 2 || n === 3 || n === 4;
 /** 'random', a real map, or one of `extra` (the e2e map in e2e mode). */

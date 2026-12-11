@@ -5,9 +5,9 @@
  * game. Buttons clicked with a pointer never keep focus (Enter would go to them): a clicked tab
  * hands it to the input (with a mouse) or lets it go (touch, so no keyboard pops up unasked),
  * and Send lets it go. While the input has focus the battle keyboard controller ignores every key, so Space and
- * the arrows typed here never move the cat.
+ * the arrows typed here never move the unit.
  */
-import type { ChatMessage, ErrorCode } from '@paw/shared';
+import type { ChatMessage, ErrorCode } from '@game/shared';
 import { h } from '../dom';
 import { errorText, request, type GameSocket } from '../net';
 import type { Scope } from '../scope';

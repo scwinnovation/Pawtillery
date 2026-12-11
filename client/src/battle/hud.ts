@@ -7,11 +7,11 @@
  * screens, S1/S2/SS (`data-slot`) and the item bar (`data-item`) for everyone. On a battle root
  * marked `.touch` (coarse pointer) the touch buttons show; otherwise keyboard hints do.
  */
-import { ITEMS, MOVE_GAUGE, SS_MAX, type ItemId, type ShotSlot, type TeamId, type Wind } from '@paw/shared';
+import { ITEMS, MOVE_GAUGE, SS_MAX, type ItemId, type ShotSlot, type TeamId, type Wind } from '@game/shared';
 import { h } from '../dom';
 import { ITEM_ICON } from '../items-ui';
 
-export interface HudOrderEntry { catId: string; nickname: string; team: TeamId; delay: number }
+export interface HudOrderEntry { unitId: string; nickname: string; team: TeamId; delay: number }
 export interface HudMinimapEntry { x: number; team: TeamId; alive: boolean }
 
 export interface HudState {
@@ -27,7 +27,7 @@ export interface HudState {
   itemUsed: ItemId | null;
   myTurn: boolean;
   suddenDeath: boolean;
-  /** Cats in turn order, the current one first. */
+  /** Units in turn order, the current one first. */
   order: HudOrderEntry[];
   minimap: HudMinimapEntry[];
   /** My vehicle's weapon names (shown next to S1/S2/SS where there is room). */
@@ -65,6 +65,8 @@ export class Hud {
   readonly chatSlot: HTMLElement;
   readonly slotButtons: Record<ShotSlot, HTMLButtonElement>;
   readonly itemBar: HTMLElement;
+  /** Bottom middle: the item bar over the dash (angle, power bar, gauges). */
+  readonly center: HTMLElement;
   readonly fireButton: HTMLButtonElement;
   /** Shown while the camera is in free look; the scene wires it. */
   readonly recenterButton: HTMLButtonElement;
@@ -154,6 +156,18 @@ export class Hud {
     this.sdBanner.addEventListener('animationend', () => { this.sdBanner.hidden = true; });
     this.calloutEl = h('div', { class: 'hud-callout', role: 'status', 'aria-live': 'polite' });
 
+    this.center = h('div', { class: 'hud-center' },
+      h('div', { class: 'hud-items-row' }, this.itemBar, this.itemUsedEl),
+      h('div', { class: 'hud-dash' },
+        h('div', { class: 'hud-angle', 'aria-label': 'Angle' }, h('span', { class: 'hud-angle-icon', 'aria-hidden': 'true' }, '∠'), this.angleValue),
+        h('div', { class: 'hud-meters' },
+          h('div', { class: 'hud-power', role: 'meter', 'aria-label': 'Power', dataset: { powerBar: '' } },
+            h('span', { class: 'hud-power-track' }, this.powerFill, this.powerLast)),
+          h('div', { class: 'hud-gauges' },
+            h('div', { class: 'hud-gauge hud-move' },
+              h('span', { class: 'hud-gauge-label' }, 'Move'), h('span', { class: 'hud-gauge-track' }, this.moveFill)),
+            this.ssGauge))));
+
     this.el = h('div', { class: 'hud' },
       h('div', { class: 'hud-top' },
         h('div', { class: 'hud-top-left' }, this.windBadge, this.sdBadge, this.chatSlot),
@@ -163,17 +177,7 @@ export class Hud {
       this.calloutEl,
       h('div', { class: 'hud-bottom' },
         this.moveSlot,
-        h('div', { class: 'hud-center' },
-          h('div', { class: 'hud-items-row' }, this.itemBar, this.itemUsedEl),
-          h('div', { class: 'hud-dash' },
-            h('div', { class: 'hud-angle', 'aria-label': 'Angle' }, h('span', { class: 'hud-angle-icon', 'aria-hidden': 'true' }, '∠'), this.angleValue),
-            h('div', { class: 'hud-meters' },
-              h('div', { class: 'hud-power', role: 'meter', 'aria-label': 'Power' },
-                h('span', { class: 'hud-power-track' }, this.powerFill, this.powerLast)),
-              h('div', { class: 'hud-gauges' },
-                h('div', { class: 'hud-gauge hud-move' },
-                  h('span', { class: 'hud-gauge-label' }, 'Move'), h('span', { class: 'hud-gauge-track' }, this.moveFill)),
-                this.ssGauge)))),
+        this.center,
         h('div', { class: 'hud-shots' },
           h('div', { class: 'hud-slots', role: 'group', 'aria-label': 'Shot' }, SLOTS.map((s) => this.slotButtons[s])),
           this.fireSlot)));
@@ -258,7 +262,7 @@ export class Hud {
 
   private renderOrder(order: HudOrderEntry[]): void {
     const shown = order.slice(0, ORDER_CHIPS);
-    const key = shown.map((o) => `${o.catId}:${o.delay}`).join('|');
+    const key = shown.map((o) => `${o.unitId}:${o.delay}`).join('|');
     if (key === this.orderKey) return;
     this.orderKey = key;
     const base = shown[0]?.delay ?? 0;
@@ -267,14 +271,14 @@ export class Hud {
       i === 0 ? null : h('span', { class: 'hud-order-delay' }, `+${Math.max(0, o.delay - base)}`))));
   }
 
-  private renderMinimap(cats: HudMinimapEntry[]): void {
-    while (this.dots.length < cats.length) {
+  private renderMinimap(units: HudMinimapEntry[]): void {
+    while (this.dots.length < units.length) {
       const dot = h('span', { class: 'hud-minimap-dot' });
       this.dots.push(dot);
       this.minimap.appendChild(dot);
     }
-    while (this.dots.length > cats.length) this.dots.pop()!.remove();
-    cats.forEach((c, i) => {
+    while (this.dots.length > units.length) this.dots.pop()!.remove();
+    units.forEach((c, i) => {
       const dot = this.dots[i]!;
       set(dot.style, 'left', `${pct(c.x, this.worldWidth)}%`);
       set(dot, 'className', `hud-minimap-dot team-${c.team}${c.alive ? '' : ' down'}`);

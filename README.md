@@ -1,10 +1,10 @@
 # Pawtillery
 
-Pawtillery is a browser-based, online, turn-based artillery game with cats. Players pick a
+Pawtillery is a browser-based, online, turn-based artillery game set in a garden and a kitchen. Players pick a
 nickname, meet in a lobby, form teams in a room (1v1 up to 4v4) and take turns lobbing shots
-across destructible maps from cardboard tanks, yarn launchers and other cat-made contraptions,
+across destructible maps as a vegetable (an avocado, tomato, corn cob or golden mushroom) riding crate tanks, pod launchers, salad slingers and other kitchen-and-garden contraptions,
 judging angle and power against the wind and managing turn order through a delay system. It is
-an original game: its name, cats, vehicles, art, maps and sounds are our own. It runs on desktop
+an original game: its name, vegetable characters, vehicles, art, maps and sounds are our own. It runs on desktop
 and phone browsers.
 
 ## Requirements
@@ -17,22 +17,24 @@ and phone browsers.
 npm install
 npm run dev     # server on :3000 (tsx watch), client on http://localhost:5173 (Vite, proxies /socket.io)
 npm test        # unit tests: vitest, projects shared, server, client
-npm run e2e     # builds the client, then Chromium browsers play a guest 1v1 and a ranked 1v1 (Playwright)
+npm run e2e     # builds the client, then Chromium browsers play a guest 1v1 (desktop vs phone) and a ranked 1v1 (Playwright)
 ```
 
 To try accounts locally without Google, start the server with the dev sign-in provider:
-`PAW_DEV_AUTH=1 npm run dev`. The nickname screen then has a **Dev sign-in** field that signs
+`GAME_DEV_AUTH=1 npm run dev`. The nickname screen then has a **Dev sign-in** field that signs
 you in as whatever user id you type. It is for local development only, and the server refuses
-to start with it when `NODE_ENV=production`. Local accounts go to `./data/pawtillery.db`
-(gitignored).
+to start with it when `NODE_ENV=production`. Local accounts go to `./data/game.db`
+(gitignored). The vegetable re-theme starts a fresh database: if the data directory still holds
+the old `pawtillery.db`, the server logs one line about it and leaves it untouched, and accounts
+start over in `game.db`.
 
 The dev server also serves the art kit gallery at http://localhost:5173/art.html. The
 production build leaves it out.
 
-`npm run e2e` starts the built server on port 4100 with `PAW_E2E=1` and `PAW_DEV_AUTH=1`, on
-a fresh temporary `DATA_DIR`. `PAW_E2E` mode uses a fixed match seed and allows a flat test map
+`npm run e2e` starts the built server on port 4100 with `GAME_E2E=1` and `GAME_DEV_AUTH=1`, on
+a fresh temporary `DATA_DIR`. `GAME_E2E` mode uses a fixed match seed and allows a flat test map
 (`e2e-flat`), which the room form offers only when the page URL has `?e2e`. Never set
-`PAW_E2E` in production. The ranked test (`e2e/ranked.spec.ts`) runs a second server of its own
+`GAME_E2E` in production. The ranked test (`e2e/ranked.spec.ts`) runs a second server of its own
 on a free port, because it restarts that server to check that accounts, ratings and gold
 survive. The tests use Playwright's Chromium. If it is missing, run
 `npx playwright install chromium`.
@@ -58,15 +60,15 @@ checks on sign-in and on the socket compare against the `https://` origin in `PU
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `PORT` | `3000` | The HTTP and Socket.IO port. |
-| `PUBLIC_URL` | unset | The public origin, e.g. `https://paw.example`. Should be `https://` in production. Google sign-in needs it: it builds the redirect URI. |
+| `PUBLIC_URL` | unset | The public origin, e.g. `https://game.example`. Should be `https://` in production. Google sign-in needs it: it builds the redirect URI. |
 | `GOOGLE_CLIENT_ID` | unset | Google OAuth client id. Google sign-in is on only when both Google variables are set. |
 | `GOOGLE_CLIENT_SECRET` | unset | Google OAuth client secret. Keep it out of the repo. |
 | `SESSION_SECRET` | random per process | Signs the short-lived sign-in state cookie. **Strongly recommended in production** (the server warns if unset; without it, in-flight sign-ins break on restart): a long random string (e.g. `openssl rand -base64 48`). |
-| `DATA_DIR` | `./data` | Holds the SQLite database, `pawtillery.db` (plus its `-wal` and `-shm` files). Created if missing. `/app/data` in the Docker image. |
+| `DATA_DIR` | `./data` | Holds the SQLite database, `game.db` (plus its `-wal` and `-shm` files). Created if missing. `/app/data` in the Docker image. |
 | `TRUST_PROXY` | off | `1` behind a reverse proxy you control: see below. |
-| `PAW_DEV_AUTH` | off | `1` turns on the dev sign-in provider, which signs anyone in as anyone. **Local development only**: the server refuses to start with it when `NODE_ENV=production`. |
+| `GAME_DEV_AUTH` | off | `1` turns on the dev sign-in provider, which signs anyone in as anyone. **Local development only**: the server refuses to start with it when `NODE_ENV=production`. |
 | `NODE_ENV` | unset | `production` in production (the Docker image sets it). |
-| `PAW_E2E` | off | The end-to-end tests' mode. Never in production. |
+| `GAME_E2E` | off | The end-to-end tests' mode. Never in production. |
 
 ### Google sign-in setup
 
@@ -78,12 +80,12 @@ checks on sign-in and on the socket compare against the `https://` origin in `PU
 3. Under **Clients** (APIs & Services, Credentials), create an **OAuth client ID** of type
    **Web application**.
 4. Add the **authorized redirect URI** `${PUBLIC_URL}/auth/google/callback`, for example
-   `https://paw.example/auth/google/callback`. It must match `PUBLIC_URL` exactly: scheme,
+   `https://game.example/auth/google/callback`. It must match `PUBLIC_URL` exactly: scheme,
    host and port.
 5. Set the variables and start the server:
 
    ```sh
-   PUBLIC_URL=https://paw.example \
+   PUBLIC_URL=https://game.example \
    GOOGLE_CLIENT_ID=… GOOGLE_CLIENT_SECRET=… \
    SESSION_SECRET="$(openssl rand -base64 48)" \
    NODE_ENV=production npm start
@@ -134,7 +136,7 @@ with the same files.
 docker build -t pawtillery .
 docker run -d --name pawtillery -p 3000:3000 \
   -v pawtillery-data:/app/data \
-  -e PUBLIC_URL=https://paw.example -e SESSION_SECRET=… \
+  -e PUBLIC_URL=https://game.example -e SESSION_SECRET=… \
   -e GOOGLE_CLIENT_ID=… -e GOOGLE_CLIENT_SECRET=… \
   pawtillery                                          # or -e PORT=8080 -p 8080:8080
 ```
@@ -156,22 +158,22 @@ Phase 2 has no built-in backup. Either:
 
 - **Snapshot the volume** with your host's or cloud provider's volume snapshots, or
 - **Copy the database safely.** The database runs in WAL mode, so recent writes may be in
-  `pawtillery.db-wal` rather than `pawtillery.db`: copying `pawtillery.db` alone while the
+  `game.db-wal` rather than `game.db`: copying `game.db` alone while the
   server runs can give a stale or corrupt copy. Use SQLite's online backup, which is safe while
   the server runs:
 
   ```sh
   # Without Docker, with the sqlite3 CLI:
-  sqlite3 data/pawtillery.db ".backup 'pawtillery-backup.db'"
+  sqlite3 data/game.db ".backup 'pawtillery-backup.db'"
   # In the container (the image has no sqlite3 CLI; better-sqlite3 does the same backup):
-  docker exec pawtillery node -e "require('better-sqlite3')('/app/data/pawtillery.db').backup('/app/data/backup.db')"
+  docker exec pawtillery node -e "require('better-sqlite3')('/app/data/game.db').backup('/app/data/backup.db')"
   docker cp pawtillery:/app/data/backup.db "pawtillery-$(date +%F).db"
   docker exec pawtillery rm /app/data/backup.db
   ```
 
   Or stop the server first (`docker stop pawtillery`), then copy the whole data directory.
 
-To restore, stop the server, put the backup in place as `pawtillery.db` (with no leftover
+To restore, stop the server, put the backup in place as `game.db` (with no leftover
 `-wal` or `-shm` files beside it), and start it again.
 
 ## Project layout
@@ -182,7 +184,7 @@ shared/   game rules used by both sides: maps, terrain, physics, shots, turns, p
 server/   authoritative Node + Socket.IO server: sessions, lobby, rooms, match runner, static hosting
   src/db/           SQLite: migrations and the store (accounts, identities, sessions, stats, history)
   src/auth/         /auth routes: Google OAuth with PKCE, the dev provider, cookies, /auth/me
-  src/accounts.ts   account events on the socket: signup, rename, look, delete, profile, leaderboard
+  src/accounts.ts   account events on the socket: signup, rename, character, delete, profile, leaderboard
   src/rewards.ts    a finished match's Elo, gold, stats and history, in one transaction
 client/   Vite client: screens (nickname, signup, lobby, room, battle, results), profile and
           leaderboard, battle scene and HUD, controls, art drawn in code (client/src/art,
@@ -194,29 +196,29 @@ docs/     design specs (docs/superpowers/specs/)
 The server is authoritative: clients send intents only, and the server decides damage,
 positions, terrain and turn order.
 
-## Sessions and Change cat
+## Sessions and Change character
 
-Your nickname and cat look are saved in the browser, along with a session token. Reloading or
+Your nickname and character are saved in the browser, along with a session token. Reloading or
 reconnecting within 60 seconds puts you back where you were (lobby, room or match). If the
 server no longer knows the token (it expired, or the server restarted), the nickname screen
-opens filled in with your saved name and look, so you can change them or just press Play.
+opens filled in with your saved name and character, so you can change them or just press Play.
 
-To change your name or look on purpose, press **Change cat** in the lobby's top bar. It ends
+To change your name or character on purpose, press **Change character** in the lobby's top bar. It ends
 your session at once, so your name is free again right away, and returns you to that filled-in
 nickname screen.
 
 ## Phase 2: accounts
 
 **Guests** play exactly as in Phase 1: a nickname, nothing saved on the server. **Signing in
-with Google** (on the nickname screen, or "Save progress" in the lobby) keeps your cat: its
-nickname, look, rating, rank, gold, stats and recent matches, in SQLite. Signing in from a
-guest session keeps that guest's nickname and look when the nickname is free; otherwise, or
+with Google** (on the nickname screen, or "Save progress" in the lobby) keeps your account: its
+nickname, character, rating, rank, gold, stats and recent matches, in SQLite. Signing in from a
+guest session keeps that guest's nickname and character when the nickname is free; otherwise, or
 without a guest, a signup step asks for one. Account nicknames are reserved (guests can't use
 them) and can be changed once every 30 days.
 
 **Privacy:** the only thing stored from Google is its user id for you (the OpenID `sub`).
 Pawtillery asks for the `openid` scope only and stores no email address, name or picture. The
-browser holds a random session id in an httpOnly cookie (`paw_sid`, 30 days, renewed each time
+browser holds a random session id in an httpOnly cookie (`game_sid`, 30 days, renewed each time
 you open the game); the database stores only its SHA-256 hash.
 
 **Deleting your account:** open your profile (tap your name in the lobby header), press
@@ -237,14 +239,14 @@ your tier.
 
 | Tier | Rating |
 | --- | --- |
-| Kitten | 0–899 |
-| Alley Cat | 900–1049 |
-| House Cat | 1050–1199 |
-| Tomcat | 1200–1349 |
-| Prowler | 1350–1499 |
-| Night Hunter | 1500–1699 |
-| Big Cat | 1700–1899 |
-| Lion Heart | 1900+ |
+| Seed | 0–899 |
+| Sprout | 900–1049 |
+| Seedling | 1050–1199 |
+| Sapling | 1200–1349 |
+| Bloom | 1350–1499 |
+| Harvest | 1500–1699 |
+| Prize Pumpkin | 1700–1899 |
+| Golden Harvest | 1900+ |
 
 **Gold** (signed-in players, every match): 20 for playing, +30 for a win (+15 for a draw), +1
 per 100 damage dealt and +5 per kill, capped at **100 per match**. A match that lasted fewer
@@ -263,9 +265,50 @@ from its own match result, in one SQLite transaction per match.
 fire. 1 / 2 / 3 (or Q / W / E) pick Shot 1, Shot 2 or the Special Shot. Z X C V B N use the
 items in bar order. The mouse wheel zooms and dragging the battlefield pans.
 
-**Phone (landscape only):** drag the yellow aim handle next to your cat to aim. Hold FIRE
+**Phone (landscape only):** drag the yellow aim handle next to your vegetable to aim. Hold FIRE
 (bottom right) to charge and release to shoot. Hold ◀ / ▶ (bottom left) to walk. Tap S1 / S2 /
 SS and the item bar. Drag the battlefield to pan and pinch to zoom.
+
+**Slingshot (mouse or touch):** on your turn, press on your vegetable and pull back: the shot flies the
+opposite way and a longer pull is more power. Let go to fire, or let go close to it to cancel.
+On a phone, where the aim handle overlaps your vegetable, a press nearer the handle's knob aims and a
+press nearer the middle of your vegetable pulls.
+
+**Power bar (mouse or touch):** drag along the power bar to set the power and let go to fire at
+the current angle; letting go at the empty end cancels.
+
+## Combat feel
+
+**Screen shake:** the **Shake** button at the battle HUD's top right cycles Full, Reduced and Off.
+The browser remembers the choice in `localStorage` as `game.motion` (`full`, `reduced` or `off`).
+Without a saved choice it is Reduced when the system asks for reduced motion, otherwise Full. It
+changes only how impacts look (shake, roll, flashes, the slow-motion look, push-ins); a shot's
+timing is the same for every player.
+
+**FX lab** (dev only): with `npm run dev`, http://localhost:5173/fx-lab.html plays real shots
+through the real battle scene against a local match on the flat test map. Its panel picks the
+vehicle, fires S1, S2 or SS, charges and releases, sets the speed and the shake level, and runs
+**Stress** (Popcorn Storm, Seed Rain and Giant Pea back to back). URL parameters:
+
+| Parameter | What it does |
+| --- | --- |
+| `vehicle=<id>` | The vehicle, e.g. `crate-tank`, `pod-launcher`, `salad-slinger`, `chili-blaster`, `popcorn-mortar`, `root-drill` |
+| `speed=0.25`, `0.5` or `1` | The playback speed |
+| `auto=1` | Fires once on load, with `slot=s1`, `s2` or `ss` (default `s1`) |
+| `charge=1` | With `auto=1`: a 1 s charge and a release instead |
+| `stress=1` | Runs Stress once on load (`auto` is then ignored); `window.fxLab.stressDone` turns true at the end |
+
+**Captures and performance** (by hand, not part of `npm run e2e`; each starts its own Vite on a
+free port):
+
+```sh
+npx tsx e2e/fx-capture.ts <outDir>   # frame strips and videos of three shots, desktop and phone
+npx tsx e2e/fx-perf.ts [--gpu]       # Stress at 844×390 @2x, CPU 4× throttled: frame-time average and p95
+```
+
+`fx-perf.ts` aims for an average under 16.7 ms and a 95th percentile under 25 ms. Headless
+Chromium draws the canvas on the (throttled) main thread unless `--gpu` moves it to its GPU
+process on SwiftShader; see the script's header.
 
 ## Known limits
 

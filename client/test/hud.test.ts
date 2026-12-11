@@ -10,13 +10,13 @@ const state = (over: Partial<HudState> = {}): HudState => ({
   moveLeft: 60,
   ss: 40,
   slot: 's1',
-  items: ['catnip-heal', 'teleport'],
+  items: ['herb-heal', 'teleport'],
   itemUsed: null,
   myTurn: true,
   suddenDeath: false,
   order: [
-    { catId: 'p1', nickname: 'Mochi', team: 'A', delay: 700 },
-    { catId: 'p2', nickname: 'Tofu', team: 'B', delay: 820 },
+    { unitId: 'p1', nickname: 'Mochi', team: 'A', delay: 700 },
+    { unitId: 'p2', nickname: 'Tofu', team: 'B', delay: 820 },
   ],
   minimap: [{ x: 600, team: 'A', alive: true }, { x: 1800, team: 'B', alive: false }],
   charging: false,
@@ -58,18 +58,18 @@ describe('Hud', () => {
 
   test('marks the selected shot and lists items, with mount points for touch controls', () => {
     const hud = new Hud(root);
-    hud.update(state({ slot: 's2', shotNames: { s1: 'Cannonball', s2: 'Twin Balls', ss: 'Mega Box' } }));
+    hud.update(state({ slot: 's2', shotNames: { s1: 'Cabbage', s2: 'Twin Sprouts', ss: 'Mega Melon' } }));
     expect(hud.slotButtons.s2.getAttribute('aria-pressed')).toBe('true');
     expect(hud.slotButtons.s1.getAttribute('aria-pressed')).toBe('false');
-    expect(hud.slotButtons.s2.textContent).toContain('Twin Balls');
+    expect(hud.slotButtons.s2.textContent).toContain('Twin Sprouts');
     expect(hud.slotButtons.ss.dataset.slot).toBe('ss');
     const items = [...hud.itemBar.querySelectorAll<HTMLButtonElement>('button[data-item]')];
-    expect(items.map((b) => b.dataset.item)).toEqual(['catnip-heal', 'teleport']);
+    expect(items.map((b) => b.dataset.item)).toEqual(['herb-heal', 'teleport']);
     expect(items.every((b) => !b.disabled)).toBe(true);
     expect(hud.moveSlot.isConnected && hud.fireSlot.isConnected).toBe(true);
 
     // Used this turn: shown, and the rest can't be used until next turn.
-    hud.update(state({ items: ['teleport'], itemUsed: 'catnip-heal' }));
+    hud.update(state({ items: ['teleport'], itemUsed: 'herb-heal' }));
     expect(q('.hud-item-used').hidden).toBe(false);
     expect(hud.itemBar.querySelector<HTMLButtonElement>('button[data-item="teleport"]')!.disabled).toBe(true);
   });
@@ -82,7 +82,7 @@ describe('Hud', () => {
     expect(hud.el.classList.contains('idle')).toBe(false);
   });
 
-  test('turn order: the current cat first, the rest with their delay gap', () => {
+  test('turn order: the current unit first, the rest with their delay gap', () => {
     const hud = new Hud(root);
     hud.update(state());
     const chips = [...root.querySelectorAll('.hud-order-chip')];
@@ -91,7 +91,7 @@ describe('Hud', () => {
     expect(chips[1]!.classList.contains('team-B')).toBe(true);
   });
 
-  test('minimap places a dot per cat; the fallen are greyed', () => {
+  test('minimap places a dot per unit; the fallen are greyed', () => {
     const hud = new Hud(root);
     hud.update(state());
     const dots = [...root.querySelectorAll<HTMLElement>('.hud-minimap-dot')];
@@ -122,5 +122,11 @@ describe('Hud', () => {
     hud.callout('Your turn!', 'mine');
     expect(q('.hud-callout').textContent).toBe('Your turn!');
     expect(q('.hud-callout').classList.contains('mine')).toBe(true);
+  });
+
+  test('power bar has data-power-bar', () => {
+    const hud = new Hud(root);
+    hud.update(state());
+    expect(q('.hud-power').hasAttribute('data-power-bar')).toBe(true);
   });
 });

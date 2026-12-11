@@ -1,4 +1,4 @@
-import type { RankBadge } from '@paw/shared';
+import type { RankBadge } from '@game/shared';
 import { rankBadgeCanvas, rankBadgeTitle } from './art';
 import { h } from './dom';
 

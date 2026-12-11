@@ -1,6 +1,6 @@
-import { validateNickname, type CatLook } from '@paw/shared';
+import { GAME_NAME, validateNickname, type CharacterId } from '@game/shared';
 import { h } from '../dom';
-import { DEFAULT_LOOK, lookPicker } from '../look-picker';
+import { describeByHint, lookPicker } from '../look-picker';
 import { errorText, loadProfile } from '../net';
 import type { AppContext, Screen } from '../router';
 
@@ -12,9 +12,10 @@ export interface SignupData {
 const PROVIDER_NAMES: Record<string, string> = { google: 'Google', dev: 'the dev provider' };
 
 /**
- * The last step of a first sign-in: the new account's nickname and look, prefilled from the saved
- * guest profile. app.ts does the work (`ctx.finishSignup`) and routes to the lobby when it's done;
- * "Not now" (`ctx.cancelSignup`) drops the pending sign-in and goes on as a guest.
+ * The last step of a first sign-in: the new account's nickname and character, prefilled from the
+ * saved guest profile (with none saved, Save stays disabled until a character is picked). app.ts
+ * does the work (`ctx.finishSignup`) and routes to the lobby when it's done; "Not now"
+ * (`ctx.cancelSignup`) drops the pending sign-in and goes on as a guest.
  */
 export function signupScreen(): Screen {
   let alive = true;
@@ -22,8 +23,7 @@ export function signupScreen(): Screen {
     mount(root, ctx: AppContext, data?: unknown) {
       const { provider } = (data ?? {}) as SignupData;
       const saved = loadProfile();
-      const look: CatLook = { ...(saved?.look ?? DEFAULT_LOOK) };
-      const { preview, coatRow, scarfRow } = lookPicker(look);
+      let character: CharacterId | null = saved?.look.character ?? null;
 
       const input = h('input', {
         id: 'signup-nickname',
@@ -41,18 +41,30 @@ export function signupScreen(): Screen {
         'aria-describedby': 'signup-error',
       });
       const error = h('p', { id: 'signup-error', class: 'form-error', role: 'alert' });
-      const save = h('button', { type: 'submit', class: 'btn btn-yellow btn-big' }, 'Save my cat!');
+      const save = h('button', { type: 'submit', class: 'btn btn-yellow btn-big' }, 'Save my character!');
       const notNow = h('button', { type: 'button', class: 'btn btn-plain btn-small', on: { click: () => void cancel() } }, 'Not now');
 
-      const setBusy = (busy: boolean) => {
-        save.disabled = busy;
-        notNow.disabled = busy;
-        save.textContent = busy ? 'Saving…' : 'Save my cat!';
+      const hint = h('p', { id: 'signup-pick-hint', class: 'pick-hint' }, 'Pick your character');
+
+      let busy = false;
+      const sync = () => {
+        save.disabled = busy || character === null;
+        hint.hidden = character !== null;
+        describeByHint([save, input], hint);
       };
+      const setBusy = (on: boolean) => {
+        busy = on;
+        notNow.disabled = on;
+        save.textContent = on ? 'Saving…' : 'Save my character!';
+        sync();
+      };
+
+      const picker = lookPicker({ selected: character, onPick: (id) => { character = id; sync(); } });
 
       const submit = async (e: Event) => {
         e.preventDefault();
-        if (save.disabled) return;
+        // Enter in the name field submits too: nothing goes out until a character is picked.
+        if (save.disabled || character === null) return;
         const nickname = validateNickname(input.value);
         if (!nickname) {
           error.textContent = errorText('nickname-invalid');
@@ -61,7 +73,7 @@ export function signupScreen(): Screen {
         }
         error.textContent = '';
         setBusy(true);
-        const res = await ctx.finishSignup!(nickname, { coat: look.coat, scarf: look.scarf });
+        const res = await ctx.finishSignup!(nickname, { character });
         if (!alive) return; // done: app.ts went to the lobby
         setBusy(false);
         if (!res.ok) {
@@ -82,20 +94,18 @@ export function signupScreen(): Screen {
       root.appendChild(h('main', { class: 'screen nickname-screen signup-screen' },
         h('form', { class: 'panel nickname-card signup-card', novalidate: true, on: { submit: (e) => void submit(e) } },
           h('div', { class: 'nickname-hero' },
-            h('h1', { class: 'logo' }, 'Pawtillery'),
-            preview,
+            h('h1', { class: 'logo' }, GAME_NAME),
+            picker,
             h('p', { class: 'tagline' }, `Signed in${via}. One last step!`)),
           h('div', { class: 'nickname-form' },
-            h('h2', { class: 'signup-title' }, 'Name your saved cat'),
+            h('h2', { class: 'signup-title' }, 'Name your saved character'),
             h('p', { class: 'signup-note' }, 'This name is yours for good: no one else can use it.'),
             h('label', { class: 'field-label', for: 'signup-nickname' }, 'Your name'),
             input,
-            h('span', { class: 'field-label' }, 'Coat'),
-            coatRow,
-            h('span', { class: 'field-label' }, 'Scarf'),
-            scarfRow,
             error,
+            hint,
             h('div', { class: 'nickname-actions signup-actions' }, save, notNow)))));
+      sync();
       input.focus();
     },
     unmount() {

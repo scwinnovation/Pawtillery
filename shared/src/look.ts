@@ -1,16 +1,25 @@
-export type CoatId = 'orange' | 'grey' | 'tuxedo' | 'cream';
-export type ScarfId = 'red' | 'blue' | 'yellow' | 'purple' | 'green' | 'pink';
+/** The four playable vegetables. */
+export type CharacterId = 'avocado' | 'tomato' | 'corn' | 'mushroom';
+export const CHARACTERS: readonly CharacterId[] = ['avocado', 'tomato', 'corn', 'mushroom'];
+export const CHARACTER_NAMES: Record<CharacterId, string> = {
+  avocado: 'Avocado',
+  tomato: 'Tomato',
+  corn: 'Corn',
+  mushroom: 'Mushroom',
+};
 
-export interface CatLook {
-  coat: CoatId;
-  scarf: ScarfId;
+/** How a player looks: which character rides their vehicle. */
+export interface Look {
+  character: CharacterId;
 }
 
-export const COATS: CoatId[] = ['orange', 'grey', 'tuxedo', 'cream'];
-export const SCARVES: ScarfId[] = ['red', 'blue', 'yellow', 'purple', 'green', 'pink'];
+function isCharacterId(x: unknown): x is CharacterId {
+  return CHARACTERS.includes(x as CharacterId);
+}
 
-export function isValidLook(x: unknown): x is CatLook {
-  if (typeof x !== 'object' || x === null) return false;
-  const { coat, scarf } = x as Record<string, unknown>;
-  return COATS.includes(coat as CoatId) && SCARVES.includes(scarf as ScarfId);
+/** Exactly `{ character }` with a known id: anything else (an old build's look, extra keys) is refused. */
+export function isValidLook(x: unknown): x is Look {
+  if (typeof x !== 'object' || x === null || Array.isArray(x)) return false;
+  const keys = Object.keys(x);
+  return keys.length === 1 && keys[0] === 'character' && isCharacterId((x as Record<string, unknown>).character);
 }

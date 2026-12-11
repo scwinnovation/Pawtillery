@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { AccountSummary, PlayerProfile, RoomState } from '@paw/shared';
+import type { AccountSummary, PlayerProfile, RoomState } from '@game/shared';
 import { fetchMe } from '../src/account';
 import { saveToken } from '../src/net';
 import { account, signedOut, stubAuthFetch } from './auth-fetch';
@@ -7,14 +7,14 @@ import type { AppContext, Router } from '../src/router';
 import { roomScreen } from '../src/screens/room';
 import { FakeSocket } from './fake-socket';
 
-const me: PlayerProfile = { id: 'p1', nickname: 'Mochi', look: { coat: 'orange', scarf: 'red' } };
+const me: PlayerProfile = { id: 'p1', nickname: 'Mochi', look: { character: 'tomato' } };
 const state: RoomState = {
   id: 'r1', name: 'Den', teamSize: 1, mapId: 'random', hostId: 'p2', status: 'waiting', mode: 'teamDeathmatch', ranked: false,
   members: [
-    { playerId: 'p2', nickname: 'Tofu', look: { coat: 'grey', scarf: 'blue' }, team: 'B', vehicle: 'box-tank',
+    { playerId: 'p2', nickname: 'Tofu', look: { character: 'avocado' }, team: 'B', vehicle: 'crate-tank',
       items: [], ready: false, connected: true },
-    { playerId: 'p1', nickname: 'Mochi', look: me.look, team: 'A', vehicle: 'box-tank',
-      items: ['catnip-heal', 'power-claw', 'teleport', 'team-heal'], ready: false, connected: true },
+    { playerId: 'p1', nickname: 'Mochi', look: me.look, team: 'A', vehicle: 'crate-tank',
+      items: ['herb-heal', 'power-spice', 'teleport', 'team-heal'], ready: false, connected: true },
   ],
 };
 
@@ -43,7 +43,7 @@ describe('room screen item loadout', () => {
     expect(used()).toBe('6');
     click('Remove Teleport');
     expect(used()).toBe('4');
-    expect(sock.sent[0]).toMatchObject({ event: 'room.update', payload: { items: ['catnip-heal', 'power-claw', 'team-heal'] } });
+    expect(sock.sent[0]).toMatchObject({ event: 'room.update', payload: { items: ['herb-heal', 'power-spice', 'team-heal'] } });
     sock.sent[0]!.ack(null, { ok: false, error: 'rate-limited' });
     await settle();
     expect(used()).toBe('6');
@@ -80,7 +80,7 @@ describe('room screen item loadout', () => {
 });
 
 describe('ranked rooms', () => {
-  const signedMe: PlayerProfile = { ...me, accountId: 'acc-1', rank: { tier: 'alley-cat', unranked: false } };
+  const signedMe: PlayerProfile = { ...me, accountId: 'acc-1', rank: { tier: 'sprout', unranked: false } };
   /** I (p1) host; Tofu (p2) is signed in unless `guestTofu`. */
   const rankedState = (opts: { guestTofu?: boolean; ranked?: boolean } = {}): RoomState => ({
     ...structuredClone(state),
@@ -88,8 +88,8 @@ describe('ranked rooms', () => {
     ranked: opts.ranked ?? false,
     members: [
       { ...structuredClone(state.members[0]!),
-        ...(opts.guestTofu ? {} : { accountId: 'acc-2', rank: { tier: 'night-hunter' as const, unranked: false } }) },
-      { ...structuredClone(state.members[1]!), accountId: 'acc-1', rank: { tier: 'alley-cat' as const, unranked: false } },
+        ...(opts.guestTofu ? {} : { accountId: 'acc-2', rank: { tier: 'harvest' as const, unranked: false } }) },
+      { ...structuredClone(state.members[1]!), accountId: 'acc-1', rank: { tier: 'sprout' as const, unranked: false } },
     ],
   });
 
@@ -155,7 +155,7 @@ describe('ranked rooms', () => {
     const mochi = cards.find((c) => c.textContent!.includes('Mochi'))!;
     expect(tofu.querySelector('.rank-badge')).toBeNull();
     expect(tofu.querySelector('button.name-link')).toBeNull();
-    expect(mochi.querySelector('.rank-badge canvas')!.getAttribute('aria-label')).toBe('Alley Cat');
+    expect(mochi.querySelector('.rank-badge canvas')!.getAttribute('aria-label')).toBe('Sprout');
     mochi.querySelector<HTMLButtonElement>('button.name-link')!.click();
     expect(openProfile).toHaveBeenCalledWith('acc-1');
   });
@@ -179,7 +179,7 @@ describe('ranked rooms', () => {
     ctx.room = guestSeat;
     sock.fire('room.state', guestSeat);
     expect(startOf(root).button.disabled).toBe(true);
-    expect(startOf(root).hint).toBe('Ranked matches need every cat signed in.');
+    expect(startOf(root).hint).toBe('Ranked matches need every player signed in.');
 
     // A seat with an account id but no rank badge doesn't count either.
     const noBadge = ready(rankedState({ ranked: true }));
@@ -209,6 +209,7 @@ describe('ranked rooms', () => {
     document.body.textContent = '';
     const casual = mountRanked(rankedState());
     expect(casual.root.querySelector('.room-meta')!.textContent).not.toMatch(/Ranked/);
+    expect(casual.root.querySelector('.room-meta')!.textContent).toMatch(/ · \d+\/\d+ players$/);
   });
 });
 

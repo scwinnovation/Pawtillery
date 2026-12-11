@@ -2,11 +2,11 @@ import { io, type ManagerOptions, type Socket, type SocketOptions } from 'socket
 import {
   isValidLook,
   type AckResult,
-  type CatLook,
+  type Look,
   type ClientToServer,
   type ErrorCode,
   type ServerToClient,
-} from '@paw/shared';
+} from '@game/shared';
 
 export type GameSocket = Socket<ServerToClient, ClientToServer>;
 
@@ -63,15 +63,15 @@ const ERROR_TEXT: Record<ErrorCode | 'timeout', string> = {
   'nickname-taken': 'That name is taken — try another!',
   'bad-request': "That didn't work. Please try again.",
   'room-not-found': 'That room is gone.',
-  'room-full': "That's full — no room on the cushion!",
+  'room-full': "That's full — no room in the garden!",
   'wrong-password': 'Wrong password.',
   'not-host': 'Only the host can do that.',
-  'cannot-start': 'Everyone needs to be ready, with a cat on each team.',
+  'cannot-start': 'Everyone needs to be ready, with a player on each team.',
   'rate-limited': 'Whoa, slow down a little!',
   'not-in-room': "You're not in a room any more.",
-  'session-expired': 'Welcome back! Pick your cat and jump in.',
+  'session-expired': 'Welcome back! Pick your character and jump in.',
   'not-signed-in': 'Sign in first to do that.',
-  'nickname-reserved': 'That name belongs to a saved cat — try another!',
+  'nickname-reserved': 'That name belongs to a saved player — try another!',
   'rename-too-soon': 'You can only rename once every 30 days.',
   'ranked-requires-account': 'Ranked rooms are for signed-in players.',
   'not-your-turn': "It's not your turn.",
@@ -93,12 +93,12 @@ export function errorText(code: ErrorCode | 'timeout'): string {
 
 // ---- localStorage ----
 
-const TOKEN_KEY = 'pawtillery.token';
-const PROFILE_KEY = 'pawtillery.profile';
+const TOKEN_KEY = 'game.token';
+const PROFILE_KEY = 'game.profile';
 
-export interface SavedProfile { nickname: string; look: CatLook }
+export interface SavedProfile { nickname: string; look: Look }
 
-function read(key: string): string | null {
+export function read(key: string): string | null {
   try {
     return localStorage.getItem(key);
   } catch {
@@ -106,7 +106,7 @@ function read(key: string): string | null {
   }
 }
 
-function write(key: string, value: string | null): void {
+export function write(key: string, value: string | null): void {
   try {
     if (value === null) localStorage.removeItem(key);
     else localStorage.setItem(key, value);
@@ -115,6 +115,10 @@ function write(key: string, value: string | null): void {
   }
 }
 
+/**
+ * The saved nickname and character, or null. A profile whose look is not exactly a known character
+ * (an old build's look, a character since removed) counts as none: nothing is pre-selected.
+ */
 export function loadProfile(): SavedProfile | null {
   const raw = read(PROFILE_KEY);
   if (raw === null) return null;
@@ -123,7 +127,7 @@ export function loadProfile(): SavedProfile | null {
     if (typeof p !== 'object' || p === null) return null;
     const { nickname, look } = p as Record<string, unknown>;
     if (typeof nickname !== 'string' || !isValidLook(look)) return null;
-    return { nickname, look: { coat: look.coat, scarf: look.scarf } };
+    return { nickname, look: { character: look.character } };
   } catch {
     return null;
   }

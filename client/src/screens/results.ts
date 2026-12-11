@@ -1,6 +1,6 @@
-import { RANK_TIERS, type CatLook, type MatchResult, type MatchRewardsMessage, type RankBadge, type TeamId } from '@paw/shared';
+import { RANK_TIERS, type Look, type MatchResult, type MatchRewardsMessage, type RankBadge, type TeamId } from '@game/shared';
 import { rankBadgeLabel } from '../art';
-import { catPortrait } from '../cat-portrait';
+import { characterPortrait } from '../portrait';
 import { h, replaceChildren, toast } from '../dom';
 import { errorText, listen, request } from '../net';
 import { rankBadgeEl } from '../rank-badge';
@@ -21,8 +21,8 @@ const CONFETTI_COLORS = ['var(--sun)', 'var(--pink)', 'var(--blue)', 'var(--gree
 
 export interface ResultsData {
   result: MatchResult;
-  /** Each cat's look, by player id (for the top damage dealer's portrait). */
-  looks: Record<string, CatLook>;
+  /** Each unit's look, by player id (for the top damage dealer's portrait). */
+  looks: Record<string, Look>;
   /** The signed-in players' accounts and rank badges, by player id (guests are absent). */
   accounts?: Record<string, { accountId: string; rank?: RankBadge }>;
 }
@@ -101,7 +101,7 @@ export function resultsScreen(): Screen {
           h('div', { class: 'results-body' },
             mvp
               ? h('figure', { class: `results-mvp team-${mvp.team}` },
-                  h('span', { class: 'portrait-frame big' }, mvpLook ? catPortrait(mvpLook) : null),
+                  h('span', { class: 'portrait-frame big' }, mvpLook ? characterPortrait(mvpLook.character) : null),
                   h('figcaption', null,
                     h('span', { class: 'results-mvp-label' }, '★ Top damage'),
                     h('strong', { class: 'results-mvp-name' }, mvp.nickname),
@@ -110,7 +110,7 @@ export function resultsScreen(): Screen {
             h('div', { class: 'table-wrap results-table-wrap' },
               h('table', { class: 'results-table' },
                 h('thead', null, h('tr', null,
-                  h('th', { scope: 'col' }, 'Cat'),
+                  h('th', { scope: 'col' }, 'Player'),
                   h('th', { scope: 'col' }, 'Team'),
                   h('th', { scope: 'col', class: 'num' }, 'Damage'),
                   h('th', { scope: 'col', class: 'num' }, 'Kills'),

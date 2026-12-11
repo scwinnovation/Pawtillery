@@ -11,7 +11,7 @@ import {
   type RankBadge,
   type TeamId,
   type VehicleId,
-} from '@paw/shared';
+} from '@game/shared';
 import type { AccountRow, Store } from './db/store';
 
 /** A seat as the match started: `accountId` only when the start snapshot confirmed it signed in. */

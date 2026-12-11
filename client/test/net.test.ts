@@ -1,21 +1,21 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { io } from 'socket.io-client';
-import { ERROR_CODES } from '@paw/shared';
+import { ERROR_CODES } from '@game/shared';
 import { connect, errorText, loadProfile, loadToken, request, saveProfile, saveToken, SOCKET_OPTIONS } from '../src/net';
 
 vi.mock('socket.io-client', () => ({ io: vi.fn(() => ({})) }));
 import { FakeSocket } from './fake-socket';
 
-const PROFILE_KEY = 'pawtillery.profile';
-const TOKEN_KEY = 'pawtillery.token';
+const PROFILE_KEY = 'game.profile';
+const TOKEN_KEY = 'game.token';
 
 beforeEach(() => localStorage.clear());
 
 describe('profile storage', () => {
   test('round-trips nickname and look', () => {
-    saveProfile({ nickname: 'Mochi', look: { coat: 'tuxedo', scarf: 'green' } });
+    saveProfile({ nickname: 'Mochi', look: { character: 'corn' } });
     expect(localStorage.getItem(PROFILE_KEY)).not.toBeNull();
-    expect(loadProfile()).toEqual({ nickname: 'Mochi', look: { coat: 'tuxedo', scarf: 'green' } });
+    expect(loadProfile()).toEqual({ nickname: 'Mochi', look: { character: 'corn' } });
   });
 
   test('returns null when nothing is saved', () => {
@@ -28,9 +28,11 @@ describe('profile storage', () => {
   });
 
   test('returns null for JSON with the wrong shape', () => {
-    localStorage.setItem(PROFILE_KEY, JSON.stringify({ nickname: 'Mochi', look: { coat: 'plaid', scarf: 'red' } }));
+    localStorage.setItem(PROFILE_KEY, JSON.stringify({ nickname: 'Mochi', look: { character: 'cat' } }));
     expect(loadProfile()).toBeNull();
-    localStorage.setItem(PROFILE_KEY, JSON.stringify({ nickname: 42, look: { coat: 'grey', scarf: 'red' } }));
+    localStorage.setItem(PROFILE_KEY, JSON.stringify({ nickname: 'Mochi', look: { coat: 'orange', scarf: 'red' } }));
+    expect(loadProfile()).toBeNull();
+    localStorage.setItem(PROFILE_KEY, JSON.stringify({ nickname: 42, look: { character: 'corn' } }));
     expect(loadProfile()).toBeNull();
     localStorage.setItem(PROFILE_KEY, 'null');
     expect(loadProfile()).toBeNull();
@@ -77,7 +79,12 @@ describe('errorText', () => {
   });
 
   test('session-expired welcomes the player back', () => {
-    expect(errorText('session-expired')).toBe('Welcome back! Pick your cat and jump in.');
+    expect(errorText('session-expired')).toBe('Welcome back! Pick your character and jump in.');
+  });
+
+  test('no message uses the engine word "unit" or the old cushion line', () => {
+    for (const code of [...ERROR_CODES, 'timeout' as const]) expect(errorText(code), code).not.toMatch(/\bunits?\b|cushion/i);
+    expect(errorText('room-full')).toBe("That's full — no room in the garden!");
   });
 
   test('has a message for every server error code', () => {

@@ -4,7 +4,7 @@ import {
   type ChatMessage, type MatchEventsMessage, type MatchItemMessage, type MatchResult, type MatchShotMessage,
   type MatchSnapshotMessage, type MatchStartMessage, type MatchTurnMessage, type MatchWalkMessage,
   type RoomState, type TerrainChange, type WelcomeMessage,
-} from '@paw/shared';
+} from '@game/shared';
 import type { Timing } from '../src/app';
 import {
   TEST_LOOK, closeAllClients, connectClient, connectRaw, startTestServer,
@@ -97,7 +97,7 @@ describe('e2e mode', () => {
   test('plays on the e2e map with a fixed seed', async () => {
     const { start } = await setupMatch({ mapId: 'e2e-flat', extra: E2E_OPTIONS });
     expect(start.snapshot.mapId).toBe('e2e-flat');
-    expect(start.snapshot.cats.map((c) => [c.team, c.x, c.y])).toEqual([['A', 1050, 800], ['B', 1350, 800]]);
+    expect(start.snapshot.units.map((c) => [c.team, c.x, c.y])).toEqual([['A', 1050, 800], ['B', 1350, 800]]);
     expect([server!.game.ctx.seed(), server!.game.ctx.seed()]).toEqual([E2E_SEED, E2E_SEED]);
   });
 });
@@ -115,9 +115,9 @@ describe('match runner', () => {
     // 'random' picks a map from MAP_IDS with the seed.
     const snap = s.start.snapshot;
     expect(snap.mapId).toBe(MAP_IDS[randInt(createRng(seed), 0, MAP_IDS.length - 1)]);
-    expect(snap.cats.map((c) => [c.playerId, c.nickname, c.team, c.vehicle, c.items, c.look])).toEqual([
-      [a.welcome.you.id, 'Alice', 'A', 'box-tank', ['catnip-heal', 'power-claw', 'teleport', 'team-heal'], TEST_LOOK],
-      [b.welcome.you.id, 'Bobby', 'B', 'box-tank', ['catnip-heal', 'power-claw', 'teleport', 'team-heal'], TEST_LOOK],
+    expect(snap.units.map((c) => [c.playerId, c.nickname, c.team, c.vehicle, c.items, c.look])).toEqual([
+      [a.welcome.you.id, 'Alice', 'A', 'crate-tank', ['herb-heal', 'power-spice', 'teleport', 'team-heal'], TEST_LOOK],
+      [b.welcome.you.id, 'Bobby', 'B', 'crate-tank', ['herb-heal', 'power-spice', 'teleport', 'team-heal'], TEST_LOOK],
     ]);
     expect(snap).toMatchObject({ terrainChanges: [], moveLeft: MOVE_GAUGE, result: null });
     expect(typeof s.start.serverNow).toBe('number');
@@ -137,7 +137,7 @@ describe('match runner', () => {
 
   test('match intents check room membership, payloads and pass engine errors through', async () => {
     const s = await setupMatch({ timing: { ...TIMING, turnMs: 2000 } });
-    const cur = s.of(s.turn.catId);
+    const cur = s.of(s.turn.unitId);
     const oth = s.clients.find((c) => c !== cur)!;
 
     const outsider = await connectClient(server!.url, 'Ozzie');
@@ -165,7 +165,7 @@ describe('match runner', () => {
 
   test('only the current player can fire; both receive match.shot', async () => {
     const s = await setupMatch();
-    const cur = s.of(s.turn.catId);
+    const cur = s.of(s.turn.unitId);
     const oth = s.clients.find((c) => c !== cur)!;
     const curId = cur.welcome.you.id;
 
@@ -175,13 +175,13 @@ describe('match runner', () => {
     // Angle, shot slot and items are mirrored to the room.
     const angle = oth.next('match.angle');
     expect(await cur.emit('match.angle', { deg: 30 })).toEqual({ ok: true, value: 30 });
-    expect(await angle).toEqual({ catId: curId, deg: 30 });
+    expect(await angle).toEqual({ unitId: curId, deg: 30 });
     const slot = oth.next('match.selectShot');
     expect(await cur.emit('match.selectShot', { slot: 's2' })).toEqual({ ok: true, value: 's2' });
-    expect(await slot).toEqual({ catId: curId, slot: 's2' });
+    expect(await slot).toEqual({ unitId: curId, slot: 's2' });
     const item = oth.next<MatchItemMessage>('match.item');
-    expect((await cur.emit('match.useItem', { item: 'power-claw' })).ok).toBe(true);
-    expect(await item).toEqual({ catId: curId, item: 'power-claw', events: [] });
+    expect((await cur.emit('match.useItem', { item: 'power-spice' })).ok).toBe(true);
+    expect(await item).toEqual({ unitId: curId, item: 'power-spice', events: [] });
 
     const shotCur = cur.next<MatchShotMessage>('match.shot');
     const shotOth = oth.next<MatchShotMessage>('match.shot');
@@ -189,8 +189,8 @@ describe('match runner', () => {
     const shot = await shotOth;
     expect(await shotCur).toEqual(shot);
     expect(shot).toMatchObject({
-      catId: curId, slot: 's2', angle: 30, power: 0,
-      next: { catId: oth.welcome.you.id, turnNumber: 2 },
+      unitId: curId, slot: 's2', angle: 30, power: 0,
+      next: { unitId: oth.welcome.you.id, turnNumber: 2 },
     });
     expect(shot.events.length).toBeGreaterThan(0);
     expect(shot.next!.startsAt - shot.serverNow).toBe(shot.durationMs);
@@ -204,16 +204,16 @@ describe('match runner', () => {
 
   test('turn timeout passes the turn', async () => {
     const s = await setupMatch();
-    const cur = s.of(s.turn.catId);
+    const cur = s.of(s.turn.unitId);
     const oth = s.clients.find((c) => c !== cur)!;
     const curId = cur.welcome.you.id;
-    const dir = s.start.snapshot.cats.find((c) => c.id === curId)!.team === 'A' ? 1 : -1;
+    const dir = s.start.snapshot.units.find((c) => c.id === curId)!.team === 'A' ? 1 : -1;
     // Hold a walk direction through the timeout: it must not carry into the next turn.
     expect(await cur.emit('match.move', { dir })).toEqual({ ok: true });
 
     const rec = s.recOf(oth);
     const { payload: t2, index } = await waitEvent<MatchTurnMessage>(rec, 'match.turn', (t) => t.turnNumber === 2);
-    expect(t2).toMatchObject({ catId: oth.welcome.you.id, turnNumber: 2 });
+    expect(t2).toMatchObject({ unitId: oth.welcome.you.id, turnNumber: 2 });
     expect(t2.startsAt).toBeGreaterThanOrEqual(s.turn.deadline);
     expect(t2.startsAt - s.turn.deadline).toBeLessThan(100);
     expect(t2.deadline).toBe(t2.startsAt + TIMING.turnMs);
@@ -231,10 +231,10 @@ describe('match runner', () => {
   test('walking broadcasts positions and stops at gauge end', { timeout: 10000 }, async () => {
     // Walking the whole gauge takes 2 s at 60 units/s, so this test needs a longer turn.
     const s = await setupMatch({ timing: { ...TIMING, turnMs: 5000 } });
-    const cur = s.of(s.turn.catId);
+    const cur = s.of(s.turn.unitId);
     const oth = s.clients.find((c) => c !== cur)!;
     const curId = cur.welcome.you.id;
-    const me = s.start.snapshot.cats.find((c) => c.id === curId)!;
+    const me = s.start.snapshot.units.find((c) => c.id === curId)!;
     const dir = me.team === 'A' ? 1 : -1;
     // The walker's own socket gets the broadcasts in order with its acks.
     const rec = s.recOf(cur);
@@ -250,7 +250,7 @@ describe('match runner', () => {
     const last = stopped.at(-1)!;
     expect(last.moveLeft).toBeGreaterThan(0);
     expect(last.moveLeft).toBeLessThan(MOVE_GAUGE);
-    expect(last).toMatchObject({ catId: curId, facing: dir, x: me.x + dir * (MOVE_GAUGE - last.moveLeft) });
+    expect(last).toMatchObject({ unitId: curId, facing: dir, x: me.x + dir * (MOVE_GAUGE - last.moveLeft) });
     await sleep(60);
     expect(walks()).toHaveLength(stopped.length);
 
@@ -260,12 +260,12 @@ describe('match runner', () => {
     await sleep(60);
     const full = walks();
     const end = full.at(-1)!;
-    expect(end).toMatchObject({ catId: curId, x: me.x + dir * MOVE_GAUGE, moveLeft: 0, facing: dir });
+    expect(end).toMatchObject({ unitId: curId, x: me.x + dir * MOVE_GAUGE, moveLeft: 0, facing: dir });
     const steps = full.slice(stopped.length, -1).map((w, i, arr) => (i === 0 ? null : arr[i - 1]!.moveLeft - w.moveLeft));
     for (const d of steps.slice(1)) expect([2, 3]).toContain(d);
     expect(full.filter((w) => w.moveLeft === 0)).toHaveLength(1);
 
-    // With the gauge empty the cat can still turn around.
+    // With the gauge empty the unit can still turn around.
     expect(await cur.emit('match.move', { dir: -dir })).toEqual({ ok: true });
     const turned = await waitEvent<MatchWalkMessage>(rec, 'match.walk', (w) => w.facing === -dir);
     expect(turned.payload).toMatchObject({ x: end.x, moveLeft: 0 });
@@ -275,17 +275,17 @@ describe('match runner', () => {
     expect(all<MatchWalkMessage>(s.recOf(oth), 'match.walk')).toEqual(walks());
   });
 
-  test('a quick tap turns the cat in place without walking (spec 5.7)', async () => {
+  test('a quick tap turns the unit in place without walking (spec 5.7)', async () => {
     // Ticks far apart: the tap's move and stop both land before any walking happens.
     const s = await setupMatch({ timing: { ...TIMING, turnMs: 5000, walkTickMs: 1000 } });
-    const cur = s.of(s.turn.catId);
+    const cur = s.of(s.turn.unitId);
     const curId = cur.welcome.you.id;
-    const me = s.start.snapshot.cats.find((c) => c.id === curId)!;
+    const me = s.start.snapshot.units.find((c) => c.id === curId)!;
     const rec = s.recOf(cur);
     const [a, b] = await Promise.all([cur.emit('match.move', { dir: -me.facing }), cur.emit('match.move', { dir: 0 })]);
     expect([a, b]).toEqual([{ ok: true }, { ok: true }]);
     const walks = all<MatchWalkMessage>(rec, 'match.walk');
-    expect(walks).toEqual([{ catId: curId, x: me.x, y: me.y, facing: -me.facing, moveLeft: MOVE_GAUGE }]);
+    expect(walks).toEqual([{ unitId: curId, x: me.x, y: me.y, facing: -me.facing, moveLeft: MOVE_GAUGE }]);
     // The shot leaves on the new side.
     expect(await cur.emit('match.fire', { power: 50 })).toEqual({ ok: true });
     const { payload: shot } = await waitEvent<MatchShotMessage>(rec, 'match.shot');
@@ -298,7 +298,7 @@ describe('match runner', () => {
     const s = await setupMatch({ teamSize: 2, timing: { ...TIMING, graceMs: 5000 } });
     const [a, b, c, d] = s.clients as [TestClient, TestClient, TestClient, TestClient];
     const [ra, rb, rc, rd] = s.recs as [Rec, Rec, Rec, Rec];
-    expect(s.start.snapshot.cats.map((x) => x.team)).toEqual(['A', 'B', 'A', 'B']);
+    expect(s.start.snapshot.units.map((x) => x.team)).toEqual(['A', 'B', 'A', 'B']);
 
     expect(await a.emit('match.chat', { channel: 'team', text: 'flank left' })).toEqual({ ok: true });
     const msg = await waitEvent<ChatMessage>(rc, 'chat.message');
@@ -330,7 +330,7 @@ describe('match runner', () => {
 
   test('reconnect restores seat and terrain', async () => {
     const s = await setupMatch();
-    const cur = s.of(s.turn.catId);
+    const cur = s.of(s.turn.unitId);
     const oth = s.clients.find((c) => c !== cur)!;
     const othId = oth.welcome.you.id;
     const rCur = s.recOf(cur);
@@ -355,18 +355,18 @@ describe('match runner', () => {
     expect(room.members.every((m) => m.connected)).toBe(true);
     const { payload: snap } = await waitEvent<MatchSnapshotMessage>(rRaw, 'match.snapshot');
     expect(snap.snapshot.terrainChanges).toEqual(shooterView);
-    expect(snap.snapshot.cats.map((c) => c.id)).toEqual(s.start.snapshot.cats.map((c) => c.id));
+    expect(snap.snapshot.units.map((c) => c.id)).toEqual(s.start.snapshot.units.map((c) => c.id));
     expect(snap.snapshot.result).toBeNull();
     expect(typeof snap.serverNow).toBe('number');
     const events = rRaw.map((e) => e.event);
     expect(events.indexOf('room.state')).toBeLessThan(events.indexOf('match.snapshot'));
 
     // The seat is back: on its next turn the resumed player acts and the room sees it.
-    const myTurn = await waitEvent<MatchTurnMessage>(rRaw, 'match.turn', (t) => t.catId === othId, { timeout: 3000 });
+    const myTurn = await waitEvent<MatchTurnMessage>(rRaw, 'match.turn', (t) => t.unitId === othId, { timeout: 3000 });
     expect(myTurn.payload.deadline - myTurn.payload.startsAt).toBe(TIMING.turnMs);
     const angle = cur.next('match.angle');
     expect(await raw.emit('match.angle', { deg: 20 })).toEqual({ ok: true, value: 20 });
-    expect(await angle).toEqual({ catId: othId, deg: 20 });
+    expect(await angle).toEqual({ unitId: othId, deg: 20 });
   });
 
   test("a disconnected player's turns are skipped", async () => {
@@ -378,15 +378,15 @@ describe('match runner', () => {
     b.close();
     await waitEvent<MatchTurnMessage>(rec, 'match.turn', (t) => t.turnNumber >= 7, { timeout: 4000 });
     const turns = all<MatchTurnMessage>(rec, 'match.turn');
-    const skipped = turns.filter((t, i) => t.catId === bId && t.turnNumber >= 2 && turns[i + 1]);
+    const skipped = turns.filter((t, i) => t.unitId === bId && t.turnNumber >= 2 && turns[i + 1]);
     expect(skipped.length).toBeGreaterThanOrEqual(2);
     for (const t of skipped) {
       const after = turns[turns.indexOf(t) + 1]!;
-      expect(after.catId).toBe(a.welcome.you.id);
+      expect(after.unitId).toBe(a.welcome.you.id);
       expect(after.startsAt - t.startsAt).toBeLessThan(50);
     }
     // Alice's own turns still run their full time.
-    const aliceTurn = turns.find((t, i) => t.catId === a.welcome.you.id && t.turnNumber >= 2 && turns[i + 1])!;
+    const aliceTurn = turns.find((t, i) => t.unitId === a.welcome.you.id && t.turnNumber >= 2 && turns[i + 1])!;
     const afterAlice = turns[turns.indexOf(aliceTurn) + 1]!;
     expect(afterAlice.startsAt).toBeGreaterThanOrEqual(aliceTurn.deadline);
   });
@@ -397,8 +397,8 @@ describe('match runner', () => {
     const runner = server!.game.ctx.matches!.runnerOf(s.id)!;
     const turnNumber = () => runner.match.snapshot().turn!.turnNumber;
     for (const c of s.clients) c.close();
-    // Both disconnects have landed once each cat shows offline.
-    for (let i = 0; i < 40 && runner.match.snapshot().cats.some((c) => c.connected); i++) await sleep(5);
+    // Both disconnects have landed once each unit shows offline.
+    for (let i = 0; i < 40 && runner.match.snapshot().units.some((c) => c.connected); i++) await sleep(5);
     const t0 = Date.now();
     const n0 = turnNumber();
     await sleep(600);
@@ -441,7 +441,7 @@ describe('match runner', () => {
     expect(end.payload.players.map((p) => [p.nickname, p.team])).toEqual([['Alice', 'A'], ['Bobby', 'B']]);
     const death = await waitEvent<MatchEventsMessage>(ra, 'match.events');
     expect(death.index).toBeLessThan(end.index);
-    expect(death.payload.events).toEqual([{ t: 0, type: 'death', catId: b.welcome.you.id, cause: 'forfeit' }]);
+    expect(death.payload.events).toEqual([{ t: 0, type: 'death', unitId: b.welcome.you.id, cause: 'forfeit' }]);
 
     const waiting = await waitEvent<RoomState>(ra, 'room.state', (st) => st.status === 'waiting', { since: end.index });
     expect(waiting.at - end.at).toBeGreaterThanOrEqual(TIMING.resultsMs - 10);
@@ -466,7 +466,7 @@ describe('match runner', () => {
     expect(room.member(bId)).toBeDefined();
     expect(server!.game.ctx.matches!.runnerOf(s.id)?.has(bId)).toBe(true);
     // The match goes on: the current player can still act.
-    const cur = s.of(s.turn.catId);
+    const cur = s.of(s.turn.unitId);
     expect(await cur.emit('match.angle', { deg: 30 })).toEqual({ ok: true, value: 30 });
   });
 
@@ -484,16 +484,16 @@ describe('match runner', () => {
 
   test('forfeit on your own turn passes the turn', async () => {
     const s = await setupMatch({ teamSize: 2 });
-    const leaver = s.of(s.turn.catId);
+    const leaver = s.of(s.turn.unitId);
     const leaverId = leaver.welcome.you.id;
     const stay = s.clients.filter((c) => c !== leaver);
     expect(await leaver.emit('room.leave', {})).toEqual({ ok: true });
     for (const c of stay) {
       const r = s.recOf(c);
       const ev = await waitEvent<MatchEventsMessage>(r, 'match.events');
-      expect(ev.payload.events).toEqual([{ t: 0, type: 'death', catId: leaverId, cause: 'forfeit' }]);
+      expect(ev.payload.events).toEqual([{ t: 0, type: 'death', unitId: leaverId, cause: 'forfeit' }]);
       const t = await waitEvent<MatchTurnMessage>(r, 'match.turn', (x) => x.turnNumber === 2, { since: ev.index });
-      expect(t.payload.catId).not.toBe(leaverId);
+      expect(t.payload.unitId).not.toBe(leaverId);
       expect(t.payload.deadline - t.payload.startsAt).toBe(TIMING.turnMs);
     }
     // The leaver is out of the match channels: the next timeout reaches the others only.
@@ -506,10 +506,10 @@ describe('match runner', () => {
     const [a, b, c, d] = s.clients as [TestClient, TestClient, TestClient, TestClient];
     const [ra, , rc] = s.recs as [Rec, Rec, Rec, Rec];
     // First a team-B player leaves off-turn: a lone death event, the match goes on.
-    const [first, second] = s.turn.catId === b.welcome.you.id ? [d, b] : [b, d];
+    const [first, second] = s.turn.unitId === b.welcome.you.id ? [d, b] : [b, d];
     expect(await first.emit('room.leave', {})).toEqual({ ok: true });
     const ev1 = await waitEvent<MatchEventsMessage>(ra, 'match.events');
-    expect(ev1.payload.events).toEqual([{ t: 0, type: 'death', catId: first.welcome.you.id, cause: 'forfeit' }]);
+    expect(ev1.payload.events).toEqual([{ t: 0, type: 'death', unitId: first.welcome.you.id, cause: 'forfeit' }]);
     expect(all(ra, 'match.end')).toEqual([]);
 
     // The last of team B leaves: team A wins.
@@ -517,7 +517,7 @@ describe('match runner', () => {
     for (const r of [ra, rc]) {
       const end = await waitEvent<MatchResult>(r, 'match.end');
       expect(end.payload.winner).toBe('A');
-      const ev2 = await waitEvent<MatchEventsMessage>(r, 'match.events', (e) => e.events.some((x) => x.type === 'death' && x.catId === second.welcome.you.id));
+      const ev2 = await waitEvent<MatchEventsMessage>(r, 'match.events', (e) => e.events.some((x) => x.type === 'death' && x.unitId === second.welcome.you.id));
       expect(ev2.index).toBeLessThan(end.index);
       const st = await waitEvent<RoomState>(r, 'room.state', (x) => x.status === 'waiting', { since: end.index });
       expect(st.payload.members.map((m) => [m.nickname, m.ready])).toEqual([['Alice', false], ['Carol', false]]);
@@ -530,7 +530,7 @@ describe('match runner', () => {
     const since = rc.length;
     expect(await a.emit('room.start', {})).toEqual({ ok: true });
     const again = await waitEvent<MatchStartMessage>(rc, 'match.start', undefined, { since });
-    expect(again.payload.snapshot.cats.map((x) => x.nickname)).toEqual(['Alice', 'Carol']);
+    expect(again.payload.snapshot.units.map((x) => x.nickname)).toEqual(['Alice', 'Carol']);
     expect(again.payload.snapshot.terrainChanges).toEqual([]);
   });
 

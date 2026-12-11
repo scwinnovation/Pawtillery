@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import type { ChatMessage, LobbyStateMessage, RoomState, WelcomeMessage } from '@paw/shared';
+import type { ChatMessage, LobbyStateMessage, RoomState, WelcomeMessage } from '@game/shared';
 import { E2E_OPTIONS } from '../src/e2e';
 import { closeAllClients, connectClient, connectRaw, startTestServer, type TestClient, type TestServer } from './helpers';
 
@@ -27,8 +27,8 @@ describe('rooms', () => {
     const created = await stateA;
     expect(created.members).toHaveLength(1);
     expect(created.hostId).toBe(a.welcome.you.id);
-    expect(created.members[0]).toMatchObject({ team: 'A', vehicle: 'box-tank', ready: false, connected: true });
-    expect(created.members[0]!.items).toEqual(['catnip-heal', 'power-claw', 'teleport', 'team-heal']);
+    expect(created.members[0]).toMatchObject({ team: 'A', vehicle: 'crate-tank', ready: false, connected: true });
+    expect(created.members[0]!.items).toEqual(['herb-heal', 'power-spice', 'teleport', 'team-heal']);
 
     const seenByA = a.next<RoomState>('room.state');
     const join = await b.emit('room.join', { id: created.id });
@@ -238,7 +238,7 @@ describe('rooms', () => {
     expect(await a.emit('room.update', { items: Array(20).fill('teleport') })).toEqual({ ok: false, error: 'bad-request' });
     expect(await a.emit('room.update', { vehicle: 'tank9000' })).toEqual({ ok: false, error: 'bad-request' });
     expect(await a.emit('room.update', { team: 'C' })).toEqual({ ok: false, error: 'bad-request' });
-    expect(await a.emit('room.update', { items: ['teleport'], vehicle: 'box-tank', ready: true })).toEqual({ ok: true });
+    expect(await a.emit('room.update', { items: ['teleport'], vehicle: 'crate-tank', ready: true })).toEqual({ ok: true });
   });
 
   test('team switch needs space; settings host-only', async () => {

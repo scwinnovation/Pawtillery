@@ -1,6 +1,6 @@
 import type {
-  AccountSummary, CatLook, LobbyStateMessage, MatchRewardsMessage, MatchSnapshotMessage, PlayerProfile, RoomState,
-} from '@paw/shared';
+  AccountSummary, Look, LobbyStateMessage, MatchRewardsMessage, MatchSnapshotMessage, PlayerProfile, RoomState,
+} from '@game/shared';
 import type { SoundBoard } from './audio/sfx';
 import type { GameSocket, RequestResult } from './net';
 
@@ -27,12 +27,12 @@ export interface AppContext {
   /** Sound effects (absent in tests and wherever audio isn't wanted). */
   sound?: SoundBoard;
   /**
-   * "Change cat": ends the session on the server, forgets the token and shows the nickname
+   * "Change character": ends the session on the server, forgets the token and shows the nickname
    * form. Resolves with the server's answer (on failure nothing changes). Set by createApp.
    */
   endSession?: () => Promise<RequestResult>;
   /**
-   * Signs out: ends the cookie session, then the socket session (the "Change cat" way), and shows
+   * Signs out: ends the cookie session, then the socket session (the "Change character" way), and shows
    * the nickname form. If the server can't be reached it says so and nothing changes. Set by createApp.
    */
   signOut?: () => Promise<void>;
@@ -41,7 +41,7 @@ export interface AppContext {
    * `account.finishSignup`, then routes to the lobby (or the room) signed in. Resolves with the
    * first refusal, or ok. Set by createApp.
    */
-  finishSignup?: (nickname: string, look: CatLook) => Promise<RequestResult>;
+  finishSignup?: (nickname: string, look: Look) => Promise<RequestResult>;
   /** The signup step's "Not now": drops the pending sign-in and goes on as a guest. Set by createApp. */
   cancelSignup?: () => Promise<void>;
   /**

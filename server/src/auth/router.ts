@@ -1,14 +1,14 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { TLSSocket } from 'node:tls';
-import { rankBadge, RENAME_COOLDOWN_MS, type AccountSummary } from '@paw/shared';
+import { rankBadge, RENAME_COOLDOWN_MS, type AccountSummary } from '@game/shared';
 import type { Ctx } from '../app';
 import { IdentityTakenError, NicknameTakenError, type AccountRow, type PendingIdentity, type Store } from '../db/store';
 import { parseCookies, serializeCookie, sign, unsign } from './cookies';
 import { MAX_PROVIDER_USER_ID, type ProviderConfig } from './providers';
 
-export const SESSION_COOKIE = 'paw_sid';
-export const STATE_COOKIE = 'paw_oauth';
+export const SESSION_COOKIE = 'game_sid';
+export const STATE_COOKIE = 'game_oauth';
 /** Sliding: `/auth/me` pushes the expiry out again (see `SESSION_SLIDE_MS`). */
 export const SESSION_TTL_MS = 30 * 86_400_000;
 /**
@@ -56,7 +56,7 @@ export interface AuthConfig {
   clientIp(req: IncomingMessage): string;
 }
 
-/** The short-lived signed `paw_oauth` cookie's payload. */
+/** The short-lived signed `game_oauth` cookie's payload. */
 interface OAuthState {
   state: string;
   verifier: string;
@@ -75,7 +75,7 @@ export function hashSessionId(sid: string): string {
   return createHash('sha256').update(sid).digest('hex');
 }
 
-/** The well-formed `paw_sid` from a `Cookie` header, or null. */
+/** The well-formed `game_sid` from a `Cookie` header, or null. */
 export function sessionIdFrom(cookieHeader: string | undefined): string | null {
   const sid = parseCookies(cookieHeader)[SESSION_COOKIE];
   return sid !== undefined && TOKEN.test(sid) ? sid : null;
@@ -86,7 +86,7 @@ export function toAccountSummary(store: Store, a: AccountRow, now: number): Acco
   return {
     id: a.id,
     nickname: a.nickname,
-    look: { coat: a.look.coat, scarf: a.look.scarf },
+    look: { character: a.look.character },
     rating: a.rating,
     rankedPlayed: a.rankedPlayed,
     rank: rankBadge(a.rating, a.rankedPlayed),
@@ -318,7 +318,7 @@ export function createAuthRouter(ctx: Ctx, cfg: AuthConfig): AuthRouter {
     if (guest && !store.isNicknameTaken(guest.nickname)) {
       try {
         account = store.transaction(() => {
-          const a = store.createAccount({ nickname: guest.nickname, look: { coat: guest.look.coat, scarf: guest.look.scarf } }, now);
+          const a = store.createAccount({ nickname: guest.nickname, look: { character: guest.look.character } }, now);
           store.linkIdentity(provider, providerUserId, a.id);
           return a;
         });
